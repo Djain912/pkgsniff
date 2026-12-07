@@ -1,0 +1,58 @@
+name: Wrong verdict
+description: A good package was blocked, or a bad one passed.
+labels: [verdict]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this for a package that got the wrong verdict under the documented checks and thresholds. If the package got past pkgsniff **without being checked**, report it privately instead: see [SECURITY.md](https://github.com/Djain912/pkgsniff/blob/main/SECURITY.md).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What happened
+      options:
+        - A good package was blocked (false positive)
+        - A bad or suspicious package passed (missed)
+        - A warning should have been a block, or the other way round
+    validations:
+      required: true
+  - type: dropdown
+    id: registry
+    attributes:
+      label: Registry
+      options:
+        - npm
+        - PyPI
+        - crates.io
+        - Maven Central / Google Maven
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      placeholder: "left-pad@1.3.0"
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: pkgsniff output
+      description: Run `pkgsniff <pm> check <package> --json` and paste the result.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why the verdict is wrong
+      description: For a missed package, link to an advisory or report if there is one.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: pkgsniff version
+      placeholder: "0.1.0"
+    validations:
+      required: true

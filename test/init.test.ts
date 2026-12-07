@@ -1,0 +1,206 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { applyInit, mergeHook, planInit, upsertSection, type InitSettings } from '../src/init/init.js';
+import { HOOK_COMMAND, hookTools, MARK_END, MARK_START, markdownSection, rulesBody } from '../src/init/templates.js';
+
+const ALL: InitSettings = { targets: ['claude', 'agents', 'cursor'], hook: 'project', clients: ['npm'] };
+const project = () => mkdtempSync(path.join(tmpdir(), 'pkgsniff-init-'));
+const readText = (dir: string, file: string) => readFileSync(path.join(dir, file), 'utf8');
+const actions = (dir: string, settings = ALL) => planInit(dir, settings).map((c) => [c.file, c.action]);
+
+describe('rules text', () => {
+  it('names the project package manager and the pkgsniff command', () => {
+    expect(rulesBody(['npm'])).toContain('`pkgsniff npm install <package...>`');
+    expect(rulesBody(['npm'])).toContain('for example `pkgsniff npm install zod` or `pkgsniff npm install -D vitest`');
+    expect(rulesBody(['pnpm'])).toContain('`pkgsniff pnpm add <package...>`');
+    expect(rulesBody(['pnpm'])).toContain('Never install packages by name with npm, pnpm, yarn or bun directly');
+    expect(rulesBody(['npm'])).toContain("Don't run it through npx");
+    expect(rulesBody(['npm'])).toContain("Don't add `--relaxed`");
+  });
+
+  it('covers Python projects', () => {
+    const uv = rulesBody(['uv']);
+    expect(uv).toContain('`pkgsniff uv add <package...>`');
+    expect(uv).toContain('`pkgsniff uv add --dev pytest`');
+    expect(uv).toContain('Never install packages by name with pip, uv or poetry directly');
+    expect(uv).toContain('editing pyproject.toml or requirements files');
+    expect(uv).toContain('`pkgsniff uv check <package>`');
+    expect(uv).toContain('(`uv sync`) is fine');
+  });
+
+  it('covers Rust projects, including tools', () => {
+    const cargo = rulesBody(['cargo']);
+    expect(cargo).toContain('`pkgsniff cargo add <package...>`, for example `pkgsniff cargo add serde` or `pkgsniff cargo add --dev insta`');
+    expect(cargo).toContain('Never install packages by name with cargo directly');
+    expect(cargo).toContain('Install Rust command-line tools with `pkgsniff cargo install <crate>` instead of `cargo install <crate>`');
+    expect(cargo).toContain('editing Cargo.toml by hand');
+    expect(cargo).toContain('(`cargo build`) is fine');
+    expect(rulesBody(['npm'])).not.toContain('cargo');
+  });
+
+  it('covers Maven and Gradle, where agents edit the build file after checking', () => {
+    const maven = rulesBody(['maven']);
+    expect(maven).toContain(
+      'Before adding a dependency to pom.xml, run `pkgsniff maven add <groupId:artifactId>`, e.g. `pkgsniff maven add com.google.guava:guava`.',
+    );
+    expect(maven).toContain('`pkgsniff maven check <groupId:artifactId>`');
+    expect(maven).toContain("Don't add Java dependencies pkgsniff hasn't checked.");
+    expect(maven).not.toContain('by hand');
+    expect(maven).toContain('(`mvn install`) is fine');
+    expect(rulesBody(['gradle'])).toContain('Before adding a dependency to build.gradle(.kts) or the version catalog, run `pkgsniff gradle add');
+
+    const mixed = rulesBody(['npm', 'gradle']);
+    expect(mixed).toContain('Add packages only with `pkgsniff npm install <package...>` (JavaScript),');
+    expect(mixed).toContain("Don't add dependencies by editing package.json by hand.");
+    expect(mixed).toContain('Before adding a Java dependency to build.gradle(.kts) or the version catalog, run `pkgsniff gradle add');
+  });
+
+  it('covers a project that is both', () => {
+    const both = rulesBody(['pnpm', 'pip']);
+    expect(both).toContain('`pkgsniff pnpm add <package...>` (JavaScript) and `pkgsniff pip install <package...>` (Python)');
+    expect(both).toContain('npm, pnpm, yarn, bun, pip, uv or poetry');
+    expect(both).toContain('package.json, pyproject.toml or requirements files');
+    expect(both).toContain('`pkgsniff pnpm check <package>` or `pkgsniff pip check <package>`');
+  });
+});
+
+describe('upsertSection', () => {
+  const section = markdownSection(['npm']);
+
+  it('creates, appends, and replaces without touching other content', () => {
+    expect(upsertSection(undefined, section)).toBe(`${section}\n`);
+    const appended = upsertSection('# My project\n\nUse tabs.\n', section);
+    expect(appended).toBe(`# My project\n\nUse tabs.\n\n${section}\n`);
+    const old = `# P\n\n${MARK_START}\nold rules\n${MARK_END}\n\n## Later section\n`;
+    expect(upsertSection(old, section)).toBe(`# P\n\n${section}\n\n## Later section\n`);
+  });
+
+  it('keeps Windows line endings', () => {
+    const result = upsertSection('# P\r\n\r\nText\r\n', section);
+    expect(result).not.toMatch(/[^\r]\n/);
+    expect(result).toContain(`${MARK_START}\r\n`);
+  });
+});
+
+describe('mergeHook', () => {
+  it('watches file edits too in Java projects', () => {
+    expect(hookTools(['npm'])).toEqual(['Bash', 'PowerShell']);
+    expect(hookTools(['npm', 'maven'])).toEqual(['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit']);
+    const created = JSON.parse(mergeHook(undefined, hookTools(['gradle'])).content!);
+    expect(created.hooks.PreToolUse[0].matcher).toBe('Bash|PowerShell|Edit|Write|MultiEdit');
+  });
+
+  it('widens an existing pkgsniff hook instead of adding a second one', () => {
+    const existing = JSON.stringify({
+      hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell|Task', hooks: [{ type: 'command', command: HOOK_COMMAND, timeout: 30 }] }] },
+    });
+    const result = mergeHook(existing, hookTools(['maven']));
+    expect(result.action).toBe('update');
+    const pre = JSON.parse(result.content!).hooks.PreToolUse;
+    expect(pre).toHaveLength(1);
+    expect(pre[0].matcher).toBe('Bash|PowerShell|Task|Edit|Write|MultiEdit');
+    expect(mergeHook(result.content, hookTools(['maven'])).action).toBe('unchanged');
+    // A hook for every tool already covers it.
+    const all = JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: HOOK_COMMAND }] }] } });
+    expect(mergeHook(all, hookTools(['maven'])).action).toBe('unchanged');
+  });
+
+  it('creates settings with the hook', () => {
+    const result = mergeHook(undefined);
+    expect(result.action).toBe('create');
+    expect(JSON.parse(result.content!)).toEqual({
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: HOOK_COMMAND, timeout: 30 }] }],
+      },
+    });
+  });
+
+  it('keeps existing settings and hooks', () => {
+    const existing = JSON.stringify(
+      {
+        permissions: { allow: ['Bash(npm test)'] },
+        hooks: {
+          PreToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'lint.sh' }] }],
+          PostToolUse: [{ matcher: 'Edit', hooks: [{ type: 'command', command: 'fmt.sh' }] }],
+        },
+      },
+      null,
+      4,
+    );
+    const result = mergeHook(existing);
+    const merged = JSON.parse(result.content!);
+    expect(merged.permissions).toEqual({ allow: ['Bash(npm test)'] });
+    expect(merged.hooks.PostToolUse).toHaveLength(1);
+    expect(merged.hooks.PreToolUse.map((e: { matcher: string }) => e.matcher)).toEqual(['Write', 'Bash|PowerShell']);
+    expect(result.content).toContain('\n    "permissions"'); // keeps 4-space indent
+  });
+
+  it('is idempotent', () => {
+    const once = mergeHook(undefined).content!;
+    expect(mergeHook(once)).toEqual({ action: 'unchanged' });
+  });
+
+  it('leaves files it cannot safely edit alone', () => {
+    expect(mergeHook('{ "hooks": ').action).toBe('skip');
+    expect(mergeHook('[]').action).toBe('skip');
+    expect(mergeHook('{"hooks": {"PreToolUse": {}}}').action).toBe('skip');
+  });
+});
+
+describe('planInit + applyInit', () => {
+  it('sets up an empty project, then does nothing on a second run', () => {
+    const dir = project();
+    expect(actions(dir)).toEqual([
+      ['CLAUDE.md', 'create'],
+      ['AGENTS.md', 'create'],
+      ['.cursor/rules/pkgsniff.mdc', 'create'],
+      ['.claude/settings.json', 'create'],
+    ]);
+    applyInit(dir, planInit(dir, ALL));
+    expect(readText(dir, 'CLAUDE.md')).toContain('pkgsniff npm install');
+    expect(readText(dir, '.cursor/rules/pkgsniff.mdc')).toMatch(/^---\ndescription: .*\nalwaysApply: true\n---\n/);
+    expect(JSON.parse(readText(dir, '.claude/settings.json')).hooks.PreToolUse).toHaveLength(1);
+    expect(actions(dir).map(([, action]) => action)).toEqual(['unchanged', 'unchanged', 'unchanged', 'unchanged']);
+  });
+
+  it('adds to an existing CLAUDE.md and updates the section when the package manager changes', () => {
+    const dir = project();
+    writeFileSync(path.join(dir, 'CLAUDE.md'), '# House rules\n\nAlways write tests.\n');
+    applyInit(dir, planInit(dir, { ...ALL, targets: ['claude'], hook: 'none' }));
+    expect(readText(dir, 'CLAUDE.md')).toMatch(/^# House rules\n\nAlways write tests\.\n\n<!-- pkgsniff:start -->/);
+
+    applyInit(dir, planInit(dir, { targets: ['claude'], hook: 'none', clients: ['pnpm'] }));
+    const text = readText(dir, 'CLAUDE.md');
+    expect(text).toContain('pkgsniff pnpm add');
+    expect(text).not.toContain('pkgsniff npm install');
+    expect(text.split(MARK_START)).toHaveLength(2); // still one section
+  });
+
+  it('keeps a UTF-16 CLAUDE.md (Windows PowerShell 5.1 ">") in UTF-16 without losing text', () => {
+    const dir = project();
+    const original = '# Règles\r\n\r\nÉcrire des tests.\r\n';
+    writeFileSync(path.join(dir, 'CLAUDE.md'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(original, 'utf16le')]));
+    applyInit(dir, planInit(dir, { ...ALL, targets: ['claude'], hook: 'none' }));
+    const bytes = readFileSync(path.join(dir, 'CLAUDE.md'));
+    expect([...bytes.subarray(0, 2)]).toEqual([0xff, 0xfe]);
+    const text = bytes.subarray(2).toString('utf16le');
+    expect(text.startsWith(original)).toBe(true);
+    expect(text).toContain(MARK_START);
+    expect(text).not.toContain('�');
+    expect(actions(dir, { ...ALL, targets: ['claude'], hook: 'none' })).toEqual([['CLAUDE.md', 'unchanged']]);
+  });
+
+  it('puts a personal hook in settings.local.json', () => {
+    const dir = project();
+    mkdirSync(path.join(dir, '.claude'));
+    const plan = planInit(dir, { targets: ['claude'], hook: 'local', clients: ['npm'] });
+    expect(plan.map((c) => c.file)).toEqual(['CLAUDE.md', '.claude/settings.local.json']);
+  });
+
+  it('only writes the chosen targets', () => {
+    const dir = project();
+    expect(actions(dir, { targets: ['agents'], hook: 'none', clients: ['npm'] })).toEqual([['AGENTS.md', 'create']]);
+  });
+});

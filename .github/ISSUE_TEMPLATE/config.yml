@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/Djain912/pkgsniff/security/advisories/new
+    about: A way to get a package installed without being checked, or another vulnerability. Please don't file these as public issues.

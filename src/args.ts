@@ -1,0 +1,390 @@
+import { CLIENTS, ecosystemOf, isClient, UsageError, type Client, type Ecosystem } from './types.js';
+
+export interface Options {
+  strict: boolean;
+  relaxed: boolean;
+  json: boolean;
+  dryRun: boolean;
+  noCache: boolean;
+}
+
+export const INIT_TARGETS = ['claude', 'agents', 'cursor'] as const;
+export type InitTarget = (typeof INIT_TARGETS)[number];
+/** Where init puts the Claude Code hook: shared project settings, personal settings, or nowhere. */
+export type HookPlacement = 'project' | 'local' | 'none';
+
+export type ParsedArgs =
+  | { command: 'help' }
+  | { command: 'version' }
+  | {
+      command: 'install' | 'check';
+      /** Undefined: detect from the project's files. */
+      client?: Client;
+      /** Packages and package-manager flags; split by splitArgs once the client is known. */
+      args: string[];
+      /** The user typed "add": a package is required (unlike "install", which can mean a restore). */
+      add: boolean;
+      options: Options;
+    }
+  | { command: 'init'; targets: InitTarget[]; hook: HookPlacement; options: Options }
+  | { command: 'hook'; agent: 'claude' }
+  | { command: 'cache'; action: 'clear' | 'dir' };
+
+export const HELP = `pkgsniff: check packages before they are installed
+
+Usage
+  pkgsniff npm install <pkg...> [flags]   Check, then run npm install with the exact versions checked
+  pkgsniff pnpm add <pkg...> [flags]      Same for pnpm, yarn and bun
+  pkgsniff pip install <pkg...> [flags]   Same for Python: pip, uv add, uv pip install, poetry add
+  pkgsniff cargo add <crate...> [flags]   Same for Rust dependencies
+  pkgsniff cargo install <crate> [flags]  Check, then build and install a Rust tool
+  pkgsniff maven add <group:artifact>     Check, then print the <dependency> to add to pom.xml (--scope test)
+  pkgsniff gradle add <group:artifact>    Same for Gradle (--configuration testImplementation)
+  pkgsniff npm check <pkg...>             Check only; nothing is installed (pip check, cargo check, ...)
+  pkgsniff install <pkg...>               Package manager detected from the project's files
+  pkgsniff check <pkg...>
+  pkgsniff init                           Set up AI agents in this project to install through pkgsniff
+  pkgsniff cache clear | dir              Empty the registry cache, or show where it is
+
+  "i" and "add" work as aliases for install (for cargo, add and install do different things).
+
+Options (not forwarded to the package manager)
+  --strict     Treat warnings as blocks
+  --relaxed    Looser install-script rule: only packages with under 1,000 weekly downloads are
+               blocked for running install scripts (other checks are unchanged)
+  --json       Print the report as JSON on stdout (the package manager's output goes to stderr)
+  --dry-run    Check and show the install command without running it
+  --no-cache   Ask the registry instead of using answers saved in the last 24 hours
+  -h, --help   Show this help
+  -v, --version
+
+init options
+  --only <list>   Comma-separated: claude (CLAUDE.md), agents (AGENTS.md), cursor (.cursor/rules)
+  --no-hook       Don't add the Claude Code hook
+  --local-hook    Put the hook in .claude/settings.local.json (just you) instead of .claude/settings.json
+  --dry-run       Show what would change without writing
+
+Checks
+  exists on the registry, package age (30+ days), new-version cooldown (72 hours),
+  weekly downloads, install-time code (scripts, source builds, build scripts, proc macros), lookalike names
+
+Exit codes
+  0  allowed (and installed, unless --dry-run or check)
+  1  blocked: nothing was installed
+  2  usage error
+  *  the package manager's own exit code if it fails
+
+Environment
+  PKGSNIFF_NPM_REGISTRY   npm registry to check against (default https://registry.npmjs.org)
+  PKGSNIFF_PYPI_INDEX     Python index to check against (default https://pypi.org/simple; needs JSON, PEP 691)
+  PKGSNIFF_MAVEN_PRIVATE_GROUPS  Java groups from a private repository, not checked (e.g. com.acme,org.acme)
+  PKGSNIFF_CACHE_DIR      where to keep the cache (default: your user cache folder)
+  NO_COLOR                 disable colours`;
+
+const OWN_FLAGS: Record<string, keyof Options> = {
+  '--strict': 'strict',
+  '--relaxed': 'relaxed',
+  '--json': 'json',
+  '--dry-run': 'dryRun',
+  '--no-cache': 'noCache',
+};
+
+const INSTALL_ACTIONS = new Set(['install', 'i', 'add']);
+
+// Each npm-registry client has its own list: a flag that takes a value in one is a switch in
+// another (npm -w names a workspace; pnpm -w is --workspace-root), and a switch read as taking
+// a value would swallow the package after it, which then goes uninstalled-but-unchecked.
+const NPM_VALUE_FLAGS = [
+  '--registry', '--prefix', '-C', '--workspace', '-w', '--omit', '--include', '--cache', '--userconfig',
+  '--globalconfig', '--install-strategy', '--loglevel', '--otp', '--save-prefix', '--script-shell', '--cpu',
+  '--os', '--libc',
+];
+// pnpm: -w (--workspace-root), --workspace and -r are switches.
+const PNPM_VALUE_FLAGS = [
+  '--registry', '--filter', '-F', '--dir', '-C', '--reporter', '--loglevel', '--store-dir', '--global-dir',
+  '--virtual-store-dir', '--modules-dir', '--lockfile-dir', '--allow-build', '--save-catalog-name',
+  '--test-pattern', '--changed-files-ignore-pattern', '--cpu', '--os', '--libc', '--network-concurrency',
+  '--child-concurrency', '--resolution-mode',
+];
+// yarn 1 and yarn 2+: -C (--caret), -E, -T, -W are switches.
+const YARN_VALUE_FLAGS = [
+  '--registry', '--cwd', '--mode', '--cache-folder', '--modules-folder', '--global-folder', '--link-folder',
+  '--network-timeout', '--mutex', '--use-yarnrc', '--otp',
+];
+const BUN_VALUE_FLAGS = [
+  '--registry', '--cwd', '--cache-dir', '-c', '--config', '--backend', '--omit', '--filter', '-F', '--ca',
+  '--cafile', '--concurrent-scripts', '--network-concurrency', '--linker',
+];
+const PIP_VALUE_FLAGS = [
+  '-r', '--requirement', '-c', '--constraint', '-e', '--editable', '-i', '--index-url', '--extra-index-url',
+  '-t', '--target', '--prefix', '--root', '-f', '--find-links', '--platform', '--python-version',
+  '--implementation', '--abi', '--src', '--upgrade-strategy', '--progress-bar', '--log', '--cache-dir',
+  '--trusted-host', '--proxy', '--timeout', '--retries', '--exists-action', '--cert', '--client-cert',
+  '--no-binary', '--only-binary', '-C', '--config-settings', '--global-option', '--python', '--report',
+];
+const UV_VALUE_FLAGS = [
+  '--group', '--optional', '--extra', '--package', '--index', '--default-index', '-i', '--index-url',
+  '--extra-index-url', '-r', '--requirements', '--requirement', '-c', '--constraints', '--constraint',
+  '-p', '--python', '--directory', '--project', '--branch', '--tag', '--rev', '-m', '--marker', '-f',
+  '--find-links', '--prefix', '--target', '--python-platform', '--python-version', '--config-file',
+  '--cache-dir', '--index-strategy', '--keyring-provider', '--resolution', '--prerelease', '--exclude-newer',
+  '--link-mode', '-P', '--upgrade-package', '--reinstall-package', '--no-build-package', '--no-binary-package',
+  '--color', '--bounds',
+];
+const POETRY_VALUE_FLAGS = [
+  '-G', '--group', '-E', '--extras', '--source', '--python', '--platform', '--markers', '-C', '--directory',
+  '-P', '--project',
+];
+// cargo add and cargo install, plus cargo's global flags.
+const CARGO_VALUE_FLAGS = [
+  '-F', '--features', '--rename', '--registry', '-p', '--package', '--manifest-path', '--lockfile-path', '--target',
+  '--path', '--git', '--branch', '--tag', '--rev', '--base', '--version', '--vers', '--root', '--index',
+  '--target-dir', '--profile', '--bin', '--example', '-j', '--jobs', '--message-format', '--color', '--config',
+  '-Z', '-C',
+];
+
+/** Flags whose value is the next argument, per package manager, so the value isn't mistaken for a package. */
+export const VALUE_FLAGS: Record<Client, ReadonlySet<string>> = {
+  npm: new Set(NPM_VALUE_FLAGS),
+  pnpm: new Set(PNPM_VALUE_FLAGS),
+  yarn: new Set(YARN_VALUE_FLAGS),
+  bun: new Set(BUN_VALUE_FLAGS),
+  pip: new Set(PIP_VALUE_FLAGS),
+  uv: new Set(UV_VALUE_FLAGS),
+  'uv-pip': new Set(UV_VALUE_FLAGS),
+  poetry: new Set(POETRY_VALUE_FLAGS),
+  cargo: new Set(CARGO_VALUE_FLAGS),
+  'cargo-install': new Set(CARGO_VALUE_FLAGS),
+  maven: new Set(['--scope']),
+  gradle: new Set(['--configuration']),
+};
+
+/** Flags that point at the registry or index; pkgsniff checks against the same one. */
+const REGISTRY_FLAGS: Record<Client, readonly string[]> = {
+  npm: ['--registry'],
+  pnpm: ['--registry'],
+  yarn: ['--registry'],
+  bun: ['--registry'],
+  pip: ['-i', '--index-url'],
+  uv: ['-i', '--index-url', '--default-index'],
+  'uv-pip': ['-i', '--index-url', '--default-index'],
+  poetry: [],
+  // --registry names a registry from Cargo's config, not a URL; only crates-io is supported (splitArgs).
+  cargo: [],
+  'cargo-install': [],
+  // Maven Central (and Google's repository for its own groups) only.
+  maven: [],
+  gradle: [],
+};
+
+/** Flags that change where packages come from or which version is picked, behind pkgsniff's back. */
+const REJECTED_FLAGS: Record<Ecosystem, Record<string, string>> = {
+  npm: {
+    '--tag': 'Put the tag on the package instead, e.g. react@next.',
+    '--before': 'Put the version on the package instead, e.g. react@18.2.0.',
+    '--userconfig': 'pkgsniff checks one registry; a config file can point the install at another.',
+    '--globalconfig': 'pkgsniff checks one registry; a config file can point the install at another.',
+  },
+  pypi: {
+    '--pre': 'Put the pre-release on the package instead, e.g. "pkg==2.0rc1".',
+    '--prerelease': 'Put the pre-release on the package instead, e.g. "pkg==2.0rc1".',
+    '--extra-index-url': 'pkgsniff checks one index; an extra index can serve a different package under the same name.',
+    '--index': 'pkgsniff checks one index; an extra index can serve a different package under the same name.',
+    '-f': 'pkgsniff checks the index; --find-links can serve a different package under the same name.',
+    '--find-links': 'pkgsniff checks the index; --find-links can serve a different package under the same name.',
+    '--source': 'pkgsniff checks one index; another source can serve a different package under the same name.',
+    '--no-binary': 'pkgsniff checks the wheel that would be installed; --no-binary builds from source instead, running the package\'s build code.',
+    '--no-binary-package': 'pkgsniff checks the wheel that would be installed; --no-binary-package builds from source instead, running the package\'s build code.',
+  },
+  crates: {
+    '--config': 'pkgsniff checks crates.io; a config override can replace it with another source.',
+    '--git': 'pkgsniff checks crates.io crates. For a git dependency, run cargo directly.',
+    '--branch': 'pkgsniff checks crates.io crates. For a git dependency, run cargo directly.',
+    '--tag': 'pkgsniff checks crates.io crates. For a git dependency, run cargo directly.',
+    '--rev': 'pkgsniff checks crates.io crates. For a git dependency, run cargo directly.',
+    '--path': 'pkgsniff checks crates.io crates. For a local crate, run cargo directly.',
+    '--base': 'pkgsniff checks crates.io crates. For a local crate, run cargo directly.',
+    '--index': 'pkgsniff checks crates.io; another index can serve a different crate under the same name.',
+  },
+  maven: {},
+};
+
+/** Clients whose parsers accept a long option abbreviated (pip's optparse, npm's nopt): --reg means --registry. */
+const ABBREVIATING_CLIENTS: ReadonlySet<Client> = new Set(['pip', 'npm', 'pnpm']);
+
+/**
+ * The flag a package manager will actually read, so a source-changing flag can't slip past
+ * under another spelling: "-ihttps://x" (pip, uv) is -i with a value, "--extra-index" (pip)
+ * is --extra-index-url, "--reg" (npm) is --registry.
+ */
+function readFlag(
+  client: Client,
+  arg: string,
+  known: { value: ReadonlySet<string>; sensitive: readonly string[] },
+): { flag: string; value?: string } {
+  if (ecosystemOf(client) === 'pypi' && /^-[A-Za-z]./.test(arg)) {
+    // A cluster of one-letter switches, possibly ending in one that takes the rest as its value ("-qUihttps://x").
+    for (let k = 1; k < arg.length; k++) {
+      const flag = `-${arg[k]}`;
+      if (known.sensitive.includes(flag) || known.value.has(flag)) {
+        const value = arg.slice(k + 1).replace(/^=/, '');
+        return value === '' ? { flag } : { flag, value };
+      }
+      if (!/[A-Za-z]/.test(arg[k]!)) break;
+    }
+  }
+  const eq = arg.indexOf('=');
+  let flag = eq === -1 ? arg : arg.slice(0, eq);
+  const value = eq === -1 ? undefined : arg.slice(eq + 1);
+  if (ABBREVIATING_CLIENTS.has(client) && flag.startsWith('--') && flag.length > 3 && !known.value.has(flag) && !known.sensitive.includes(flag)) {
+    flag = known.sensitive.find((s) => s.startsWith('--') && s.startsWith(flag)) ?? flag;
+  }
+  return value === undefined ? { flag } : { flag, value };
+}
+
+/** Clients typed as two words ("uv pip", "cargo install"), never as one. */
+const COMPOUND_CLIENTS: ReadonlySet<string> = new Set(['uv-pip', 'cargo-install']);
+
+function parseInit(args: string[], options: Options): ParsedArgs {
+  let targets: InitTarget[] = [...INIT_TARGETS];
+  let hook: HookPlacement = 'project';
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--no-hook') hook = 'none';
+    else if (arg === '--local-hook') hook = 'local';
+    else if (arg === '--only' || arg.startsWith('--only=')) {
+      const value = arg === '--only' ? args[++i] : arg.slice('--only='.length);
+      if (!value) throw new UsageError('--only needs a list, e.g. --only claude,agents');
+      const picked = value.split(',').map((t) => t.trim()).filter(Boolean);
+      const unknown = picked.filter((t) => !(INIT_TARGETS as readonly string[]).includes(t));
+      if (unknown.length > 0 || picked.length === 0) {
+        throw new UsageError(`Unknown init target "${unknown.join(', ')}". Choose from: ${INIT_TARGETS.join(', ')}.`);
+      }
+      targets = picked as InitTarget[];
+    } else throw new UsageError(`Unknown option ${arg} for init.`);
+  }
+  if (!targets.includes('claude') && hook !== 'none') hook = 'none';
+  return { command: 'init', targets, hook, options };
+}
+
+export function parseArgs(argv: string[]): ParsedArgs {
+  const options: Options = { strict: false, relaxed: false, json: false, dryRun: false, noCache: false };
+  const rest: string[] = [];
+  for (const arg of argv) {
+    const own = OWN_FLAGS[arg];
+    if (own) options[own] = true;
+    else rest.push(arg);
+  }
+  if (options.strict && options.relaxed) throw new UsageError('Use either --strict or --relaxed, not both.');
+
+  const first = rest[0];
+  if (first === undefined || first === '-h' || first === '--help' || first === 'help') return { command: 'help' };
+  if (first === '-v' || first === '--version' || first === 'version') return { command: 'version' };
+  if (first === 'init') return parseInit(rest.slice(1), options);
+  if (first === 'cache') {
+    const action = rest[1];
+    if ((action !== 'clear' && action !== 'dir') || rest.length > 2) {
+      throw new UsageError('Usage: pkgsniff cache clear | pkgsniff cache dir');
+    }
+    return { command: 'cache', action };
+  }
+  if (first === 'hook') {
+    if (rest[1] !== 'claude') throw new UsageError('Usage: pkgsniff hook claude (reads a Claude Code hook event on stdin).');
+    return { command: 'hook', agent: 'claude' };
+  }
+
+  let client: Client | undefined;
+  let i = 0;
+  if (first === 'uv' && rest[1] === 'pip') {
+    client = 'uv-pip';
+    i = 2;
+  } else if (isClient(first) && !COMPOUND_CLIENTS.has(first)) {
+    client = first;
+    i = 1;
+  } else if (first === 'mvn') {
+    client = 'maven';
+    i = 1;
+  }
+  const action = rest[i];
+  // cargo add adds a dependency; cargo install builds and installs a tool.
+  if (client === 'cargo' && (action === 'install' || action === 'i')) client = 'cargo-install';
+  if (action === undefined) {
+    const name = client ? CLIENTS[client].display : 'npm';
+    throw new UsageError(`Missing command, e.g. "pkgsniff ${name} ${client ? CLIENTS[client].addVerb : 'install'} <package>".`);
+  }
+  const command = INSTALL_ACTIONS.has(action) ? 'install' : action === 'check' ? 'check' : undefined;
+  if (command === undefined) {
+    throw new UsageError(`Unknown command "${action}". pkgsniff handles install, check and init.`);
+  }
+  const args = rest.slice(i + 1);
+  if (command === 'check' && !args.some((a) => !a.startsWith('-'))) {
+    throw new UsageError('Name at least one package to check.');
+  }
+  return { command, client, args, add: action === 'add', options };
+}
+
+export interface SplitArgs {
+  specs: string[];
+  /** Flags forwarded to the package manager unchanged. */
+  passthrough: string[];
+  registry?: string;
+}
+
+/** Separates packages from package-manager flags, using that package manager's flags. */
+export function splitArgs(command: 'install' | 'check', client: Client, args: string[]): SplitArgs {
+  const valueFlags = VALUE_FLAGS[client];
+  const registryFlags = REGISTRY_FLAGS[client];
+  const crates = ecosystemOf(client) === 'crates';
+  const rejectedFlags = REJECTED_FLAGS[ecosystemOf(client)];
+  const specs: string[] = [];
+  const passthrough: string[] = [];
+  let registry: string | undefined;
+  let crateVersion: string | undefined;
+  for (let j = 0; j < args.length; j++) {
+    const arg = args[j]!;
+    if (!arg.startsWith('-')) {
+      specs.push(arg);
+      continue;
+    }
+    const read = readFlag(client, arg, { value: valueFlags, sensitive: [...Object.keys(rejectedFlags), ...registryFlags] });
+    const flag = read.flag;
+    const rejected = rejectedFlags[flag];
+    if (rejected) {
+      const written = arg.startsWith('--') ? arg.split('=')[0]! : arg;
+      throw new UsageError(`${written === flag ? flag : `${written} (${flag})`} is not supported. ${rejected}`);
+    }
+    if (ecosystemOf(client) === 'npm' && /^--@[^=]*:registry$/i.test(flag)) {
+      throw new UsageError(`${flag} is not supported. pkgsniff checks one registry; a scoped registry can serve a different package under the same name.`);
+    }
+    // cargo install's --version is folded into the crate spec, so it isn't forwarded.
+    const versionFlag = client === 'cargo-install' && (flag === '--version' || flag === '--vers');
+    if (command === 'check' && !registryFlags.includes(flag) && !versionFlag) {
+      throw new UsageError(`Unknown option ${flag} for check.`);
+    }
+
+    let value = read.value;
+    const forward = command === 'install' && !versionFlag;
+    if (forward) passthrough.push(arg);
+    if (value === undefined && valueFlags.has(flag)) {
+      value = args[++j];
+      if (value === undefined) throw new UsageError(`${flag} needs a value.`);
+      if (forward) passthrough.push(value);
+    }
+    if (registryFlags.includes(flag)) registry = value;
+    if (versionFlag) crateVersion = value;
+    if (crates && flag === '--registry' && value !== 'crates-io') {
+      throw new UsageError(
+        `--registry ${value} is not supported. pkgsniff checks crates.io; another registry can serve a different crate under the same name.`,
+      );
+    }
+  }
+  // "cargo install ripgrep --version 14.1.0" means ripgrep@14.1.0.
+  if (crateVersion !== undefined) {
+    if (specs.length !== 1 || specs[0]!.includes('@')) {
+      throw new UsageError('--version works with exactly one crate. Put the version on the crate instead, e.g. ripgrep@14.1.0.');
+    }
+    specs[0] = `${specs[0]}@${crateVersion}`;
+  }
+  if (command === 'check' && specs.length === 0) throw new UsageError('Name at least one package to check.');
+  return { specs, passthrough, registry };
+}

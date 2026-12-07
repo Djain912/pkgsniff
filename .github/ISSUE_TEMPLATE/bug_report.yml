@@ -1,0 +1,45 @@
+name: Bug report
+description: pkgsniff crashed, printed something wrong, or ran the wrong install command.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If you found a way to get a package installed **without being checked**, please don't file it here. Report it privately instead: see [SECURITY.md](https://github.com/Djain912/pkgsniff/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: pkgsniff version
+      description: Output of `pkgsniff --version`
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Node.js and package manager versions
+      placeholder: "Windows 11, Node 22.12.0, pnpm 10.4.0"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran, or the hook input.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The full output. Add `--json` if it helps.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

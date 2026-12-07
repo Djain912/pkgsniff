@@ -1,0 +1,65 @@
+{
+  "name": "pkgsniff",
+  "version": "0.1.0",
+  "description": "Checks packages before AI coding agents install them: blocks hallucinated, brand-new, lookalike and install-script packages on npm, PyPI, crates.io and Maven Central.",
+  "type": "module",
+  "bin": {
+    "pkgsniff": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "security",
+    "supply-chain",
+    "slopsquatting",
+    "typosquatting",
+    "dependency-confusion",
+    "malware",
+    "ai-agents",
+    "claude-code",
+    "cursor",
+    "npm",
+    "pnpm",
+    "yarn",
+    "bun",
+    "pip",
+    "pypi",
+    "uv",
+    "poetry",
+    "cargo",
+    "crates",
+    "maven",
+    "gradle",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "Djain912 (https://github.com/Djain912)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Djain912/pkgsniff.git"
+  },
+  "homepage": "https://github.com/Djain912/pkgsniff#readme",
+  "bugs": {
+    "url": "https://github.com/Djain912/pkgsniff/issues"
+  },
+  "dependencies": {
+    "semver": "^7.8.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/semver": "^7.8.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}

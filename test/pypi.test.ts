@@ -1,0 +1,378 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  createPypiAdapter,
+  normalizePypiName,
+  parsePypiSpec,
+  resolvePypiVersion,
+  slimSimpleIndex,
+  slimTopProjects,
+  TOP_PYPI,
+  wheelSupported,
+  type PythonEnv,
+} from '../src/adapters/pypi.js';
+import { MemoryCache } from '../src/cache.js';
+import { checkPackages } from '../src/guard.js';
+import { UsageError } from '../src/types.js';
+import { ctx, daysAgo, hoursAgo, mockFetch, NOW } from './helpers.js';
+
+const COOLDOWN = 72 * 3_600_000;
+const WIN: PythonEnv = { python: 'python', pythonVersion: '3.12.10', platform: 'win32', arch: 'x64' };
+const LINUX_ARM: PythonEnv = { python: 'python3', pythonVersion: '3.12.1', platform: 'linux', arch: 'arm64' };
+const SIMPLE = 'https://pypi.org/simple';
+const STATS = 'https://pypistats.org/api/packages';
+
+const requestsIndex = JSON.parse(readFileSync(new URL('./fixtures/requests-simple.json', import.meta.url), 'utf8'));
+const requests = slimSimpleIndex(requestsIndex);
+
+interface FileSpec {
+  v: string;
+  at: string;
+  /** Wheel tag, or false for no wheel. Default py3-none-any. */
+  wheel?: string | false;
+  sdist?: boolean;
+  rp?: string;
+  yanked?: string | boolean;
+}
+
+/** Builds a PEP 691 simple index answer. */
+function simpleIndex(name: string, files: FileSpec[], status?: { status: string; reason?: string }) {
+  const out: Array<Record<string, unknown>> = [];
+  for (const f of files) {
+    const common = { 'upload-time': f.at, 'requires-python': f.rp ?? null, yanked: f.yanked ?? false };
+    if (f.sdist !== false) out.push({ filename: `${name}-${f.v}.tar.gz`, ...common });
+    if (f.wheel !== false) out.push({ filename: `${name.replace(/-/g, '_')}-${f.v}-${f.wheel ?? 'py3-none-any'}.whl`, ...common });
+  }
+  return { name, versions: [...new Set(files.map((f) => f.v))], files: out, ...(status ? { 'project-status': status } : {}) };
+}
+
+describe('parsePypiSpec', () => {
+  it.each([
+    ['requests', 'requests', '', undefined],
+    ['requests==2.31.0', 'requests', '==2.31.0', undefined],
+    ['requests >= 2, < 3', 'requests', '>= 2, < 3', undefined],
+    ['requests[socks,security]~=2.31', 'requests', '~=2.31', ['socks', 'security']],
+    ['Django (>=4.2)', 'Django', '>=4.2', undefined],
+    ['httpx@0.27.0', 'httpx', '==0.27.0', undefined],
+    ['httpx@latest', 'httpx', '', undefined],
+    ['zope.interface', 'zope.interface', '', undefined],
+  ])('%s', (raw, name, range, extras) => {
+    expect(parsePypiSpec(raw)).toEqual({ raw, name, range, ...(extras ? { extras } : {}) });
+  });
+
+  it.each([
+    'https://example.com/pkg.tar.gz',
+    'git+https://github.com/psf/requests',
+    './local',
+    '.',
+    'C:\\pkgs\\x',
+    'dist/pkg-1.0-py3-none-any.whl',
+    'pkg-1.0.tar.gz',
+    'requests @ https://example.com/r.zip',
+  ])('rejects non-index requirement %s', (raw) => {
+    expect(() => parsePypiSpec(raw)).toThrow(/not a PyPI package/);
+  });
+
+  it.each([
+    ['requests; python_version < "3.8"', /markers/],
+    ['requests>=', /not a valid version specifier/],
+    ['httpx@^0.27', /only exact versions work after @/],
+    ['-bad', /not a valid Python package name/],
+  ])('rejects %s', (raw, message) => {
+    expect(() => parsePypiSpec(raw)).toThrow(UsageError);
+    expect(() => parsePypiSpec(raw)).toThrow(message);
+  });
+
+  it('normalises names like pip', () => {
+    expect(normalizePypiName('Zope.Interface')).toBe('zope-interface');
+    expect(normalizePypiName('python__dateutil')).toBe('python-dateutil');
+  });
+});
+
+describe('slimSimpleIndex (real requests index)', () => {
+  it('groups files into releases with times, wheels, requirements and yanks', () => {
+    expect(Object.keys(requests.releases).length).toBeGreaterThan(100);
+    expect(requests.releases['2.34.2']).toEqual({
+      sdist: true,
+      wheels: ['py3-none-any'],
+      uploadedAt: '2026-05-14T19:25:26.443000Z',
+      requiresPython: '>=3.10',
+    });
+    expect(requests.releases['2.32.0']?.yanked).toBe('Yanked due to conflicts with CVE-2024-35195 mitigation');
+    expect(requests.status).toBe('active');
+  });
+
+  it('is much smaller than the index it came from', () => {
+    expect(JSON.stringify(requests).length).toBeLessThan(JSON.stringify(requestsIndex).length / 3);
+  });
+});
+
+describe('resolvePypiVersion', () => {
+  const resolve = (range: string, env = WIN, project = requests) => resolvePypiVersion(project, range, NOW, COOLDOWN, env);
+
+  it('picks what pip would on this Python', () => {
+    expect(resolve('').version).toBe('2.34.2');
+    expect(resolve('~=2.31.0').version).toBe('2.31.0');
+    // requests 2.27 was the last release for Python 2.7.
+    expect(resolve('', { ...WIN, pythonVersion: '2.7.18' }).version).toMatch(/^2\.27\./);
+  });
+
+  it('skips yanked releases unless pinned exactly', () => {
+    expect(resolve('>=2.32.0,<2.32.2')).toEqual({ reason: 'no release matches ">=2.32.0,<2.32.2" on Python 3.12.10' });
+    expect(resolve('==2.32.0').version).toBe('2.32.0');
+  });
+
+  it('holds back a release inside the cooldown', () => {
+    const project = slimSimpleIndex(
+      simpleIndex('demo', [
+        { v: '1.0', at: daysAgo(300) },
+        { v: '1.1', at: daysAgo(20) },
+        { v: '1.2', at: hoursAgo(5) },
+      ]),
+    );
+    expect(resolve('', WIN, project)).toEqual({
+      version: '1.1',
+      skippedNewer: { version: '1.2', publishedAt: new Date(hoursAgo(5)) },
+    });
+    expect(resolve('==1.2', WIN, project)).toEqual({ version: '1.2' });
+  });
+
+  it('leaves pre-releases out unless asked for', () => {
+    const project = slimSimpleIndex(
+      simpleIndex('demo', [
+        { v: '1.0', at: daysAgo(300) },
+        { v: '2.0b1', at: daysAgo(20) },
+      ]),
+    );
+    expect(resolve('', WIN, project).version).toBe('1.0');
+    expect(resolve('>=2.0b1', WIN, project).version).toBe('2.0b1');
+  });
+
+  it('only counts files that install on this platform', () => {
+    const project = slimSimpleIndex(
+      simpleIndex('nativepkg', [
+        { v: '1.0', at: daysAgo(300), wheel: 'cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64', sdist: false },
+        { v: '0.9', at: daysAgo(400), wheel: 'cp312-cp312-win_amd64', sdist: false },
+      ]),
+    );
+    expect(resolve('', WIN, project).version).toBe('0.9');
+    expect(resolve('', LINUX_ARM, project)).toEqual({
+      reason: 'no release has a file that installs here (linux/arm64 on Python 3.12.1)',
+    });
+  });
+
+  it('explains when no release supports this Python', () => {
+    const project = slimSimpleIndex(simpleIndex('new-only', [{ v: '1.0', at: daysAgo(300), rp: '>=3.13' }]));
+    expect(resolve('', WIN, project)).toEqual({ reason: 'no release supports Python 3.12.10' });
+  });
+});
+
+describe('wheelSupported', () => {
+  it.each([
+    ['py3-none-any', WIN, true],
+    ['py2.py3-none-any', WIN, true],
+    ['py2-none-any', WIN, false],
+    ['cp312-cp312-win_amd64', WIN, true],
+    ['cp311-cp311-win_amd64', WIN, false],
+    ['cp38-abi3-win_amd64', WIN, true],
+    ['cp312-cp312-win32', WIN, false],
+    ['cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64', LINUX_ARM, true],
+    ['cp312-cp312-musllinux_1_2_aarch64', LINUX_ARM, true],
+    ['cp312-cp312-manylinux2014_x86_64', LINUX_ARM, false],
+    ['cp312-cp312-macosx_11_0_arm64', { ...WIN, platform: 'darwin', arch: 'arm64' }, true],
+    ['cp312-cp312-macosx_10_9_universal2', { ...WIN, platform: 'darwin', arch: 'x64' }, true],
+    ['cp312-cp312-win_amd64', { ...WIN, pythonVersion: undefined }, true],
+  ] as const)('%s', (tag, env, expected) => {
+    expect(wheelSupported(tag, env as PythonEnv)).toBe(expected);
+  });
+});
+
+describe('PyPI adapter', () => {
+  const adapter = createPypiAdapter(WIN);
+  const parse = parsePypiSpec;
+
+  it('looks a project up in the JSON simple index, with pypistats downloads', async () => {
+    const f = mockFetch({
+      [`${SIMPLE}/requests/`]: { status: 200, body: requestsIndex, headers: { etag: '"r1"' } },
+      [`${STATS}/requests/recent`]: { status: 200, body: { data: { last_week: 352_615_471 } } },
+    });
+    const facts = await adapter.lookup(parse('Requests'), ctx(f));
+    expect(facts).toMatchObject({
+      ecosystem: 'pypi',
+      exists: true,
+      version: '2.34.2',
+      weeklyDownloads: 352_615_471,
+      installScripts: {},
+      registry: SIMPLE,
+    });
+    expect(facts.createdAt?.toISOString()).toBe('2011-02-14T08:49:42.641Z');
+    expect(f.headers[f.calls.indexOf(`${SIMPLE}/requests/`)]).toMatchObject({ accept: 'application/vnd.pypi.simple.v1+json' });
+  });
+
+  it('reports missing projects without waiting for pypistats', async () => {
+    const f = mockFetch({ [`${STATS}/reqeusts/recent`]: 'hang' });
+    const facts = await adapter.lookup(parse('reqeusts'), ctx(f, { timeoutMs: 60_000 }));
+    expect(facts.exists).toBe(false);
+  });
+
+  it('treats a source-only release as code that runs at install time', async () => {
+    const f = mockFetch({
+      [`${SIMPLE}/oldpkg/`]: { status: 200, body: simpleIndex('oldpkg', [{ v: '1.0', at: daysAgo(900), wheel: false }]) },
+    });
+    const facts = await adapter.lookup(parse('oldpkg'), ctx(f));
+    expect(Object.keys(facts.installScripts)).toEqual(['source build']);
+    expect(facts.installScripts['source build']).toContain('no wheel for win32/x64 on Python 3.12.10');
+  });
+
+  it('blocks quarantined projects and notes archived ones and yanked pins', async () => {
+    const quarantined = mockFetch({
+      [`${SIMPLE}/evil/`]: { status: 200, body: simpleIndex('evil', [], { status: 'quarantined' }) },
+    });
+    expect((await adapter.lookup(parse('evil'), ctx(quarantined))).removedForSecurity).toBe(true);
+
+    const archived = mockFetch({
+      [`${SIMPLE}/old/`]: {
+        status: 200,
+        body: simpleIndex('old', [{ v: '1.0', at: daysAgo(900), yanked: 'broken' }], { status: 'archived' }),
+      },
+    });
+    const facts = await adapter.lookup(parse('old==1.0'), ctx(archived));
+    expect(facts.deprecated).toBe('the project is archived on PyPI and gets no more updates');
+    expect(facts.yanked).toBe('broken');
+  });
+
+  it('uses a custom index without pypistats, and caches like npm', async () => {
+    const body = simpleIndex('internal-lib', [{ v: '2.0', at: daysAgo(100) }]);
+    const cache = new MemoryCache();
+    const f = mockFetch({ ['https://idx.example/simple/internal-lib/']: { status: 200, body } });
+    const c = ctx(f, { registry: 'https://idx.example/simple/', cache });
+    expect((await adapter.lookup(parse('internal_lib'), c)).weeklyDownloads).toBeNull();
+    expect(f.calls).toEqual(['https://idx.example/simple/internal-lib/']);
+    expect((await adapter.lookup(parse('internal-lib'), c)).fromCache).toBe(true);
+    expect(f.calls).toHaveLength(1);
+  });
+
+  const oneRelease = (name: string) => ({ status: 200, body: simpleIndex(name, [{ v: '1.0', at: daysAgo(900) }]) });
+  const topList = (rows: Array<[string, number]>) => ({
+    status: 200,
+    body: { last_update: '2026-12-01 06:58:41', rows: rows.map(([project, download_count]) => ({ download_count, project })) },
+  });
+
+  it('takes counts of popular projects from the top-projects list, without waiting for pypistats', async () => {
+    const f = mockFetch({
+      [`${SIMPLE}/typing-extensions/`]: oneRelease('typing_extensions'),
+      [TOP_PYPI]: topList([['boto3', 2_441_414_355], ['typing-extensions', 300_000_000]]),
+      [`${STATS}/typing-extensions/recent`]: 'hang',
+    });
+    const facts = await adapter.lookup(parse('Typing_Extensions'), ctx(f, { timeoutMs: 60_000 }));
+    expect(facts.weeklyDownloads).toBe(70_000_000); // 30 days scaled to 7
+  });
+
+  it('remembers the list, and asks pypistats only for projects it lacks', async () => {
+    const cache = new MemoryCache();
+    const f = mockFetch({
+      [`${SIMPLE}/boto3/`]: oneRelease('boto3'),
+      [`${SIMPLE}/six/`]: oneRelease('six'),
+      [`${SIMPLE}/rare-lib/`]: oneRelease('rare-lib'),
+      [`${SIMPLE}/constructor/`]: oneRelease('constructor'),
+      [TOP_PYPI]: topList([['boto3', 3_000], ['six', 30_000]]),
+      [`${STATS}/boto3/recent`]: 'hang',
+      [`${STATS}/rare-lib/recent`]: { status: 200, body: { data: { last_week: 42 } } },
+      [`${STATS}/constructor/recent`]: { status: 200, body: { data: { last_week: 9 } } },
+    });
+    const c = ctx(f, { cache, timeoutMs: 60_000 });
+    expect((await adapter.lookup(parse('boto3'), c)).weeklyDownloads).toBe(700);
+    expect((await adapter.lookup(parse('six'), c)).weeklyDownloads).toBe(7_000);
+    expect((await adapter.lookup(parse('rare-lib'), c)).weeklyDownloads).toBe(42);
+    expect((await adapter.lookup(parse('constructor'), c)).weeklyDownloads).toBe(9);
+    expect(f.calls.filter((u) => u === TOP_PYPI)).toHaveLength(1);
+    expect(f.calls).not.toContain(`${STATS}/six/recent`);
+  });
+
+  it("uses the list's count when pypistats fails first", async () => {
+    const f = mockFetch({
+      [`${SIMPLE}/six/`]: oneRelease('six'),
+      [TOP_PYPI]: topList([['six', 30_000]]),
+      [`${STATS}/six/recent`]: new Error('connection reset'),
+    });
+    expect((await adapter.lookup(parse('six'), ctx(f))).weeklyDownloads).toBe(7_000);
+  });
+
+  it('reads the top-projects list', () => {
+    const weekly = slimTopProjects({ rows: [{ project: 'Typing_Extensions', download_count: 30 }, { project: 7 }, { download_count: 5 }] });
+    expect(weekly).toEqual({ 'typing-extensions': 7 });
+    expect(Object.hasOwn(weekly, 'constructor')).toBe(false);
+    expect(() => slimTopProjects({ rows: [] })).toThrow();
+    expect(() => slimTopProjects('<html>')).toThrow();
+  });
+
+  it("starts Python alongside the requests instead of before them", async () => {
+    let started = false;
+    const version = new Promise<string>((resolve) => setTimeout(() => resolve('3.12.10'), 20));
+    const late = createPypiAdapter({ ...WIN, pythonVersion: version });
+    const f = mockFetch({ [`${SIMPLE}/six/`]: oneRelease('six'), [TOP_PYPI]: topList([['six', 30_000]]) });
+    const fetchSpy = ((url: string, init?: RequestInit) => {
+      started = true;
+      return f(url, init);
+    }) as typeof fetch;
+    const pending = late.lookup(parse('six'), ctx(fetchSpy));
+    await Promise.resolve();
+    expect(started).toBe(true);
+    expect((await pending).version).toBe('1.0');
+  });
+
+  it('pins the checked version, keeping extras', () => {
+    const facts = { ecosystem: 'pypi', name: 'requests', registry: SIMPLE, exists: true, version: '2.34.2', weeklyDownloads: 1, installScripts: {} } as const;
+    expect(adapter.pinnedSpec(parse('requests[socks]>=2'), facts)).toBe('requests[socks]==2.34.2');
+    expect(adapter.pinnedSpec(parse('requests'), facts)).toBe('requests==2.34.2');
+  });
+
+  it('runs the right installer', () => {
+    const a = [{ request: parse('a'), spec: 'a==1' }];
+    const one = (...args: Parameters<typeof adapter.installCommands>) => {
+      const cmds = adapter.installCommands(...args);
+      expect(cmds).toHaveLength(1);
+      return cmds[0];
+    };
+    expect(one(a, ['-U'], 'pip')).toEqual({ command: 'python', args: ['-m', 'pip', 'install', '-U', 'a==1'] });
+    expect(one(a, ['--dev'], 'uv')).toEqual({ command: 'uv', args: ['add', '--dev', 'a==1'] });
+    expect(one([], [], 'uv')).toEqual({ command: 'uv', args: ['sync'] });
+    expect(one(a, [], 'uv-pip')).toEqual({ command: 'uv', args: ['pip', 'install', 'a==1'] });
+    expect(one(a, [], 'poetry')).toEqual({ command: 'poetry', args: ['add', 'a==1'] });
+    expect(one([], [], 'poetry')).toEqual({ command: 'poetry', args: ['install'] });
+  });
+});
+
+describe('checks on PyPI packages', () => {
+  const adapter = createPypiAdapter(WIN);
+  const run = async (spec: string, routes: Parameters<typeof mockFetch>[0]) =>
+    (await checkPackages(adapter, [parsePypiSpec(spec)], ctx(mockFetch(routes)))).reports[0]!;
+
+  it('suggests the real name for a hallucinated one', async () => {
+    const report = await run('reqeusts', {});
+    expect(report.verdict).toBe('block');
+    expect(report.findings[0]!.message).toBe('Not found on pypi.org. The name may be hallucinated. Did you mean "requests"?');
+  });
+
+  it("doesn't treat a different spelling of a popular name as a lookalike", async () => {
+    const report = await run('Requests', {
+      [`${SIMPLE}/requests/`]: { status: 200, body: requestsIndex },
+      [`${STATS}/requests/recent`]: { status: 200, body: { data: { last_week: 10 } } },
+    });
+    expect(report.findings.map((f) => f.check)).not.toContain('name-similarity');
+    expect(report.installSpec).toBe('Requests==2.34.2');
+  });
+
+  it('blocks a little-used lookalike that builds from source', async () => {
+    const report = await run('reqests', {
+      [`${SIMPLE}/reqests/`]: { status: 200, body: simpleIndex('reqests', [{ v: '1.0', at: daysAgo(200), wheel: false }]) },
+      [`${STATS}/reqests/recent`]: { status: 200, body: { data: { last_week: 12 } } },
+    });
+    expect(report.verdict).toBe('block');
+    expect(report.findings.map((f) => `${f.check}:${f.severity}`)).toEqual([
+      'popularity:warn',
+      'install-scripts:block',
+      'name-similarity:block',
+    ]);
+  });
+});

@@ -1,0 +1,91 @@
+/**
+ * The 400 most downloaded crates on crates.io over the last 90 days (November 2026). Even
+ * the last of them gets over 8 million downloads a week, far above every download
+ * threshold, so checks of these don't wait for crates.io's slow download-count API.
+ */
+export const CRATES_MOST_DOWNLOADED_NAMES: readonly string[] = [
+  'hashbrown', 'syn', 'getrandom', 'rand', 'rand_core', 'bitflags', 'base64', 'thiserror', 'thiserror-impl',
+  'windows-sys', 'quote', 'libc', 'indexmap', 'proc-macro2', 'memchr', 'itertools', 'unicode-ident',
+  'cpufeatures', 'cfg-if', 'serde_json', 'serde', 'itoa', 'digest', 'serde_derive', 'block-buffer',
+  'crypto-common', 'rand_chacha', 'log', 'serde_core', 'sha2', 'cc', 'smallvec', 'once_cell', 'socket2',
+  'heck', 'winnow', 'autocfg', 'regex-syntax', 'rustix', 'shlex', 'regex-automata', 'zmij', 'linux-raw-sys',
+  'toml_datetime', 'foldhash', 'aho-corasick', 'zerocopy', 'http', 'bytes', 'regex', 'pin-project-lite',
+  'equivalent', 'mio', 'find-msvc-tools', 'toml', 'futures-core', 'typenum', 'futures-util', 'futures-task',
+  'num-traits', 'either', 'tokio', 'rustc-hash', 'version_check', 'slab', 'fastrand', 'errno', 'ryu',
+  'miniz_oxide', 'synstructure', 'anyhow', 'windows_x86_64_msvc', 'http-body', 'semver', 'toml_edit',
+  'parking_lot_core', 'generic-array', 'clap', 'hyper', 'futures-channel', 'windows-targets', 'rustls',
+  'crossbeam-utils', 'percent-encoding', 'parking_lot', 'rustversion', 'futures-sink', 'strsim', 'lock_api',
+  'windows_x86_64_gnu', 'tinystr', 'windows_aarch64_msvc', 'yoke', 'zerovec', 'icu_provider',
+  'windows_i686_msvc', 'windows_i686_gnu', 'icu_collections', 'tracing', 'zerovec-derive', 'rustls-webpki',
+  'tracing-core', 'yoke-derive', 'scopeguard', 'idna', 'litemap', 'writeable', 'icu_properties_data',
+  'icu_properties', 'displaydoc', 'windows_aarch64_gnullvm', 'windows_x86_64_gnullvm', 'untrusted',
+  'icu_normalizer', 'icu_normalizer_data', 'darling_core', 'darling', 'darling_macro', 'reqwest', 'futures-io',
+  'stable_deref_trait', 'url', 'zerofrom-derive', 'lazy_static', 'zeroize', 'zerofrom', 'pkg-config', 'uuid',
+  'form_urlencoded', 'tokio-macros', 'webpki-roots', 'tempfile', 'clap_lex', 'idna_adapter', 'clap_builder',
+  'schemars', 'nix', 'icu_locale_core', 'serde_spanned', 'ppv-lite86', 'futures-macro', 'zerotrie',
+  'potential_utf', 'tinyvec', 'crc32fast', 'time', 'anstyle', 'phf_shared', 'const-oid', 'tower',
+  'tokio-rustls', 'chrono', 'cfg_aliases', 'utf8_iter', 'tracing-attributes', 'tokio-util', 'httparse',
+  'subtle', 'phf', 'hmac', 'signal-hook-registry', 'nom', 'flate2', 'rustls-pki-types', 'fnv',
+  'zerocopy-derive', 'ring', 'unicode-width', 'futures-executor', 'rustc_version', 'r-efi', 'h2',
+  'hyper-rustls', 'clap_derive', 'sha1', 'time-core', 'sync_wrapper', 'anstream', 'tower-http',
+  'anstyle-parse', 'num-conv', 'num-integer', 'time-macros', 'num-bigint', 'deranged', 'adler2', 'hyper-util',
+  'futures', 'http-body-util', 'colorchoice', 'atomic-waker', 'tower-service', 'crossbeam-epoch',
+  'anstyle-query', 'chacha20', 'ipnet', 'hex', 'async-trait', 'powerfmt', 'iana-time-zone', 'want',
+  'byteorder', 'simd-adler32', 'walkdir', 'siphasher', 'same-file', 'tower-layer', 'thread_local', 'try-lock',
+  'bumpalo', 'utf8parse', 'bit-vec', 'windows-link', 'is_terminal_polyfill', 'mime', 'spin', 'openssl-probe',
+  'jobserver', 'crossbeam-deque', 'strum_macros', 'ahash', 'tracing-subscriber', 'toml_parser', 'strum',
+  'wasi', 'redox_syscall', 'portable-atomic', 'windows_i686_gnullvm', 'rustls-native-certs', 'httpdate',
+  'serde_urlencoded', 'allocator-api2', 'arrayvec', 'unicode-segmentation', 'sharded-slab', 'wasm-bindgen',
+  'wasm-bindgen-macro-support', 'wasm-bindgen-shared', 'wasm-bindgen-macro', 'quick-xml', 'nu-ansi-term',
+  'proc-macro-crate', 'prost', 'libm', 'bit-set', 'glob', 'prost-derive', 'convert_case', 'rayon',
+  'phf_generator', 'tracing-log', 'der', 'js-sys', 'matchit', 'windows-core', 'rayon-core', 'axum', 'vcpkg',
+  'axum-core', 'tinyvec_macros', 'windows-result', 'libloading', 'matchers', 'ident_case', 'quinn-proto',
+  'crossbeam-channel', 'derive_more', 'quinn-udp', 'core-foundation', 'prettyplease', 'signature',
+  'encoding_rs', 'tokio-stream', 'quinn', 'event-listener', 'data-encoding', 'minimal-lexical', 'memoffset',
+  'half', 'hybrid-array', 'static_assertions', 'unicode-normalization', 'windows-strings', 'fixedbitset',
+  'md-5', 'lru-slab', 'hashlink', 'spki', 'cipher', 'petgraph', 'object', 'pin-project-internal',
+  'pin-project', 'wit-bindgen', 'bytemuck', 'ref-cast', 'ref-cast-impl', 'base64ct', 'dyn-clone', 'dunce',
+  'zlib-rs', 'inout', 'toml_writer', 'ordered-float', 'unicode-xid', 'pkcs8', 'unicase', 'windows-implement',
+  'lru', 'windows-interface', 'cmake', 'core-foundation-sys', 'winapi-util', 'prost-types', 'paste',
+  'derive_more-impl', 'tungstenite', 'zstd-safe', 'parking', 'num-complex', 'web-sys', 'aes', 'bstr',
+  'quick-error', 'serde_path_to_error', 'zstd', 'aws-lc-sys', 'num-iter', 'aws-lc-rs', 'winapi', 'web-time',
+  'jiff', 'target-lexicon', 'phf_macros', 'rand_pcg', 'simdutf8', 'hkdf', 'fs_extra', 'pem-rfc7468', 'crunchy',
+  'pem', 'arc-swap', 'memmap2', 'png', 'tokio-tungstenite', 'num-rational', 'wasip2', 'wasm-bindgen-futures',
+  'pin-utils', 'security-framework', 'filetime', 'crossbeam-queue', 'zstd-sys', 'rustls-platform-verifier',
+  'gimli', 'tonic', 'phf_codegen', 'foreign-types-shared', 'foreign-types', 'num_cpus', 'windows',
+  'libsqlite3-sys', 'rustc-demangle', 'dirs-sys', 'serde_with', 'unicode-bidi', 'zeroize_derive', 'dirs',
+  'fallible-iterator', 'hermit-abi', 'schemars_derive', 'serde_with_macros', 'dashmap', 'home',
+  'serde_derive_internals', 'fancy-regex', 'anstyle-wincon', 'android_system_properties', 'bindgen', 'zip',
+  'winapi-x86_64-pc-windows-gnu', 'winapi-i686-pc-windows-gnu', 'jni-sys', 'ctutils', 'curve25519-dalek',
+  'cmov', 'console', 'combine', 'prost-build', 'wasmparser', 'concurrent-queue', 'iana-time-zone-haiku',
+  'brotli-decompressor', 'env_logger', 'addr2line', 'base16ct', 'constant_time_eq', 'serde_yaml',
+  'crypto-bigint', 'termcolor',
+];
+
+/**
+ * Widely used crates, used to spot lookalike names and to suggest "did you mean" for
+ * names that don't exist. Not exhaustive: any crate with enough weekly downloads is
+ * trusted anyway (Policy.lookalikeTrustedDownloads). crates.io ignores case and treats
+ * - and _ alike, and so does the comparison (see crateKey).
+ */
+export const CRATES_POPULAR_NAMES: readonly string[] = [
+  ...CRATES_MOST_DOWNLOADED_NAMES,
+  // libraries and command-line tools people add or install by name
+  'actix-web', 'rocket', 'diesel', 'sqlx', 'crossbeam', 'dotenvy', 'warp', 'rusqlite', 'redis', 'mongodb',
+  'sea-orm', 'bevy', 'egui', 'eframe', 'iced', 'tauri', 'wgpu', 'winit', 'image', 'ratatui', 'crossterm',
+  'indicatif', 'colored', 'dialoguer', 'structopt', 'argh', 'pest', 'logos', 'eyre', 'color-eyre', 'miette',
+  'bincode', 'rmp-serde', 'csv', 'polars', 'ndarray', 'nalgebra', 'glam', 'rand_distr', 'criterion',
+  'proptest', 'quickcheck', 'insta', 'mockall', 'ignore', 'notify', 'which', 'directories', 'config',
+  'figment', 'jsonwebtoken', 'argon2', 'bcrypt', 'openssl', 'native-tls', 'aes-gcm', 'md5', 'lettre',
+  'handlebars', 'tera', 'askama', 'minijinja', 'pulldown-cmark', 'syntect', 'tree-sitter', 'yew', 'leptos',
+  'dioxus', 'sysinfo', 'pyo3', 'napi', 'neon', 'cxx', 'axum-extra', 'utoipa', 'validator', 'governor', 'moka',
+  'cached', 'tar', 'async-std', 'smol', 'ripgrep', 'fd-find', 'bat', 'cargo-edit', 'cargo-watch',
+  'cargo-nextest', 'wasm-pack', 'trunk', 'sqlx-cli', 'diesel_cli', 'mdbook', 'tokei', 'hyperfine', 'just',
+  'bacon', 'cargo-expand', 'cargo-binstall', 'cargo-make', 'zoxide', 'starship', 'eza', 'du-dust', 'bottom',
+  'gitui', 'sccache', 'cargo-audit', 'cargo-deny', 'cross', 'cargo-generate', 'cargo-outdated', 'cargo-udeps',
+  'cargo-tarpaulin', 'cargo-llvm-cov', 'cargo-release', 'cargo-dist', 'typos-cli', 'taplo-cli', 'zellij',
+  'alacritty', 'nu', 'sd', 'procs', 'tealdeer', 'git-delta', 'xh', 'oha', 'watchexec-cli', 'tokio-postgres',
+  'postgres', 'deadpool', 'reqwest-middleware', 'surf', 'ureq', 'isahc', 'attohttpc', 'tracing-appender',
+  'log4rs', 'fern', 'simplelog', 'slog', 'flexi_logger', 'clap_complete', 'clap_mangen', 'gumdrop',
+  'pico-args', 'lexopt',
+];
