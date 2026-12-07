@@ -4,6 +4,12 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-07
+
+### Added
+
+- A 30-second video at the top of the README that shows what pkgsniff does.
+
 ## [0.1.0] - 2026-12-07
 
 First release.
@@ -19,5 +25,6 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Djain912/pkgsniff/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Djain912/pkgsniff/releases/tag/v0.1.0

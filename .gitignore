@@ -5,6 +5,6 @@ coverage/
 # npm pack output
 *.tgz
 # Launch reel and its working files (video, music, voiceover); not part of the tool
-brag-output/
+brag-output*/
 # Personal Claude Code settings
 .claude/settings.local.json
