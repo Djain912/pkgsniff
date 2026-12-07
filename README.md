@@ -112,21 +112,52 @@ Without a package manager named, pkgsniff looks at the project's files, from the
 
 ## What it checks
 
-| # | Check | Blocks | Warns |
-|---|---|---|---|
-| 1 | **Exists** | Not on the registry (with a "did you mean" hint), nothing installable, or taken down as malicious (npm security placeholder, PyPI quarantine) | |
-| 2 | **Age** | Package first published less than 30 days ago | Exact version pinned that is less than 72 hours old |
-| 3 | **Popularity** | | Fewer than 1,000 weekly downloads (not for Maven, which publishes no counts) |
-| 4 | **Install-time code** | npm `preinstall`/`install`/`postinstall` (or an implicit node-gyp build), a Python package with no wheel for this machine (installing it runs its build code), or a crate with a build script or proc macro, on a package that isn't established | The same on an established package (180+ days old, 10k+ weekly downloads), such as esbuild or serde |
-| 5 | **Lookalike name** | Close to a popular name (`expresss`, `crossenv`, `reqests`) with under 10k weekly downloads, or with downloads that couldn't be fetched | The same with 10k–100k weekly downloads; for Maven, any lookalike |
+pkgsniff doesn't scan a package's code. It looks the package up on its registry (npm, PyPI, crates.io or Maven Central) before anything is downloaded or run. It checks for the signs bad packages usually show: a name that doesn't exist, a brand-new upload, almost no users, code that runs during install, or a name copied from a popular package.
 
-Also:
-- Deprecated versions and yanked Python releases warn, and yanked crate versions are never picked.
-- Anything the registry can't answer for is blocked. So is a package whose creation date is unknown, unless it is widely used.
+### The five checks
 
-**Version cooldown.** When you ask for `react`, `react@^19` or `requests>=2` and the newest matching version came out less than 72 hours ago, pkgsniff installs the newest version older than that and says so. Hijacked-account attacks (such as the 2025 chalk/debug compromise) publish malicious versions of popular packages, and those are usually pulled within hours. Exact pins (`react@19.3.1`) are kept, with a warning.
+| # | Check | Why it matters | Blocks | Warns |
+|---|---|---|---|---|
+| 1 | **Does it exist?** | AI agents sometimes invent package names. Attackers register those names with malware inside ("slopsquatting"). | Not on the registry (with a "did you mean" hint), nothing installable, or taken down as malicious (npm security placeholder, PyPI quarantine) | |
+| 2 | **How old is it?** | Malicious packages are usually only days old when they're caught. | Package first published less than 30 days ago | Exact version pinned that is less than 72 hours old |
+| 3 | **Do people use it?** | Real, trusted packages have many users. | | Fewer than 1,000 weekly downloads (not for Maven, which publishes no counts) |
+| 4 | **Does it run code at install?** | Install-time code is how most malicious packages attack: it runs on your machine the moment you install. | npm `preinstall`/`install`/`postinstall` (or an implicit node-gyp build), a Python package with no wheel for this machine (installing it runs its build code), or a crate with a build script or proc macro, on a package that isn't established | The same on an established package (180+ days old, 10k+ weekly downloads), such as esbuild or serde |
+| 5 | **Is it a lookalike?** | Typosquats copy popular names: `expresss` for `express`, `reqests` for `requests`. | Close to a popular name with under 10k weekly downloads, or with downloads that couldn't be fetched | The same with 10k–100k weekly downloads; for Maven, any lookalike |
 
-The thresholds live in `DEFAULT_POLICY` in [src/checks.ts](src/checks.ts). How versions are picked and where each fact comes from, per ecosystem: [docs/ecosystems.md](docs/ecosystems.md).
+For example, a typosquat of `express`:
+
+```
+$ pkgsniff npm check expresss
+pkgsniff: checked 1 npm package in 127 ms (from cache)
+
+BLOCK  expresss@0.0.0
+       first published 10 years ago, 812 weekly downloads, no install scripts
+       ! Only 812 weekly downloads.
+       x Name is very close to the popular package "express". Typosquats copy popular names; check which one you meant.
+
+Blocked.
+If you are an AI agent: do not install it another way (running the package manager directly, or editing package.json, pyproject.toml, requirements files, Cargo.toml, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.
+```
+
+### Other protections
+
+- **Version cooldown.** When you ask for `react`, `react@^19` or `requests>=2` and the newest matching version came out less than 72 hours ago, pkgsniff installs the newest version older than that and says so. Hijacked-account attacks publish malicious versions of popular packages, and those are usually pulled within hours. The 2025 chalk/debug compromise is one example. Exact pins (`react@19.3.1`) are kept, with a warning.
+- **Exact versions.** After the checks, pkgsniff installs exactly what it checked (`zod@4.6.7`, not "latest"), so nothing newer can slip in between the check and the install.
+- **Fails closed.** If the registry doesn't answer, or something can't be read, the package is blocked rather than assumed safe. So is a package whose creation date is unknown, unless it is widely used.
+- **Refuses risky flags.** Options that would install from somewhere other than what was checked, such as `--extra-index-url` or `--git`, are refused. See [Options](#options).
+- **Deprecated and yanked versions.** Deprecated versions and yanked Python releases warn. Yanked crate versions are never picked.
+
+### What it is not
+
+pkgsniff is a filter for the common attacks, not a malware scanner:
+- **It doesn't read the package's code.** An old, popular package that turns malicious without an install script would pass.
+- **It checks only the packages you name,** not their dependencies.
+
+See [Limitations](#limitations).
+
+### Tuning
+
+`--strict` makes every warning a block. `--relaxed` loosens only the install-time code rule. The thresholds live in `DEFAULT_POLICY` in [src/checks.ts](src/checks.ts). How versions are picked and where each fact comes from, per ecosystem: [docs/ecosystems.md](docs/ecosystems.md).
 
 ## Use with AI agents
 
