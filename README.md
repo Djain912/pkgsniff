@@ -19,10 +19,10 @@ Guides: [What is slopsquatting?](https://djain912.github.io/pkgsniff/slopsquatti
 
 <p align="center">
   <a href="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4">
-    <img src="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.jpg?v=3" alt="pkgsniff in 25 seconds: a sniffer dog checks each package an AI agent asks for, blocks a made-up name, a Python import name (cv2), a typosquat, known malware and a brand-new upload, and lets react through. Click to play the video." width="820">
+    <img src="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.jpg?v=4" alt="pkgsniff in 32 seconds: a sniffer dog checks each package an AI agent asks for, blocks a made-up name, a Python import name (cv2), a typosquat, known malware and a brand-new upload, and lets react through. Then the four ways to use it: the CLI, a Claude Code plugin, an MCP server for Cursor, VS Code and Claude Desktop, and a GitHub Action. Click to play the video." width="820">
   </a>
   <br>
-  <sub>▶ <a href="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4"><b>Watch the 25-second video</b></a> (sound on)</sub>
+  <sub>▶ <a href="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4"><b>Watch the 32-second video</b></a> (sound on)</sub>
 </p>
 
 AI coding agents sometimes ask for packages that don't exist, and attackers register those made-up names with malware inside ("slopsquatting"). Typosquats, brand-new uploads and hijacked releases of popular packages get installed the same way.
@@ -403,7 +403,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Djain912/pkgsniff@v0.2.3
+      - uses: Djain912/pkgsniff@v0.2.4
 ```
 
 It reads what the pull request adds to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml`, `pom.xml`, Gradle build files and version catalogs, and checks those packages with the project's [checks](#choosing-checks). A blocked package fails the job and is marked on the line that added it; the job summary lists every package and why. People's changes are checked too, not just an agent's.

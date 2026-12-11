@@ -4,6 +4,14 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-12
+
+The CLI, the hook, the MCP server, the plugin and the GitHub Action are unchanged from 0.2.3.
+
+### Changed
+
+- The video in the README and on the website is now 32 seconds. After the checks and the Claude Code hook, it shows the four ways to use pkgsniff: the CLI, the Claude Code plugin, the MCP server (Cursor, VS Code, Windsurf, Claude Desktop, Codex) and the GitHub Action.
+
 ## [0.2.3] - 2026-12-12
 
 pkgsniff now works as an MCP server, a Claude Code plugin and a GitHub Action, as well as on the command line.
@@ -97,7 +105,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/Djain912/pkgsniff/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Djain912/pkgsniff/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Djain912/pkgsniff/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Djain912/pkgsniff/compare/v0.2.0...v0.2.1
