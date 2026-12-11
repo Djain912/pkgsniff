@@ -81,3 +81,15 @@ describe('plugin launcher', () => {
     expect(r.stdout).toBe('');
   });
 });
+
+describe('GitHub Action', () => {
+  const action = readFileSync(path.join(repo, 'action.yml'), 'utf8');
+  const field = (name: string) => new RegExp(`^${name}: (.+)$`, 'm').exec(action)?.[1];
+
+  it('meets the GitHub Marketplace rules for its listing', () => {
+    expect(field('name')).toBe('pkgsniff');
+    // The Marketplace refuses a description of 125 characters or more.
+    expect(field('description')!.length).toBeLessThan(125);
+    expect(action).toMatch(/^branding:\n {2}icon: \S+\n {2}color: \S+$/m);
+  });
+});

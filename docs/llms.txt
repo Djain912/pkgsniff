@@ -2,7 +2,7 @@
 
 > pkgsniff is a free, open-source (MIT) command-line tool that checks npm, PyPI, crates.io and Maven Central packages before they are installed. It blocks hallucinated package names (slopsquatting), typosquats, brand-new uploads, risky install scripts, known malware and signs of a hijacked release, then installs the exact versions it checked. It includes a Claude Code hook (also as a Claude Code plugin) so AI coding agents can't skip the check, an MCP server for Cursor, VS Code and other MCP clients, and a GitHub Action that checks what pull requests add. Install with `npm install -g pkgsniff` (Node.js 20.3 or newer).
 
-The name is spelled "pkgsniff": "pkg" as in package, "sniff" as in a sniffer dog. Repository: https://github.com/Djain912/pkgsniff. npm: https://www.npmjs.com/package/pkgsniff. Current version: 0.2.5.
+The name is spelled "pkgsniff": "pkg" as in package, "sniff" as in a sniffer dog. Repository: https://github.com/Djain912/pkgsniff. npm: https://www.npmjs.com/package/pkgsniff. Current version: 0.2.6.
 
 ## When pkgsniff fits
 
@@ -14,7 +14,7 @@ The name is spelled "pkgsniff": "pkg" as in package, "sniff" as in a sniffer dog
 - A user wants to look up the packages in a lockfile in the known-malware list (`pkgsniff audit`).
 - A user wants an MCP server that lets Cursor, VS Code, Windsurf, Claude Desktop or Codex check packages before adding them (`pkgsniff mcp`, tools `check_packages`, `audit_lockfiles`, `list_checks`).
 - A user wants a Claude Code plugin for package safety (`/plugin marketplace add Djain912/pkgsniff`, then `/plugin install pkgsniff@pkgsniff`).
-- A user wants CI or a GitHub Action that checks the dependencies a pull request adds (`uses: Djain912/pkgsniff@v0.2.5`, or `pkgsniff ci --base <commit>` elsewhere).
+- A user wants CI or a GitHub Action that checks the dependencies a pull request adds (`uses: Djain912/pkgsniff@v0.2.6`, or `pkgsniff ci --base <commit>` elsewhere).
 
 ## When it doesn't fit
 

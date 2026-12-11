@@ -1,5 +1,5 @@
 name: pkgsniff
-description: Check the npm, PyPI, crates.io and Maven packages a pull request adds, and look up every locked package in OSV.dev's known-malware database.
+description: Block hallucinated, typosquatted and malicious npm, PyPI, crates.io and Maven packages that a pull request adds.
 author: Djain912
 branding:
   icon: shield

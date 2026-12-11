@@ -4,6 +4,12 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-12
+
+### Fixed
+
+- The GitHub Action can be listed on the GitHub Marketplace: its description is now under the Marketplace's 125-character limit. The CLI, the hook, the MCP server and the plugin are unchanged from 0.2.5.
+
 ## [0.2.5] - 2026-12-12
 
 ### Fixed
@@ -111,7 +117,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/Djain912/pkgsniff/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Djain912/pkgsniff/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Djain912/pkgsniff/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Djain912/pkgsniff/compare/v0.2.2...v0.2.3
