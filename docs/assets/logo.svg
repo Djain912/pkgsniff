@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>pkgsniff</title>
+  <defs><clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath></defs>
+  <rect width="512" height="512" rx="112" fill="#0B100E"/>
+  <g clip-path="url(#tile)">
+  <path d="M150 180 C178 128 262 108 306 146 L398 200 C422 212 432 238 418 258 L398 282 C366 298 326 302 296 302 C278 340 276 420 290 540 L118 540 C124 420 120 260 150 180 Z" fill="#EAF1EC"/><path d="M186 158 C232 146 260 172 254 216 L240 334 C234 362 192 366 182 338 L170 224 C167 192 171 166 186 158 Z" fill="#8FA298"/><circle cx="306" cy="190" r="12" fill="#0B100E"/><ellipse cx="414" cy="236" rx="21" ry="18" fill="#FF5A3C"/><g fill="none" stroke="#93A69C" stroke-width="8" stroke-linecap="round"><path d="M436 268 q10 12 0 24"/><path d="M452 262 q14 18 0 36"/></g>
+  <g stroke="#0B100E" stroke-width="5" stroke-linejoin="round">
+    <polygon points="392,318 445.7,349 392,380 338.3,349" fill="#EAF1EC"/>
+    <polygon points="338.3,349 392,380 392,442 338.3,411" fill="#C3D0C9"/>
+    <polygon points="392,380 445.7,349 445.7,411 392,442" fill="#8FA298"/>
+  </g>
+  </g>
+  <rect x="3" y="3" width="506" height="506" rx="109" fill="none" stroke="#26332D" stroke-width="6"/>
+</svg>

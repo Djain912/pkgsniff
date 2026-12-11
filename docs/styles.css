@@ -175,11 +175,11 @@ pre {
   letter-spacing: -0.01em;
 }
 
-.brand-mark {
-  width: 11px;
-  height: 11px;
-  background: var(--red);
-  border-radius: 2px;
+.brand-logo {
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
 }
 
 .nav-links {

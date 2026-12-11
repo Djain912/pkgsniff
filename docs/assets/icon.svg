@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="pkgsniff">
-  <rect width="64" height="64" rx="14" fill="#0B100E"/>
-  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#2E3D36" stroke-width="3"/>
-  <path d="M15 21.5 25.5 32 15 42.5" fill="none" stroke="#EAF1EC" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="30" y="37" width="19" height="7.5" rx="2" fill="#FF5A3C"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>pkgsniff</title>
+  <defs><clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath></defs>
+  <rect width="512" height="512" rx="112" fill="#0B100E"/>
+  <g clip-path="url(#tile)">
+  <g transform="translate(-118 -34) scale(1.32)"><path d="M150 180 C178 128 262 108 306 146 L398 200 C422 212 432 238 418 258 L398 282 C366 298 326 302 296 302 C278 340 276 420 290 540 L118 540 C124 420 120 260 150 180 Z" fill="#EAF1EC"/><path d="M186 158 C232 146 260 172 254 216 L240 334 C234 362 192 366 182 338 L170 224 C167 192 171 166 186 158 Z" fill="#8FA298"/><circle cx="306" cy="190" r="12" fill="#0B100E"/><ellipse cx="414" cy="236" rx="21" ry="18" fill="#FF5A3C"/></g>
+  </g>
+  <rect x="3" y="3" width="506" height="506" rx="109" fill="none" stroke="#26332D" stroke-width="6"/>
 </svg>
