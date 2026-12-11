@@ -4,6 +4,16 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
+The CLI and the Claude Code hook are unchanged from 0.2.0.
+
+### Changed
+
+- pkgsniff has a website, [djain912.github.io/pkgsniff](https://djain912.github.io/pkgsniff/), with a 30-second video and examples. The npm page links to it.
+- The README shows the new pkgsniff logo and links to the website.
+- The npm description and keywords now name everything pkgsniff blocks: hallucinated, typosquatted, brand-new and malicious packages on npm, PyPI, crates.io and Maven Central.
+
 ## [0.2.0] - 2026-12-11
 
 Many more checks, and each one can be turned on or off. `pkgsniff checks` lists them.
@@ -59,7 +69,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Djain912/pkgsniff/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Djain912/pkgsniff/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Djain912/pkgsniff/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Djain912/pkgsniff/releases/tag/v0.1.0
