@@ -16,11 +16,11 @@
 </div>
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/Djain912/pkgsniff@v0.1.1/docs/media/pkgsniff-demo.mp4">
-    <img src="https://raw.githubusercontent.com/Djain912/pkgsniff/v0.1.1/docs/media/pkgsniff-demo.jpg" alt="pkgsniff in 30 seconds: an AI agent tries to install a package that doesn't exist, and pkgsniff blocks it. Click to play the video." width="820">
+  <a href="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4">
+    <img src="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.jpg?v=2" alt="pkgsniff in 25 seconds: a sniffer dog checks each package an AI agent asks for, blocks a made-up name, a typosquat, known malware and a brand-new upload, and lets react through. Click to play the video." width="820">
   </a>
   <br>
-  <sub>▶ <a href="https://cdn.jsdelivr.net/gh/Djain912/pkgsniff@v0.1.1/docs/media/pkgsniff-demo.mp4"><b>Watch the 30-second video</b></a> (sound on)</sub>
+  <sub>▶ <a href="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4"><b>Watch the 25-second video</b></a> (sound on)</sub>
 </p>
 
 AI coding agents sometimes ask for packages that don't exist, and attackers register those made-up names with malware inside ("slopsquatting"). Typosquats, brand-new uploads and hijacked releases of popular packages get installed the same way.

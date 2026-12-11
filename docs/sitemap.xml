@@ -15,11 +15,11 @@
     </image:image>
     <video:video>
       <video:thumbnail_loc>https://djain912.github.io/pkgsniff/assets/poster.jpg</video:thumbnail_loc>
-      <video:title>pkgsniff in 30 seconds</video:title>
-      <video:description>An AI coding agent tries to install reqeusts, a package name that doesn't exist. pkgsniff checks the registry first, blocks it and suggests requests.</video:description>
+      <video:title>pkgsniff in 25 seconds</video:title>
+      <video:description>pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 21 checks and the Claude Code hook.</video:description>
       <video:content_loc>https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4</video:content_loc>
-      <video:duration>30</video:duration>
-      <video:publication_date>2026-12-07T20:35:10+05:30</video:publication_date>
+      <video:duration>25</video:duration>
+      <video:publication_date>2026-12-11T19:45:00+05:30</video:publication_date>
       <video:family_friendly>yes</video:family_friendly>
     </video:video>
   </url>
