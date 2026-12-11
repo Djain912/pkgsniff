@@ -178,7 +178,10 @@ export async function runCi(
 
   if (env.GITHUB_ACTIONS === 'true') {
     // Workflow commands are read from stdout, which --json keeps for the report.
-    if (!options.json) for (const line of annotations(result, path.resolve(top.out.trim()), cwd)) io.out(line);
+    // Annotations name files from the repository root. git gives this folder's place in it, which avoids comparing
+    // paths that differ only by a symlink (macOS /var -> /private/var) or a Windows short name.
+    const prefix = deps.git(['rev-parse', '--show-prefix'], cwd);
+    if (!options.json) for (const line of annotations(result, prefix.ok ? prefix.out.trim() : '')) io.out(line);
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary(result, parsed));
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `verdict=${result.verdict}\n`);
   }
@@ -281,9 +284,12 @@ function render(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci' }>, col
 export const escapeData = (s: string) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 export const escapeProperty = (s: string) => escapeData(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
 
-/** GitHub annotations: one per blocked or warned dependency, on the line that added it; one per locked package that is malware. */
-export function annotations(r: CiResult, top: string, cwd: string): string[] {
-  const rel = (file: string) => path.relative(top, path.resolve(cwd, file)).split(path.sep).join('/');
+/**
+ * GitHub annotations: one per blocked or warned dependency, on the line that added it; one per locked package that is malware.
+ * `prefix` is the current folder relative to the repository root (`git rev-parse --show-prefix`, e.g. "api/").
+ */
+export function annotations(r: CiResult, prefix: string): string[] {
+  const rel = (file: string) => path.posix.normalize(prefix + file.split(path.sep).join('/'));
   const lines: string[] = [];
   for (const d of r.dependencies) {
     if (d.verdict !== 'block' && d.verdict !== 'warn') continue;

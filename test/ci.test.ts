@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -118,6 +118,15 @@ describe('pkgsniff ci: results', () => {
     const md = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
     expect(md).toContain('### pkgsniff: blocked');
     expect(md).toContain('| **BLOCK** | `cv2` | `requirements.txt:2` |');
+  });
+
+  it('names files from the repository root when run in a subfolder', async () => {
+    const { dir, base } = repo({ 'README.md': 'hi\n' }, {});
+    mkdirSync(path.join(dir, 'api'));
+    writeFileSync(path.join(dir, 'api', 'requirements.txt'), 'flask\ncv2\n');
+    const { lines, io } = capture();
+    expect(await runCi(ci(base), path.join(dir, 'api'), io, { GITHUB_ACTIONS: 'true' }, fakeDeps())).toBe(1);
+    expect(lines.join('\n')).toContain('::error file=api/requirements.txt,line=2,title=pkgsniff blocked cv2::');
   });
 
   it('passes a clean change, and writes nothing for GitHub outside Actions', async () => {
