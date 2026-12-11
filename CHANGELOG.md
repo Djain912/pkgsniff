@@ -4,6 +4,14 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-11
+
+The CLI and the Claude Code hook are unchanged from 0.2.1.
+
+### Changed
+
+- A new 25-second video in the README and on the website: pkgsniff as a sniffer dog that blocks a made-up name, a typosquat, known malware and a brand-new upload, then shows the 21 checks and the Claude Code hook.
+
 ## [0.2.1] - 2026-12-11
 
 The CLI and the Claude Code hook are unchanged from 0.2.0.
@@ -69,7 +77,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Djain912/pkgsniff/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Djain912/pkgsniff/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Djain912/pkgsniff/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Djain912/pkgsniff/compare/v0.1.0...v0.1.1

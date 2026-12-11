@@ -1,6 +1,6 @@
 {
   "name": "pkgsniff",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Checks packages before AI coding agents install them: blocks hallucinated, typosquatted, brand-new and malicious packages on npm, PyPI, crates.io and Maven Central.",
   "type": "module",
   "bin": {
