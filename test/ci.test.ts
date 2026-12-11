@@ -31,7 +31,8 @@ const POM = (artifacts: string) =>
   `<project><groupId>com.example</groupId><artifactId>app</artifactId><dependencies>\n${artifacts}</dependencies></project>\n`;
 const dep = (g: string, a: string, v: string) => `  <dependency><groupId>${g}</groupId><artifactId>${a}</artifactId><version>${v}</version></dependency>\n`;
 
-describe('pkgsniff ci: what a change adds', () => {
+// These tests run git many times; on Windows, under the whole suite's load, that can take longer than the 5 s default.
+describe('pkgsniff ci: what a change adds', { timeout: 30_000 }, () => {
   it('finds the dependencies added to manifests and build files, with their lines', () => {
     const { dir, base } = repo(
       { 'package.json': pkg({ react: '^19.0.0' }), 'requirements.txt': 'requests==2.32.3\n', 'pom.xml': POM(dep('org.slf4j', 'slf4j-api', '2.0.16')), 'README.md': 'hi\n' },
@@ -101,7 +102,7 @@ function capture() {
 const ci = (base: string | undefined, extra: Partial<Extract<ParsedArgs, { command: 'ci' }>> = {}) =>
   ({ command: 'ci', base, all: false, audit: true, options: defaultOptions(), ...extra }) as Extract<ParsedArgs, { command: 'ci' }>;
 
-describe('pkgsniff ci: results', () => {
+describe('pkgsniff ci: results', { timeout: 30_000 }, () => {
   it('blocks the change, marks the lines in GitHub, and writes the summary and verdict', async () => {
     const { dir, base } = repo({ 'requirements.txt': 'requests\n' }, { 'requirements.txt': 'requests\ncv2\ntiny\nflask\n' });
     const files = mkdtempSync(path.join(tmpdir(), 'pkgsniff-gh-'));
