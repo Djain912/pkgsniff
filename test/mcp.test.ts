@@ -15,6 +15,7 @@ const echo: Tool = {
   annotations: { readOnlyHint: true },
   async run(args) {
     if (args.say === 'boom') throw new Error('the registry did not answer');
+    if (args.say === 'slow') await new Promise((r) => setTimeout(r, 150));
     return { text: `you said ${String(args.say)}`, structured: { said: args.say } };
   },
 };
@@ -126,7 +127,7 @@ describe('MCP server: errors and odd messages', () => {
     expect(await pending).toBeUndefined();
   });
 
-  it('writes one JSON message per line on stdout until stdin closes', async () => {
+  it('writes one JSON message per line on stdout, and answers requests still running when stdin closes', async () => {
     const input = new PassThrough();
     const output = new PassThrough();
     let written = '';
@@ -134,12 +135,12 @@ describe('MCP server: errors and odd messages', () => {
     const done = serveStdio(server(), input, output);
     input.write(`${JSON.stringify(req(1, 'ping'))}\r\n\n`);
     input.write(`﻿${JSON.stringify(req(2, 'tools/call', { name: 'echo', arguments: { say: 'a\nb' } }))}\n`);
+    input.write(`${JSON.stringify(req(3, 'tools/call', { name: 'echo', arguments: { say: 'slow' } }))}\n`);
     input.end();
     await done;
-    await new Promise((r) => setTimeout(r, 20));
     const lines = written.trim().split('\n');
-    expect(lines).toHaveLength(2);
-    expect(lines.map((l) => JSON.parse(l).id).sort()).toEqual([1, 2]);
+    expect(lines).toHaveLength(3);
+    expect(lines.map((l) => JSON.parse(l).id).sort()).toEqual([1, 2, 3]);
   });
 });
 

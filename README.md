@@ -403,7 +403,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Djain912/pkgsniff@v0.2.4
+      - uses: Djain912/pkgsniff@v0.2.5
 ```
 
 It reads what the pull request adds to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml`, `pom.xml`, Gradle build files and version catalogs, and checks those packages with the project's [checks](#choosing-checks). A blocked package fails the job and is marked on the line that added it; the job summary lists every package and why. People's changes are checked too, not just an agent's.

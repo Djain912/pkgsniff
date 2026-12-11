@@ -205,10 +205,15 @@ export async function serveStdio(server: McpServer, input: NodeJS.ReadableStream
   const toStderr = (...args: unknown[]) => process.stderr.write(`${format(...args)}\n`);
   console.log = console.info = console.warn = console.debug = toStderr;
   const lines = createInterface({ input, crlfDelay: Infinity });
+  const pending = new Set<Promise<void>>();
   for await (const line of lines) {
     if (line.trim() === '') continue;
-    void server.handleLine(line).then((answer) => {
+    const answered: Promise<void> = server.handleLine(line).then((answer) => {
       if (answer !== undefined) output.write(`${JSON.stringify(answer)}\n`);
     });
+    pending.add(answered);
+    void answered.finally(() => pending.delete(answered));
   }
+  // stdin closed: answer the requests still running before the process exits.
+  await Promise.allSettled([...pending]);
 }

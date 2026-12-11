@@ -4,6 +4,12 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-12
+
+### Fixed
+
+- `pkgsniff mcp` answers every request before it exits. When a client closed stdin with a request still running (as happens when the input is piped from a file or a script), the server exited without sending that answer. Clients that keep the connection open, as MCP clients normally do, weren't affected.
+
 ## [0.2.4] - 2026-12-12
 
 The CLI, the hook, the MCP server, the plugin and the GitHub Action are unchanged from 0.2.3.
@@ -105,7 +111,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/Djain912/pkgsniff/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Djain912/pkgsniff/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Djain912/pkgsniff/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Djain912/pkgsniff/compare/v0.2.1...v0.2.2
