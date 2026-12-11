@@ -37,6 +37,7 @@
   <link rel="apple-touch-icon" href="assets/icon-180.png">
   <link rel="manifest" href="site.webmanifest">
   <link rel="sitemap" type="application/xml" href="sitemap.xml">
+  <link rel="alternate" type="text/plain" title="pkgsniff for AI assistants" href="llms.txt">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -46,6 +47,7 @@
         "@id": "https://djain912.github.io/pkgsniff/#website",
         "url": "https://djain912.github.io/pkgsniff/",
         "name": "pkgsniff",
+        "alternateName": ["pkg sniff", "pkgsniff CLI"],
         "description": "Sniff out bad packages before your AI agent installs them.",
         "inLanguage": "en",
         "publisher": {
@@ -65,6 +67,7 @@
         "@type": "SoftwareApplication",
         "@id": "https://djain912.github.io/pkgsniff/#software",
         "name": "pkgsniff",
+        "alternateName": ["pkg sniff", "pkgsniff CLI"],
         "description": "Command-line tool that checks npm, PyPI, crates.io and Maven Central packages before they are installed, and blocks hallucinated names, typosquats, brand-new uploads, risky install scripts, known malware and hijacked releases. Includes a Claude Code hook so AI coding agents can't skip the check.",
         "url": "https://djain912.github.io/pkgsniff/",
         "downloadUrl": "https://www.npmjs.com/package/pkgsniff",
@@ -247,7 +250,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -708,6 +711,39 @@ lodahs@^4.17.21
       </div>
     </section>
 
+    <!-- Guides -->
+    <section class="block" id="guides" aria-labelledby="guides-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">Guides</p>
+          <h2 id="guides-title">Read up on <em>the threat</em>.</h2>
+          <p>How AI agents end up installing bad packages, and how to stop them.</p>
+        </div>
+        <div class="contrib">
+          <a class="card reveal" href="slopsquatting/">
+            <h3>What is slopsquatting?</h3>
+            <p>How attackers use the package names AI assistants make up, and how often models invent them.</p>
+            <span class="go">Read the guide →</span>
+          </a>
+          <a class="card reveal" href="claude-code/">
+            <h3>Stop Claude Code installing bad packages</h3>
+            <p>The hook <code>pkgsniff init</code> adds, what it blocks, and how to set it up for a team.</p>
+            <span class="go">Read the guide →</span>
+          </a>
+          <a class="card reveal" href="check-package-before-install/">
+            <h3>Check a package before you install it</h3>
+            <p>Six questions to answer for any npm, PyPI or Rust package, by hand or in one command.</p>
+            <span class="go">Read the guide →</span>
+          </a>
+          <a class="card reveal" href="checks/">
+            <h3>All 21 checks</h3>
+            <p>Every check pkgsniff runs, what it blocks, and how to turn it on or off.</p>
+            <span class="go">See the checks →</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
     <!-- FAQ -->
     <section class="block" id="faq" aria-labelledby="faq-title">
       <div class="wrap">
@@ -826,7 +862,11 @@ lodahs@^4.17.21
         <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
         <a href="https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
-        <a href="https://github.com/Djain912/pkgsniff/blob/main/docs/agents.md" target="_blank" rel="noopener">AI agents guide</a>
+        <a href="slopsquatting/">Slopsquatting</a>
+        <a href="claude-code/">Claude Code hook</a>
+        <a href="check-package-before-install/">Check a package</a>
+        <a href="checks/">All checks</a>
+        <a href="llms.txt">llms.txt</a>
         <a href="https://github.com/Djain912/pkgsniff/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>
         <a href="https://github.com/Djain912" target="_blank" rel="noopener">Made by Djain912</a>
       </nav>

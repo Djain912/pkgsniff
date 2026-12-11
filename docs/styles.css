@@ -1726,3 +1726,254 @@ h3 {
     transform: none;
   }
 }
+
+/* ---------- guide pages ---------- */
+
+.nav.solid {
+  background: rgba(11, 16, 14, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom-color: var(--line);
+}
+
+.nav-links a[aria-current='page'] {
+  color: var(--text);
+}
+
+.doc {
+  padding-top: 40px;
+}
+
+.doc > .wrap {
+  width: min(840px, 100% - 40px);
+}
+
+.crumbs {
+  margin-bottom: 34px;
+  color: var(--dim);
+  font: 500 13px/1 var(--mono);
+}
+
+.crumbs a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  color: var(--text);
+}
+
+.doc h1 {
+  margin: 0 0 20px;
+  font: 700 clamp(34px, 5.2vw, 54px) / 1.06 var(--sans);
+  letter-spacing: -0.035em;
+}
+
+.doc h1 em {
+  font-style: normal;
+  color: var(--red);
+}
+
+.doc .lead {
+  margin: 0 0 30px;
+  color: var(--muted);
+  font-size: 19px;
+  line-height: 1.55;
+}
+
+.doc article h2 {
+  margin: 56px 0 16px;
+  font-size: clamp(25px, 3vw, 32px);
+}
+
+.doc h2 .count {
+  color: var(--dim);
+  font: 600 0.6em/1 var(--mono);
+  vertical-align: middle;
+}
+
+.doc article h3 {
+  margin: 30px 0 10px;
+  font-size: 19px;
+}
+
+.doc p,
+.doc li {
+  color: #c9d6cf;
+  font-size: 16.5px;
+}
+
+.doc p {
+  margin: 0 0 16px;
+}
+
+.doc ul,
+.doc ol {
+  margin: 0 0 18px;
+  padding-left: 22px;
+}
+
+.doc li {
+  margin: 7px 0;
+}
+
+.doc article a {
+  color: var(--red-2);
+  text-underline-offset: 3px;
+}
+
+.doc article a:hover {
+  color: var(--text);
+}
+
+.doc strong {
+  color: var(--text);
+}
+
+.doc :not(pre) > code {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.86em;
+}
+
+.doc .code {
+  margin: 0 0 20px;
+  white-space: pre;
+}
+
+.doc table {
+  width: 100%;
+  margin: 0 0 22px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.doc th,
+.doc td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.doc th {
+  color: var(--muted);
+  font: 600 12px/1.2 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.doc td {
+  color: #c9d6cf;
+}
+
+.doc .answer {
+  margin: 0 0 34px;
+  padding: 22px 24px;
+  border-left: 3px solid var(--red);
+}
+
+.doc .answer .label {
+  margin: 0 0 12px;
+  color: var(--red);
+  font: 600 12px/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.doc .answer > :last-child,
+.doc .check-entry > :last-child {
+  margin-bottom: 0;
+}
+
+.doc .check-entry {
+  margin: 0 0 12px;
+  padding: 18px 22px;
+  scroll-margin-top: 90px;
+}
+
+.doc .check-entry h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.doc .check-entry h3 code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 17px;
+}
+
+.doc .check-entry:target {
+  border-color: var(--red);
+}
+
+.doc .doc-cta {
+  margin: 56px 0 0;
+  padding: 26px 28px;
+}
+
+.doc .doc-cta h2 {
+  margin: 0 0 10px;
+  font-size: 26px;
+}
+
+.doc .doc-cta .cta-links {
+  margin: 0;
+  font-size: 15px;
+}
+
+.doc .doc-meta {
+  margin-top: 26px;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.doc-more {
+  margin-top: 64px;
+}
+
+.doc-more h2 {
+  margin: 0 0 16px;
+  font-size: 22px;
+}
+
+.doc-more .grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.doc-more a.card {
+  display: block;
+  padding: 18px 20px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.doc-more a.card:hover {
+  border-color: var(--line-2);
+}
+
+.doc-more a.card p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+@media (max-width: 760px) {
+  .doc-more .grid3 {
+    grid-template-columns: 1fr;
+  }
+
+  .doc table {
+    display: block;
+    overflow-x: auto;
+  }
+}

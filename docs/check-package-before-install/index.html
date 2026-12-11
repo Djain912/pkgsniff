@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to check if an npm, PyPI or Rust package is safe before installing</title>
+  <meta name="description" content="Six questions to answer before you npm install, pip install or cargo add a package you haven't used: does it exist, how old is it, do people use it, does it run code at install, is it known malware.">
+  <meta name="author" content="Djain912">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <link rel="canonical" href="https://djain912.github.io/pkgsniff/check-package-before-install/">
+  <meta property="og:site_name" content="pkgsniff">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://djain912.github.io/pkgsniff/check-package-before-install/">
+  <meta property="og:title" content="How to check a package before you install it">
+  <meta property="og:description" content="Six questions to answer before you npm install, pip install or cargo add a package you haven't used: does it exist, how old is it, do people use it, does it run code at install, is it known malware.">
+  <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
+  <meta property="article:published_time" content="2026-12-11">
+  <meta property="article:modified_time" content="2026-12-11">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="How to check a package before you install it">
+  <meta name="twitter:description" content="Six questions to answer before you npm install, pip install or cargo add a package you haven't used: does it exist, how old is it, do people use it, does it run code at install, is it known malware.">
+  <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta name="theme-color" content="#0B100E">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="../assets/icon-180.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <link rel="alternate" type="text/plain" title="pkgsniff for AI assistants" href="../llms.txt">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://djain912.github.io/pkgsniff/check-package-before-install/#article",
+        "headline": "How to check a package before you install it",
+        "description": "Six questions to answer before you npm install, pip install or cargo add a package you haven't used: does it exist, how old is it, do people use it, does it run code at install, is it known malware.",
+        "url": "https://djain912.github.io/pkgsniff/check-package-before-install/",
+        "mainEntityOfPage": "https://djain912.github.io/pkgsniff/check-package-before-install/",
+        "datePublished": "2026-12-11",
+        "dateModified": "2026-12-11",
+        "inLanguage": "en",
+        "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+        "keywords": "is this npm package safe, check npm package before install, check PyPI package malware, npm malware check, pip install safety, typosquatting check, pkgsniff check",
+        "about": [
+          {
+            "@type": "Thing",
+            "name": "Package security"
+          },
+          {
+            "@type": "Thing",
+            "name": "npm"
+          },
+          {
+            "@type": "Thing",
+            "name": "PyPI"
+          },
+          {
+            "@type": "Thing",
+            "name": "crates.io"
+          },
+          {
+            "@type": "Thing",
+            "name": "Malicious packages"
+          }
+        ],
+        "mentions": {
+          "@type": "SoftwareApplication",
+          "@id": "https://djain912.github.io/pkgsniff/#software",
+          "name": "pkgsniff",
+          "url": "https://djain912.github.io/pkgsniff/"
+        },
+        "author": {
+          "@type": "Person",
+          "@id": "https://github.com/Djain912#person",
+          "name": "Djain912",
+          "url": "https://github.com/Djain912"
+        },
+        "publisher": {
+          "@id": "https://github.com/Djain912#person"
+        },
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://djain912.github.io/pkgsniff/#website",
+          "name": "pkgsniff",
+          "url": "https://djain912.github.io/pkgsniff/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "pkgsniff",
+            "item": "https://djain912.github.io/pkgsniff/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Check a package",
+            "item": "https://djain912.github.io/pkgsniff/check-package-before-install/"
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://djain912.github.io/pkgsniff/check-package-before-install/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How do I know if an npm package is safe?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Check that it exists and is the name you meant, that it isn't only days old, that people use it, whether it runs code at install, and that it isn't on the known-malware list on OSV.dev. pkgsniff npm check <name> does all of this in one command."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does npm audit catch malicious packages?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "npm audit reports known vulnerabilities in packages you have already installed. It doesn't stop a new package before it installs, and it doesn't check whether a name exists or is a typosquat."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I check a PyPI package for malware before pip install?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Run pkgsniff pip check <name>. It checks the name on pypi.org, its age, downloads and wheels, and looks it up in the OpenSSF malicious-packages list on OSV.dev, without installing anything."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=3">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="backdrop" aria-hidden="true">
+    <div class="grid"></div>
+    <div class="glow glow-a"></div>
+  </div>
+
+  <header class="nav solid">
+    <div class="wrap nav-inner">
+      <a class="brand" href="../" aria-label="pkgsniff home"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav class="nav-links" aria-label="Guides">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../check-package-before-install/" aria-current="page">Check a package</a>
+        <a href="../checks/">All 21 checks</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary btn-sm" href="../#start">Install</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="doc">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">pkgsniff</a> <span aria-hidden="true">/</span> <span>Check a package</span></nav>
+      <article>
+        <p class="kicker">Guide</p>
+        <h1>How to check a package <em>before you install it</em></h1>
+        <p class="lead">Before you <code>npm install</code>, <code>pip install</code> or <code>cargo add</code> a package you haven't used before, answer six questions. By hand it takes a few minutes. <code>pkgsniff check</code> answers all of them in under a second.</p>
+
+        <div class="card answer">
+          <p class="label">The quick way</p>
+          <pre class="code"><span class="p">$</span> npm install -g pkgsniff
+<span class="p">$</span> pkgsniff npm check left-pad       <span class="c"># also: pip check, cargo check, maven check</span></pre>
+          <p>Nothing is installed. Swap <code>check</code> for <code>install</code> to install the exact versions that passed.</p>
+        </div>
+
+        <h2>1. Does it exist, and is it the name you meant?</h2>
+        <p>AI assistants make up package names, and attackers register them (<a href="../slopsquatting/">slopsquatting</a>). Typosquats copy popular names: <code>expresss</code> for <code>express</code>, <code>rnoment</code> for <code>moment</code>.</p>
+        <ul>
+          <li>npm: <code>npm view &lt;name&gt;</code>, or open <code>npmjs.com/package/&lt;name&gt;</code></li>
+          <li>PyPI: <code>pip index versions &lt;name&gt;</code>, or open <code>pypi.org/project/&lt;name&gt;</code></li>
+          <li>crates.io: <code>cargo info &lt;name&gt;</code></li>
+        </ul>
+        <p>If the name is one letter away from a famous package, check which one you meant.</p>
+
+        <h2>2. How old is it?</h2>
+        <p>Malicious packages are usually only days old when they're caught. Be wary of anything first published in the last month, and of a version released in the last few days.</p>
+        <ul>
+          <li>npm: <code>npm view &lt;name&gt; time.created</code></li>
+          <li>PyPI: the release history on the project page</li>
+        </ul>
+
+        <h2>3. Do people use it?</h2>
+        <p>Real, trusted packages have many users. A handful of weekly downloads means nobody has looked closely.</p>
+        <ul>
+          <li>npm: the weekly downloads on the package page, or <code>api.npmjs.org/downloads/point/last-week/&lt;name&gt;</code></li>
+          <li>PyPI: <code>pypistats.org/packages/&lt;name&gt;</code></li>
+        </ul>
+
+        <h2>4. Does it run code when it installs?</h2>
+        <p>Install-time code is how most malicious packages attack: it runs on your machine the moment you install, before you've read anything.</p>
+        <ul>
+          <li>npm: <code>npm view &lt;name&gt; scripts</code>, and look for <code>preinstall</code>, <code>install</code> or <code>postinstall</code></li>
+          <li>PyPI: in the files list, a package with no wheel for your machine is built from source, which runs its build code</li>
+          <li>Rust: a <code>build.rs</code> build script or a proc macro runs when the crate compiles</li>
+        </ul>
+
+        <h2>5. Is it known malware?</h2>
+        <p>The OpenSSF malicious-packages list on <a href="https://osv.dev/" rel="noopener">OSV.dev</a> names thousands of malicious npm and PyPI packages. Search for the name there. <code>npm audit</code> and <code>pip-audit</code> report known vulnerabilities in what you've already installed; they don't stop a malicious package before it installs.</p>
+
+        <h2>6. Does the new version look like the ones before?</h2>
+        <p>Popular packages get hijacked too. A release that suddenly runs install code, lost the provenance badge the old versions had, was published by a new account, came after a year of silence, or jumped to a version like <code>99.0.0</code> deserves a second look.</p>
+
+        <h2>Or let pkgsniff answer all six</h2>
+        <p>pkgsniff looks the package up on its registry and on OSV.dev at the same time, and blocks it if any answer looks wrong:</p>
+        <pre class="code"><span class="p">$</span> pkgsniff npm check expresss
+<span class="c">pkgsniff: checked 1 npm package in 127 ms (from cache)</span>
+
+BLOCK  expresss@0.0.0
+       first published 10 years ago, 812 weekly downloads, no install scripts
+       ! Only 812 weekly downloads.
+       x Name is very close to the popular package "express". Typosquats copy popular names; check which one you meant.
+
+Blocked.</pre>
+        <p>It works the same for known malware:</p>
+        <pre class="code"><span class="p">$</span> pkgsniff npm install flatmap-stream
+<span class="c">pkgsniff: checked 1 npm package in 1631 ms</span>
+
+BLOCK  flatmap-stream@0.0.1-security
+       first published 8 years ago, 66 weekly downloads, no install scripts
+       x registry.npmjs.org replaced this package with a security placeholder: it was taken down as malicious.
+       x Reported as malware on OSV.dev (MAL-2025-20690): Malicious code in flatmap-stream (npm).
+
+Blocked: nothing was installed.</pre>
+        <p>Every check has an id you can switch on or off. See <a href="../checks/">all 21 checks</a>.</p>
+
+        <h2>Check what you've already installed</h2>
+        <p><code>pkgsniff audit</code> looks up every package in your lockfiles in the known-malware list: <code>package-lock.json</code>, <code>pnpm-lock.yaml</code>, <code>yarn.lock</code>, <code>bun.lock</code>, <code>uv.lock</code>, <code>poetry.lock</code>, <code>requirements.txt</code> and <code>Cargo.lock</code>.</p>
+        <pre class="code"><span class="p">$</span> pkgsniff audit
+<span class="c">pkgsniff audit: 3 locked packages checked for known malware (0.9s)</span>
+
+BLOCK  flatmap-stream@0.1.1 (npm, package-lock.json): reported as malware: MAL-2025-20690</pre>
+
+        <h2>If an AI agent installs your packages</h2>
+        <p>Agents don't stop to ask these questions. <code>pkgsniff init</code> makes Claude Code run every install through the check: see <a href="../claude-code/">the Claude Code hook</a>.</p>
+      <h2 id="faq">Questions</h2>
+      <h3>How do I know if an npm package is safe?</h3>
+      <p>Check that it exists and is the name you meant, that it isn't only days old, that people use it, whether it runs code at install, and that it isn't on the known-malware list on OSV.dev. <code>pkgsniff npm check &lt;name&gt;</code> does all of this in one command.</p>
+      <h3>Does npm audit catch malicious packages?</h3>
+      <p>npm audit reports known vulnerabilities in packages you have already installed. It doesn't stop a new package before it installs, and it doesn't check whether a name exists or is a typosquat.</p>
+      <h3>How do I check a PyPI package for malware before pip install?</h3>
+      <p>Run <code>pkgsniff pip check &lt;name&gt;</code>. It checks the name on pypi.org, its age, downloads and wheels, and looks it up in the OpenSSF malicious-packages list on OSV.dev, without installing anything.</p>
+
+        <aside class="card doc-cta">
+          <h2>Try pkgsniff</h2>
+          <p>Free and open source (MIT), for Windows, macOS and Linux. Needs Node.js 20.3 or newer.</p>
+          <pre class="code"><span class="p">$</span> npm install -g pkgsniff
+<span class="p">$</span> pkgsniff npm install zod        <span class="c"># check, then install</span>
+<span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
+          <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
+        </aside>
+        <p class="doc-meta">Updated 11 December 2026 · pkgsniff 0.2.2</p>
+      </article>
+
+      <nav class="doc-more" aria-label="More guides">
+        <h2>More guides</h2>
+        <div class="grid3">
+        <a class="card" href="../slopsquatting/"><h3>Slopsquatting</h3><p>What it is, how often AI models invent package names, and how to block it.</p></a>
+        <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>Stop Claude Code installing made-up or malicious packages, with one command.</p></a>
+        <a class="card" href="../checks/"><h3>All 21 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+        </div>
+      </nav>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="../"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav aria-label="Links">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../check-package-before-install/">Check a package</a>
+        <a href="../checks/">All 21 checks</a>
+        <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
+        <a href="https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/Djain912" target="_blank" rel="noopener">Made by Djain912</a>
+      </nav>
+      <p class="privacy">This site sets no cookies and has no analytics. It loads fonts from Google Fonts.</p>
+    </div>
+  </footer>
+</body>
+</html>

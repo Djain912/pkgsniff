@@ -13,6 +13,8 @@
 
 **[Website](https://djain912.github.io/pkgsniff/)** · [npm](https://www.npmjs.com/package/pkgsniff) · [AI agents guide](docs/agents.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
+Guides: [What is slopsquatting?](https://djain912.github.io/pkgsniff/slopsquatting/) · [Stop Claude Code installing bad packages](https://djain912.github.io/pkgsniff/claude-code/) · [Check a package before installing](https://djain912.github.io/pkgsniff/check-package-before-install/) · [All 21 checks](https://djain912.github.io/pkgsniff/checks/)
+
 </div>
 
 <p align="center">

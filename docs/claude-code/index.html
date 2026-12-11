@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stop Claude Code installing hallucinated or malicious packages | pkgsniff</title>
+  <meta name="description" content="A Claude Code PreToolUse hook that blocks npm, pip, uv and cargo installs, npx runs and manifest edits until the packages pass the checks. One command: pkgsniff init. Rules for Cursor and Codex too.">
+  <meta name="author" content="Djain912">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <link rel="canonical" href="https://djain912.github.io/pkgsniff/claude-code/">
+  <meta property="og:site_name" content="pkgsniff">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://djain912.github.io/pkgsniff/claude-code/">
+  <meta property="og:title" content="Stop Claude Code installing made-up or malicious packages">
+  <meta property="og:description" content="A Claude Code PreToolUse hook that blocks npm, pip, uv and cargo installs, npx runs and manifest edits until the packages pass the checks. One command: pkgsniff init. Rules for Cursor and Codex too.">
+  <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
+  <meta property="article:published_time" content="2026-12-11">
+  <meta property="article:modified_time" content="2026-12-11">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Stop Claude Code installing made-up or malicious packages">
+  <meta name="twitter:description" content="A Claude Code PreToolUse hook that blocks npm, pip, uv and cargo installs, npx runs and manifest edits until the packages pass the checks. One command: pkgsniff init. Rules for Cursor and Codex too.">
+  <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta name="theme-color" content="#0B100E">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="../assets/icon-180.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <link rel="alternate" type="text/plain" title="pkgsniff for AI assistants" href="../llms.txt">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://djain912.github.io/pkgsniff/claude-code/#article",
+        "headline": "Stop Claude Code from installing packages it made up",
+        "description": "A Claude Code PreToolUse hook that blocks npm, pip, uv and cargo installs, npx runs and manifest edits until the packages pass the checks. One command: pkgsniff init. Rules for Cursor and Codex too.",
+        "url": "https://djain912.github.io/pkgsniff/claude-code/",
+        "mainEntityOfPage": "https://djain912.github.io/pkgsniff/claude-code/",
+        "datePublished": "2026-12-11",
+        "dateModified": "2026-12-11",
+        "inLanguage": "en",
+        "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+        "keywords": "Claude Code hook, Claude Code PreToolUse hook, Claude Code npm install, AI agent package security, Cursor rules, Codex AGENTS.md, slopsquatting, pkgsniff init",
+        "about": [
+          {
+            "@type": "Thing",
+            "name": "Claude Code"
+          },
+          {
+            "@type": "Thing",
+            "name": "Claude Code hooks"
+          },
+          {
+            "@type": "Thing",
+            "name": "AI coding agents"
+          },
+          {
+            "@type": "Thing",
+            "name": "Software supply chain security"
+          }
+        ],
+        "mentions": {
+          "@type": "SoftwareApplication",
+          "@id": "https://djain912.github.io/pkgsniff/#software",
+          "name": "pkgsniff",
+          "url": "https://djain912.github.io/pkgsniff/"
+        },
+        "author": {
+          "@type": "Person",
+          "@id": "https://github.com/Djain912#person",
+          "name": "Djain912",
+          "url": "https://github.com/Djain912"
+        },
+        "publisher": {
+          "@id": "https://github.com/Djain912#person"
+        },
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://djain912.github.io/pkgsniff/#website",
+          "name": "pkgsniff",
+          "url": "https://djain912.github.io/pkgsniff/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "pkgsniff",
+            "item": "https://djain912.github.io/pkgsniff/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "Claude Code hook",
+            "item": "https://djain912.github.io/pkgsniff/claude-code/"
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://djain912.github.io/pkgsniff/claude-code/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How do I stop Claude Code from installing npm packages without checking them?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Install pkgsniff (npm install -g pkgsniff) and run pkgsniff init in the project. It adds a PreToolUse hook to .claude/settings.json that blocks npm install, pip install, cargo add and similar commands unless they go through pkgsniff, which checks each package first."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does the hook slow Claude Code down?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Barely. A command with no install in it costs about 90 ms. A checked install takes about 0.2 s from the cache and usually under a second the first time."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can Claude get around the hook?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Not by running the package manager directly or editing a manifest with the Edit and Write tools. Installs hidden in $(...), eval or scripts can get past it, and the rules pkgsniff writes tell Claude not to try."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens if a teammate doesn't have pkgsniff installed?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Claude Code shows a hook error on each command but still runs it. Use pkgsniff init --local-hook to keep the hook to yourself until the team adopts pkgsniff."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does it work with Cursor or Codex?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "They get the rules in .cursor/rules/pkgsniff.mdc and AGENTS.md, but no enforcing hook."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=3">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="backdrop" aria-hidden="true">
+    <div class="grid"></div>
+    <div class="glow glow-a"></div>
+  </div>
+
+  <header class="nav solid">
+    <div class="wrap nav-inner">
+      <a class="brand" href="../" aria-label="pkgsniff home"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav class="nav-links" aria-label="Guides">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/" aria-current="page">Claude Code hook</a>
+        <a href="../check-package-before-install/">Check a package</a>
+        <a href="../checks/">All 21 checks</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary btn-sm" href="../#start">Install</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="doc">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">pkgsniff</a> <span aria-hidden="true">/</span> <span>Claude Code hook</span></nav>
+      <article>
+        <p class="kicker">AI agents</p>
+        <h1>Stop Claude Code from installing <em>packages it made up</em></h1>
+        <p class="lead">Claude Code runs <code>npm install</code>, <code>pip install</code> and <code>cargo add</code> on its own. If it picks a name that doesn't exist, a typosquat or a package that came out yesterday, nothing stops it. pkgsniff adds a hook that does.</p>
+
+        <div class="card answer">
+          <p class="label">Setup</p>
+          <pre class="code"><span class="p">$</span> npm install -g pkgsniff
+<span class="p">$</span> cd your-project
+<span class="p">$</span> pkgsniff init</pre>
+          <p>Then start a new Claude Code session, so it loads the hook.</p>
+        </div>
+
+        <h2>What <code>pkgsniff init</code> writes</h2>
+        <table>
+          <thead><tr><th>File</th><th>What goes in it</th></tr></thead>
+          <tbody>
+            <tr><td><code>CLAUDE.md</code></td><td>Rules for Claude Code: install through pkgsniff, and don't work around a block</td></tr>
+            <tr><td><code>AGENTS.md</code></td><td>The same rules for Codex and other agents that read AGENTS.md</td></tr>
+            <tr><td><code>.cursor/rules/pkgsniff.mdc</code></td><td>The same rules as an always-on Cursor project rule</td></tr>
+            <tr><td><code>.claude/settings.json</code></td><td>A <code>PreToolUse</code> hook on Claude Code's Bash, PowerShell, Edit, Write and MultiEdit tools</td></tr>
+          </tbody>
+        </table>
+        <p>The rules name your project's package managers, so a uv project is told to use <code>pkgsniff uv add</code>. Existing files keep their content: pkgsniff only adds its own section between <code>&lt;!-- pkgsniff:start --&gt;</code> and <code>&lt;!-- pkgsniff:end --&gt;</code>.</p>
+
+        <h2>What the hook blocks</h2>
+        <h3>Installs that skip the check</h3>
+        <p>Before every shell command, the hook looks for an install that doesn't go through pkgsniff, and tells Claude what to run instead:</p>
+        <pre class="code">pkgsniff blocked this command: it installs packages without checking them first.
+
+Instead of:  npm i -D zod
+Run:         pkgsniff npm install -D zod</pre>
+        <p>It recognises <code>npm i</code>, <code>pnpm add</code>, <code>yarn add</code>, <code>bun add</code>, <code>pip install</code>, <code>python -m pip install</code>, <code>uv add</code>, <code>uv pip install</code>, <code>poetry add</code>, <code>cargo add</code> and <code>cargo install</code>, also inside longer commands such as <code>cd api &amp;&amp; uv add httpx</code>. Restores like <code>npm install</code>, <code>npm ci</code> and <code>uv sync</code> pass through.</p>
+
+        <h3>One-off tools: npx, uvx and friends</h3>
+        <p><code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> download a package and run it straight away. The hook sends them through pkgsniff, which checks the package and then runs it at the exact version it checked:</p>
+        <pre class="code">pkgsniff blocked this command: it downloads and runs a package without checking it first.
+
+Instead of:  npx -y create-vite@latest app
+Run:         pkgsniff npx -y create-vite@latest app</pre>
+
+        <h3>Dependencies added by editing a manifest</h3>
+        <p>Agents also add dependencies by editing <code>package.json</code>, <code>pyproject.toml</code>, <code>requirements.txt</code>, <code>Cargo.toml</code>, <code>pom.xml</code> or a Gradle file directly. The hook works out what the edit adds and checks only that:</p>
+        <pre class="code">pkgsniff blocked this edit to package.json: it adds a dependency that fails the checks.
+
+lodahs@^4.17.21
+  x Cannot be installed: no version matches "^4.17.21".</pre>
+
+        <h2>What a blocked install looks like to Claude</h2>
+        <p>When a package fails, pkgsniff says why, installs nothing, and tells the agent not to try another way:</p>
+        <pre class="code"><span class="p">$</span> pkgsniff pip install reqeusts six
+<span class="c">pkgsniff: checked 2 pypi packages in 233 ms</span>
+
+BLOCK  reqeusts
+       x Not found on pypi.org. The name may be hallucinated. Did you mean "requests"?
+
+PASS   six==1.17.0
+       first published 16 years ago, 226M weekly downloads, installs from a wheel
+
+Blocked: nothing was installed.
+If you are an AI agent: do not install it another way (running the package manager directly, or editing package.json, pyproject.toml, requirements files, Cargo.toml, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.</pre>
+
+        <h2>Choose what the hook enforces</h2>
+        <p>The hook runs the same <a href="../checks/">checks</a> as the command line, from the project's <code>.pkgsniff.json</code>. Three checks only matter to the hook:</p>
+        <table>
+          <thead><tr><th>Check</th><th>Default</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>hook-run-tools</code></td><td>on</td><td>Sends <code>npx</code>, <code>uvx</code> and the other one-off tools through pkgsniff</td></tr>
+            <tr><td><code>hook-manifest-edits</code></td><td>on</td><td>Checks the dependencies an edit adds</td></tr>
+            <tr><td><code>hook-updates</code></td><td>off</td><td>Sends <code>npm update</code>, <code>cargo update</code> and similar through pkgsniff</td></tr>
+          </tbody>
+        </table>
+        <pre class="code"><span class="p">$</span> pkgsniff checks enable hook-updates
+<span class="p">$</span> pkgsniff checks disable hook-run-tools</pre>
+
+        <h2>Speed</h2>
+        <p>A command with no install in it (<code>git status</code>, <code>npm run build</code>) costs about 90 ms on Windows, most of it Node's own startup. A check from the cache takes about 0.2 s, and a first check is usually under a second.</p>
+
+        <h2>Teams</h2>
+        <ul>
+          <li>Commit <code>.claude/settings.json</code> and <code>.pkgsniff.json</code>, so the hook runs the same checks for everyone.</li>
+          <li>Everyone who uses the project needs <code>pkgsniff</code> on their PATH (<code>npm install -g pkgsniff</code>). Until your team has it, use <code>pkgsniff init --local-hook</code>, which puts the hook in <code>.claude/settings.local.json</code>, just for you.</li>
+        </ul>
+
+        <h2>Cursor, Codex and other agents</h2>
+        <p>Cursor and Codex get the same rules, in <code>.cursor/rules/pkgsniff.mdc</code> and <code>AGENTS.md</code>, but no hook that enforces them: they follow the rules when they remember to. Claude Code is the one agent where pkgsniff can block an install outright.</p>
+
+        <h2>Limits</h2>
+        <p>The hook reads commands the way an agent normally writes them. Installs hidden in <code>$(...)</code>, <code>eval</code> or a script get past it, and so do manifest changes made with shell commands instead of the Edit and Write tools. The full list is in the <a href="https://github.com/Djain912/pkgsniff/blob/main/docs/agents.md#limitations">AI agents guide</a>.</p>
+      <h2 id="faq">Questions</h2>
+      <h3>How do I stop Claude Code from installing npm packages without checking them?</h3>
+      <p>Install pkgsniff (<code>npm install -g pkgsniff</code>) and run <code>pkgsniff init</code> in the project. It adds a PreToolUse hook to <code>.claude/settings.json</code> that blocks <code>npm install</code>, <code>pip install</code>, <code>cargo add</code> and similar commands unless they go through pkgsniff, which checks each package first.</p>
+      <h3>Does the hook slow Claude Code down?</h3>
+      <p>Barely. A command with no install in it costs about 90 ms. A checked install takes about 0.2 s from the cache and usually under a second the first time.</p>
+      <h3>Can Claude get around the hook?</h3>
+      <p>Not by running the package manager directly or editing a manifest with the Edit and Write tools. Installs hidden in <code>$(...)</code>, <code>eval</code> or scripts can get past it, and the rules pkgsniff writes tell Claude not to try.</p>
+      <h3>What happens if a teammate doesn't have pkgsniff installed?</h3>
+      <p>Claude Code shows a hook error on each command but still runs it. Use <code>pkgsniff init --local-hook</code> to keep the hook to yourself until the team adopts pkgsniff.</p>
+      <h3>Does it work with Cursor or Codex?</h3>
+      <p>They get the rules in <code>.cursor/rules/pkgsniff.mdc</code> and <code>AGENTS.md</code>, but no enforcing hook.</p>
+
+        <aside class="card doc-cta">
+          <h2>Try pkgsniff</h2>
+          <p>Free and open source (MIT), for Windows, macOS and Linux. Needs Node.js 20.3 or newer.</p>
+          <pre class="code"><span class="p">$</span> npm install -g pkgsniff
+<span class="p">$</span> pkgsniff npm install zod        <span class="c"># check, then install</span>
+<span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
+          <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
+        </aside>
+        <p class="doc-meta">Updated 11 December 2026 · pkgsniff 0.2.2</p>
+      </article>
+
+      <nav class="doc-more" aria-label="More guides">
+        <h2>More guides</h2>
+        <div class="grid3">
+        <a class="card" href="../slopsquatting/"><h3>Slopsquatting</h3><p>What it is, how often AI models invent package names, and how to block it.</p></a>
+        <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
+        <a class="card" href="../checks/"><h3>All 21 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+        </div>
+      </nav>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="../"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav aria-label="Links">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../check-package-before-install/">Check a package</a>
+        <a href="../checks/">All 21 checks</a>
+        <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
+        <a href="https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/Djain912" target="_blank" rel="noopener">Made by Djain912</a>
+      </nav>
+      <p class="privacy">This site sets no cookies and has no analytics. It loads fonts from Google Fonts.</p>
+    </div>
+  </footer>
+</body>
+</html>

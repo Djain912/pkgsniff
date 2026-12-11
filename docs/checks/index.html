@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pkgsniff checks: 21 package safety checks for npm, PyPI, crates.io and Maven</title>
+  <meta name="description" content="Every check pkgsniff runs before a package installs: hallucinated names, 30-day age, 72-hour cooldown, install scripts, typosquats, hijacked releases, OSV.dev malware and dependency confusion. Turn each on or off.">
+  <meta name="author" content="Djain912">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <link rel="canonical" href="https://djain912.github.io/pkgsniff/checks/">
+  <meta property="og:site_name" content="pkgsniff">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://djain912.github.io/pkgsniff/checks/">
+  <meta property="og:title" content="The 21 checks pkgsniff runs before a package installs">
+  <meta property="og:description" content="Every check pkgsniff runs before a package installs: hallucinated names, 30-day age, 72-hour cooldown, install scripts, typosquats, hijacked releases, OSV.dev malware and dependency confusion. Turn each on or off.">
+  <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
+  <meta property="article:published_time" content="2026-12-11">
+  <meta property="article:modified_time" content="2026-12-11">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="The 21 checks pkgsniff runs before a package installs">
+  <meta name="twitter:description" content="Every check pkgsniff runs before a package installs: hallucinated names, 30-day age, 72-hour cooldown, install scripts, typosquats, hijacked releases, OSV.dev malware and dependency confusion. Turn each on or off.">
+  <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta name="theme-color" content="#0B100E">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="../assets/icon-180.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <link rel="alternate" type="text/plain" title="pkgsniff for AI assistants" href="../llms.txt">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://djain912.github.io/pkgsniff/checks/#article",
+        "headline": "21 checks. You choose which run.",
+        "description": "Every check pkgsniff runs before a package installs: hallucinated names, 30-day age, 72-hour cooldown, install scripts, typosquats, hijacked releases, OSV.dev malware and dependency confusion. Turn each on or off.",
+        "url": "https://djain912.github.io/pkgsniff/checks/",
+        "mainEntityOfPage": "https://djain912.github.io/pkgsniff/checks/",
+        "datePublished": "2026-12-11",
+        "dateModified": "2026-12-11",
+        "inLanguage": "en",
+        "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+        "keywords": "pkgsniff checks, package age check, npm cooldown, minimum release age, install scripts, typosquatting detection, hijacked package release, OSV.dev malware, dependency confusion",
+        "about": [
+          {
+            "@type": "Thing",
+            "name": "Package security checks"
+          },
+          {
+            "@type": "Thing",
+            "name": "Typosquatting"
+          },
+          {
+            "@type": "Thing",
+            "name": "Malicious packages"
+          },
+          {
+            "@type": "Thing",
+            "name": "Dependency confusion"
+          }
+        ],
+        "mentions": {
+          "@type": "SoftwareApplication",
+          "@id": "https://djain912.github.io/pkgsniff/#software",
+          "name": "pkgsniff",
+          "url": "https://djain912.github.io/pkgsniff/"
+        },
+        "author": {
+          "@type": "Person",
+          "@id": "https://github.com/Djain912#person",
+          "name": "Djain912",
+          "url": "https://github.com/Djain912"
+        },
+        "publisher": {
+          "@id": "https://github.com/Djain912#person"
+        },
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://djain912.github.io/pkgsniff/#website",
+          "name": "pkgsniff",
+          "url": "https://djain912.github.io/pkgsniff/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "name": "pkgsniff",
+            "item": "https://djain912.github.io/pkgsniff/"
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "name": "All 21 checks",
+            "item": "https://djain912.github.io/pkgsniff/checks/"
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=3">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="backdrop" aria-hidden="true">
+    <div class="grid"></div>
+    <div class="glow glow-a"></div>
+  </div>
+
+  <header class="nav solid">
+    <div class="wrap nav-inner">
+      <a class="brand" href="../" aria-label="pkgsniff home"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav class="nav-links" aria-label="Guides">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../check-package-before-install/">Check a package</a>
+        <a href="../checks/" aria-current="page">All 21 checks</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary btn-sm" href="../#start">Install</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="doc">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">pkgsniff</a> <span aria-hidden="true">/</span> <span>All 21 checks</span></nav>
+      <article>
+        <p class="kicker">Reference</p>
+        <h1>21 checks. <em>You choose</em> which run.</h1>
+        <p class="lead">pkgsniff doesn't scan a package's code. It looks the package up on its registry and on OSV.dev before anything is downloaded, and checks for the signs bad packages usually show. 17 checks are on by default, and you can turn any of them on or off.</p>
+
+        <div class="card answer">
+          <p class="label">See yours</p>
+          <pre class="code"><span class="p">$</span> pkgsniff checks
+<span class="c">pkgsniff checks: 17 of 21 on</span>
+<span class="p">$</span> pkgsniff checks enable vulnerabilities
+<span class="p">$</span> pkgsniff checks disable popularity
+<span class="p">$</span> pkgsniff npm install zod --disable cooldown   <span class="c"># for one run</span></pre>
+        </div>
+
+        <h2>Is it real and trusted? <span class="count">7</span></h2>
+        <p>From the registry's own data, so these cost nothing extra.</p>
+        <section class="card check-entry" id="existence">
+          <h3><code>existence</code> <span class="pill always">always</span></h3>
+          <p>Blocks a name that isn't on the registry, with a "did you mean" hint, and packages with nothing installable or taken down as malicious (npm security placeholders, PyPI quarantine). This is the check that catches <a href="../slopsquatting/">hallucinated names</a>. It can't be turned off.</p>
+        </section>
+        <section class="card check-entry" id="age">
+          <h3><code>age</code> <span class="pill on">on</span></h3>
+          <p>Blocks packages first published less than 30 days ago. Squatted and malicious packages are usually only days old when they're caught. Warns when you pin an exact version less than 72 hours old.</p>
+        </section>
+        <section class="card check-entry" id="cooldown">
+          <h3><code>cooldown</code> <span class="pill on">on</span></h3>
+          <p>Holds back versions less than 72 hours old and installs the newest older one, since that is when hijacked releases do their damage.</p>
+        </section>
+        <section class="card check-entry" id="popularity">
+          <h3><code>popularity</code> <span class="pill on">on</span></h3>
+          <p>Warns about packages with fewer than 1,000 weekly downloads. Not for Maven, which publishes no counts.</p>
+        </section>
+        <section class="card check-entry" id="install-scripts">
+          <h3><code>install-scripts</code> <span class="pill on">on</span></h3>
+          <p>Code that runs at install time: npm <code>preinstall</code>/<code>install</code>/<code>postinstall</code> scripts or an implicit node-gyp build, a Python package with no wheel for your machine, a crate with a build script or proc macro. Blocks it on packages that aren't established; warns on established ones (180+ days old, 10k+ weekly downloads) such as esbuild or serde.</p>
+        </section>
+        <section class="card check-entry" id="name-similarity">
+          <h3><code>name-similarity</code> <span class="pill on">on</span></h3>
+          <p>Typosquats and lookalikes of popular names: <code>expresss</code> for <code>express</code>, <code>rnoment</code> for <code>moment</code>, <code>lodash-utils</code> for <code>lodash</code>, and dropped scopes. Names are compared with a hand-picked list and, for packages with few downloads, the 10,000 most used npm packages (5,000 on PyPI, 3,000 on crates.io).</p>
+        </section>
+        <section class="card check-entry" id="deprecation">
+          <h3><code>deprecation</code> <span class="pill on">on</span></h3>
+          <p>Deprecated, archived or yanked releases.</p>
+        </section>
+
+        <h2>Does the release look hijacked? <span class="count">6</span></h2>
+        <p>Each version is compared with the one before. Two or more of the first four signs together block when one of them is new install code or lost provenance.</p>
+        <section class="card check-entry" id="new-install-script">
+          <h3><code>new-install-script</code> <span class="pill on">on</span></h3>
+          <p>This version runs install code and the one before didn't. Blocks.</p>
+        </section>
+        <section class="card check-entry" id="provenance">
+          <h3><code>provenance</code> <span class="pill on">on</span></h3>
+          <p>The version before was built and signed by CI, and this one wasn't. Warns.</p>
+        </section>
+        <section class="card check-entry" id="new-publisher">
+          <h3><code>new-publisher</code> <span class="pill on">on</span></h3>
+          <p>Published by an npm account that never published this package before.</p>
+        </section>
+        <section class="card check-entry" id="dormant">
+          <h3><code>dormant</code> <span class="pill on">on</span></h3>
+          <p>A new release after a year or more without one.</p>
+        </section>
+        <section class="card check-entry" id="version-jump">
+          <h3><code>version-jump</code> <span class="pill on">on</span></h3>
+          <p>Suspicious version numbers, such as <code>99.0.0</code> or <code>1.2.3</code> to <code>900.0.0</code>. Warns, and blocks on packages with only one or two releases.</p>
+        </section>
+        <section class="card check-entry" id="size-jump">
+          <h3><code>size-jump</code> <span class="pill off">off</span></h3>
+          <p>A release 10 times bigger than the one before. Noisy, so off by default.</p>
+        </section>
+
+        <h2>Is it known to be bad? <span class="count">2</span></h2>
+        <p>Looked up on OSV.dev at the same time as the registry.</p>
+        <section class="card check-entry" id="malware">
+          <h3><code>malware</code> <span class="pill on">on</span></h3>
+          <p>Blocks any version named in the OpenSSF malicious-packages list on OSV.dev. If OSV.dev doesn't answer within 6 seconds, the other checks decide.</p>
+        </section>
+        <section class="card check-entry" id="vulnerabilities">
+          <h3><code>vulnerabilities</code> <span class="pill off">off</span></h3>
+          <p>Lists known vulnerabilities in the exact version, with the versions that fix them. Critical ones block.</p>
+        </section>
+
+        <h2>What does it bring along? <span class="count">2</span></h2>
+        <section class="card check-entry" id="new-dependencies">
+          <h3><code>new-dependencies</code> <span class="pill on">on</span></h3>
+          <p>Dependencies that this version adds, compared with the one before, are checked too.</p>
+        </section>
+        <section class="card check-entry" id="dependencies">
+          <h3><code>dependencies</code> <span class="pill off">off</span></h3>
+          <p>Checks every direct dependency, the same as <code>--deep</code>.</p>
+        </section>
+
+        <h2>Is it one of yours? <span class="count">1</span></h2>
+        <section class="card check-entry" id="private-names">
+          <h3><code>private-names</code> <span class="pill on">on</span></h3>
+          <p>Names you list as private (such as <code>@acme/*</code>) must not exist on the public registry. Catches dependency confusion.</p>
+        </section>
+
+        <h2>Claude Code hook <span class="count">3</span></h2>
+        <p>Only matter to the <a href="../claude-code/">Claude Code hook</a>.</p>
+        <section class="card check-entry" id="hook-run-tools">
+          <h3><code>hook-run-tools</code> <span class="pill on">on</span></h3>
+          <p><code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> must go through pkgsniff.</p>
+        </section>
+        <section class="card check-entry" id="hook-manifest-edits">
+          <h3><code>hook-manifest-edits</code> <span class="pill on">on</span></h3>
+          <p>Checks the dependencies an edit adds to <code>package.json</code>, <code>pyproject.toml</code>, requirements files, <code>Cargo.toml</code>, <code>pom.xml</code> or Gradle files.</p>
+        </section>
+        <section class="card check-entry" id="hook-updates">
+          <h3><code>hook-updates</code> <span class="pill off">off</span></h3>
+          <p><code>npm update</code>, <code>cargo update</code>, <code>poetry update</code> and similar must go through pkgsniff, since they pick new versions without the checks or the cooldown.</p>
+        </section>
+
+        <h2>Turning checks on and off</h2>
+        <p><code>pkgsniff checks enable|disable|reset &lt;id...&gt;</code> writes the project's <code>.pkgsniff.json</code>, or your user config with <code>--global</code>. For one run, use <code>--enable</code> and <code>--disable</code>, or the <code>PKGSNIFF_ENABLE</code> and <code>PKGSNIFF_DISABLE</code> environment variables.</p>
+        <pre class="code">{
+  <span class="k">"checks"</span>: { <span class="k">"vulnerabilities"</span>: <span class="s">true</span>, <span class="k">"popularity"</span>: <span class="s">false</span> },
+  <span class="k">"privateNames"</span>: [<span class="s">"@acme/*"</span>]
+}</pre>
+        <p>Commit <code>.pkgsniff.json</code>, and the <a href="../claude-code/">Claude Code hook</a> runs the same checks for everyone.</p>
+
+        <h2>Fails closed</h2>
+        <p>If the registry can't answer, the package is blocked rather than let through. Only the OSV.dev lookup gives up after 6 seconds, and then the other checks decide.</p>
+
+        <aside class="card doc-cta">
+          <h2>Try pkgsniff</h2>
+          <p>Free and open source (MIT), for Windows, macOS and Linux. Needs Node.js 20.3 or newer.</p>
+          <pre class="code"><span class="p">$</span> npm install -g pkgsniff
+<span class="p">$</span> pkgsniff npm install zod        <span class="c"># check, then install</span>
+<span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
+          <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
+        </aside>
+        <p class="doc-meta">Updated 11 December 2026 · pkgsniff 0.2.2</p>
+      </article>
+
+      <nav class="doc-more" aria-label="More guides">
+        <h2>More guides</h2>
+        <div class="grid3">
+        <a class="card" href="../slopsquatting/"><h3>Slopsquatting</h3><p>What it is, how often AI models invent package names, and how to block it.</p></a>
+        <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>Stop Claude Code installing made-up or malicious packages, with one command.</p></a>
+        <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
+        </div>
+      </nav>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="../"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav aria-label="Links">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../check-package-before-install/">Check a package</a>
+        <a href="../checks/">All 21 checks</a>
+        <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
+        <a href="https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/Djain912" target="_blank" rel="noopener">Made by Djain912</a>
+      </nav>
+      <p class="privacy">This site sets no cookies and has no analytics. It loads fonts from Google Fonts.</p>
+    </div>
+  </footer>
+</body>
+</html>
