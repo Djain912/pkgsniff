@@ -1,0 +1,15 @@
+{
+  "name": "pkgsniff",
+  "short_name": "pkgsniff",
+  "description": "Sniff out bad packages before your AI agent installs them.",
+  "start_url": "/pkgsniff/",
+  "scope": "/pkgsniff/",
+  "display": "browser",
+  "background_color": "#0B100E",
+  "theme_color": "#0B100E",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

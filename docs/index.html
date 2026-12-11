@@ -3,18 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>pkgsniff: Block hallucinated, typosquatted and malicious packages before your AI agent installs them</title>
-  <meta name="description" content="pkgsniff is a free CLI that checks npm, PyPI, crates.io and Maven packages before they install: hallucinated names, typosquats, brand-new uploads, install scripts, known malware and hijacked releases. Built for Claude Code, Cursor and Codex.">
-  <meta name="keywords" content="slopsquatting, typosquatting, AI coding agent security, package hallucination, Claude Code hook, supply chain security, npm malware, PyPI malware, dependency confusion, npm install, pip install, cargo add, Maven, OSV.dev">
+  <title>pkgsniff: block hallucinated and malicious packages for AI agents</title>
+  <meta name="description" content="Free open-source CLI that checks npm, PyPI, crates.io and Maven packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.">
+  <meta name="keywords" content="pkgsniff, slopsquatting, package hallucination, AI agent security, Claude Code hook, Cursor, Codex, typosquatting, supply chain security, npm malware, PyPI malware, crates.io, Maven Central, dependency confusion, OSV.dev">
   <meta name="author" content="Djain912">
+  <meta name="application-name" content="pkgsniff">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <link rel="canonical" href="https://djain912.github.io/pkgsniff/">
   <meta property="og:site_name" content="pkgsniff">
+  <meta property="og:locale" content="en_US">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://djain912.github.io/pkgsniff/">
   <meta property="og:title" content="pkgsniff: sniff out bad packages before your AI agent installs them">
   <meta property="og:description" content="Checks every npm, PyPI, crates.io and Maven package before it installs. Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases, then installs the exact version it checked.">
   <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
@@ -26,67 +29,220 @@
   <meta name="twitter:title" content="pkgsniff: sniff out bad packages before your AI agent installs them">
   <meta name="twitter:description" content="Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases on npm, PyPI, crates.io and Maven Central.">
   <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta name="twitter:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
   <meta name="theme-color" content="#0B100E">
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
   <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <link rel="manifest" href="site.webmanifest">
   <link rel="sitemap" type="application/xml" href="sitemap.xml">
-  <script type="application/ld+json">[
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "pkgsniff",
-      "description": "Command-line tool that checks npm, PyPI, crates.io and Maven Central packages before they are installed, and blocks hallucinated names, typosquats, brand-new uploads, risky install scripts, known malware and hijacked releases. Includes a Claude Code hook so AI coding agents can't skip the check.",
-      "url": "https://djain912.github.io/pkgsniff/",
-      "downloadUrl": "https://www.npmjs.com/package/pkgsniff",
-      "installUrl": "https://www.npmjs.com/package/pkgsniff",
-      "applicationCategory": "DeveloperApplication",
-      "applicationSubCategory": "Security tool",
-      "operatingSystem": "Windows, macOS, Linux",
-      "softwareVersion": "0.2.0",
-      "softwareRequirements": "Node.js 20.3 or newer",
-      "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
-      "license": "https://opensource.org/licenses/MIT",
-      "isAccessibleForFree": true,
-      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "featureList": [
-        "Blocks package names that don't exist on the registry (hallucinated names)",
-        "Blocks packages first published less than 30 days ago",
-        "Detects typosquats of popular npm, PyPI and crates.io packages",
-        "Looks up known malware on OSV.dev",
-        "Flags signs of a hijacked release",
-        "Installs the exact version it checked with npm, pnpm, yarn, bun, pip, uv, poetry or cargo",
-        "Claude Code hook that blocks installs which skip the check",
-        "pkgsniff audit: known-malware lookup for lockfiles"
-      ],
-      "author": { "@type": "Person", "name": "Djain912", "url": "https://github.com/Djain912" },
-      "sameAs": ["https://github.com/Djain912/pkgsniff", "https://www.npmjs.com/package/pkgsniff"]
-    },
-    {
-      "@context": "https://schema.org",
-      "@type": "VideoObject",
-      "name": "pkgsniff in 30 seconds",
-      "description": "An AI coding agent tries to install reqeusts, a package name that doesn't exist. pkgsniff checks the registry first, blocks it and suggests requests.",
-      "thumbnailUrl": "https://djain912.github.io/pkgsniff/assets/poster.jpg",
-      "contentUrl": "https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4",
-      "uploadDate": "2026-12-07",
-      "duration": "PT30S"
-    },
-    {
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      "mainEntity": [
-        { "@type": "Question", "name": "What is slopsquatting?", "acceptedAnswer": { "@type": "Answer", "text": "AI coding agents sometimes ask for packages that don't exist. Attackers register those made-up names on npm or PyPI with malware inside, so the next agent that invents the same name installs the malware. pkgsniff blocks names that aren't on the registry, and packages less than 30 days old." } },
-        { "@type": "Question", "name": "How is pkgsniff different from npm audit or Dependabot?", "acceptedAnswer": { "@type": "Answer", "text": "npm audit and Dependabot look for known vulnerabilities in packages you already have. pkgsniff runs before a new package is installed and asks whether it should be installed at all: does it exist, is it brand new, is it a lookalike, does it run code at install time, is it known malware, does the release look hijacked. Vulnerability lookup is available too, but off by default." } },
-        { "@type": "Question", "name": "Which AI coding agents does pkgsniff work with?", "acceptedAnswer": { "@type": "Answer", "text": "pkgsniff init writes rules for Claude Code (CLAUDE.md), Codex and other agents that read AGENTS.md, and Cursor (.cursor/rules). In Claude Code it also adds a hook that blocks any install command that skips pkgsniff, so the rule is enforced rather than just requested. Any agent that runs shell commands can call pkgsniff." } },
-        { "@type": "Question", "name": "Which package managers are supported?", "acceptedAnswer": { "@type": "Answer", "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run through npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too." } },
-        { "@type": "Question", "name": "How fast is it?", "acceptedAnswer": { "@type": "Answer", "text": "About 0.2 seconds when the answer is cached, and around 0.8 to 0.9 seconds the first time a package is checked, most of it waiting for the registry and OSV.dev. Registry answers are cached for 24 hours and revalidated with ETags." } },
-        { "@type": "Question", "name": "What happens when pkgsniff blocks a package?", "acceptedAnswer": { "@type": "Answer", "text": "Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install unless you pass --strict. Any check except existence can be turned off for a project or a single run." } },
-        { "@type": "Question", "name": "Does pkgsniff send my code anywhere?", "acceptedAnswer": { "@type": "Answer", "text": "No. pkgsniff has no telemetry and no servers of its own. It sends package names and versions to the registry and to OSV.dev, and nothing else. Names you list as private are never sent to OSV.dev." } },
-        { "@type": "Question", "name": "Is pkgsniff free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. pkgsniff is open source under the MIT license, and it has one runtime dependency (semver)." } }
-      ]
-    }
-  ]</script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://djain912.github.io/pkgsniff/#website",
+        "url": "https://djain912.github.io/pkgsniff/",
+        "name": "pkgsniff",
+        "description": "Sniff out bad packages before your AI agent installs them.",
+        "inLanguage": "en",
+        "publisher": {
+          "@id": "https://github.com/Djain912#person"
+        }
+      },
+      {
+        "@type": "Person",
+        "@id": "https://github.com/Djain912#person",
+        "name": "Djain912",
+        "url": "https://github.com/Djain912",
+        "sameAs": [
+          "https://github.com/Djain912"
+        ]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://djain912.github.io/pkgsniff/#software",
+        "name": "pkgsniff",
+        "description": "Command-line tool that checks npm, PyPI, crates.io and Maven Central packages before they are installed, and blocks hallucinated names, typosquats, brand-new uploads, risky install scripts, known malware and hijacked releases. Includes a Claude Code hook so AI coding agents can't skip the check.",
+        "url": "https://djain912.github.io/pkgsniff/",
+        "downloadUrl": "https://www.npmjs.com/package/pkgsniff",
+        "installUrl": "https://www.npmjs.com/package/pkgsniff",
+        "applicationCategory": "DeveloperApplication",
+        "applicationSubCategory": "Security tool",
+        "operatingSystem": "Windows, macOS, Linux",
+        "softwareVersion": "0.2.0",
+        "softwareRequirements": "Node.js 20.3 or newer",
+        "datePublished": "2026-12-07",
+        "dateModified": "2026-12-11",
+        "releaseNotes": "https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md",
+        "softwareHelp": {
+          "@type": "CreativeWork",
+          "url": "https://github.com/Djain912/pkgsniff#readme"
+        },
+        "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+        "screenshot": "https://djain912.github.io/pkgsniff/assets/poster.jpg",
+        "keywords": "slopsquatting, package hallucination, typosquatting, AI agent security, Claude Code hook, supply chain security, npm, PyPI, crates.io, Maven Central",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "Blocks package names that don't exist on the registry (hallucinated names)",
+          "Blocks packages first published less than 30 days ago",
+          "Detects typosquats of popular npm, PyPI and crates.io packages",
+          "Looks up known malware on OSV.dev",
+          "Flags signs of a hijacked release",
+          "Installs the exact version it checked with npm, pnpm, yarn, bun, pip, uv, poetry or cargo",
+          "Claude Code hook that blocks installs which skip the check",
+          "pkgsniff audit: known-malware lookup for lockfiles"
+        ],
+        "author": {
+          "@id": "https://github.com/Djain912#person"
+        },
+        "publisher": {
+          "@id": "https://github.com/Djain912#person"
+        },
+        "mainEntityOfPage": {
+          "@id": "https://djain912.github.io/pkgsniff/#webpage"
+        },
+        "sameAs": [
+          "https://github.com/Djain912/pkgsniff",
+          "https://www.npmjs.com/package/pkgsniff"
+        ]
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "https://djain912.github.io/pkgsniff/#source",
+        "name": "pkgsniff",
+        "description": "Source code of pkgsniff, a CLI that checks packages before AI coding agents install them.",
+        "codeRepository": "https://github.com/Djain912/pkgsniff",
+        "programmingLanguage": "TypeScript",
+        "runtimePlatform": "Node.js 20.3 or newer",
+        "license": "https://opensource.org/licenses/MIT",
+        "author": {
+          "@id": "https://github.com/Djain912#person"
+        },
+        "targetProduct": {
+          "@id": "https://djain912.github.io/pkgsniff/#software"
+        }
+      },
+      {
+        "@type": "VideoObject",
+        "@id": "https://djain912.github.io/pkgsniff/#video",
+        "name": "pkgsniff in 30 seconds",
+        "description": "An AI coding agent tries to install reqeusts, a package name that doesn't exist. pkgsniff checks the registry first, blocks it and suggests requests.",
+        "thumbnailUrl": [
+          "https://djain912.github.io/pkgsniff/assets/poster.jpg",
+          "https://djain912.github.io/pkgsniff/assets/og-image.jpg"
+        ],
+        "contentUrl": "https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4",
+        "uploadDate": "2026-12-07T20:35:10+05:30",
+        "duration": "PT30S",
+        "width": 1920,
+        "height": 1080,
+        "inLanguage": "en",
+        "author": {
+          "@id": "https://github.com/Djain912#person"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://djain912.github.io/pkgsniff/#webpage",
+        "url": "https://djain912.github.io/pkgsniff/",
+        "name": "pkgsniff: block hallucinated and malicious packages for AI agents",
+        "description": "Free open-source CLI that checks npm, PyPI, crates.io and Maven packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.",
+        "inLanguage": "en",
+        "isPartOf": {
+          "@id": "https://djain912.github.io/pkgsniff/#website"
+        },
+        "about": {
+          "@id": "https://djain912.github.io/pkgsniff/#software"
+        },
+        "primaryImageOfPage": {
+          "@type": "ImageObject",
+          "url": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+          "width": 1200,
+          "height": 630
+        },
+        "video": {
+          "@id": "https://djain912.github.io/pkgsniff/#video"
+        },
+        "datePublished": "2026-12-11",
+        "dateModified": "2026-12-11",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is slopsquatting?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "AI coding agents sometimes ask for packages that don't exist. Attackers register those made-up names on npm or PyPI with malware inside, so the next agent that comes up with the same name installs the malware. pkgsniff blocks names that aren't on the registry, and packages less than 30 days old."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How is pkgsniff different from npm audit or Dependabot?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Those look for known vulnerabilities in packages you already have. pkgsniff runs before a new package is installed and asks whether it should be installed at all: does it exist, is it brand new, is it a lookalike, does it run code at install time, is it known malware, does the release look hijacked. A vulnerability lookup is there too, off by default: pkgsniff checks enable vulnerabilities."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which AI coding agents does pkgsniff work with?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "pkgsniff init writes rules for Claude Code (CLAUDE.md), Codex and other agents that read AGENTS.md, and Cursor (.cursor/rules). In Claude Code it also adds a hook that blocks install commands that skip pkgsniff, so the rule is enforced, not just requested. Any agent that runs shell commands can call pkgsniff."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which package managers are supported?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How fast is pkgsniff?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "About 0.2 s when the answer is cached, and around 0.8–0.9 s the first time a package is checked, most of it waiting for the registry and OSV.dev. Answers are kept for 24 hours and revalidated with ETags, so a repeat check is quick. Several packages are looked up at once."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What happens when pkgsniff blocks a package I need?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install unless you pass --strict. If a check doesn't suit your project, turn it off: pkgsniff checks disable <check>, or --disable <check> for one run. Only existence is always on."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does pkgsniff send my code anywhere?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. pkgsniff has no telemetry and no servers of its own. It sends package names and versions to the registry and to OSV.dev, and nothing else. Names you list as private are never sent to OSV.dev."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is pkgsniff free?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. pkgsniff is open source under the MIT license, with one runtime dependency (semver). It needs Node.js 20.3 or newer."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -564,11 +720,11 @@ lodahs@^4.17.21
             <div class="a"><p>AI coding agents sometimes ask for packages that don't exist. Attackers register those made-up names on npm or PyPI with malware inside, so the next agent that comes up with the same name installs the malware. pkgsniff blocks names that aren't on the registry, and packages less than 30 days old.</p></div>
           </details>
           <details>
-            <summary>How is it different from npm audit or Dependabot?</summary>
+            <summary>How is pkgsniff different from npm audit or Dependabot?</summary>
             <div class="a"><p>Those look for known vulnerabilities in packages you already have. pkgsniff runs <em>before</em> a new package is installed and asks whether it should be installed at all: does it exist, is it brand new, is it a lookalike, does it run code at install time, is it known malware, does the release look hijacked. A vulnerability lookup is there too, off by default: <code>pkgsniff checks enable vulnerabilities</code>.</p></div>
           </details>
           <details>
-            <summary>Which AI coding agents does it work with?</summary>
+            <summary>Which AI coding agents does pkgsniff work with?</summary>
             <div class="a"><p><code>pkgsniff init</code> writes rules for Claude Code (<code>CLAUDE.md</code>), Codex and other agents that read <code>AGENTS.md</code>, and Cursor (<code>.cursor/rules</code>). In Claude Code it also adds a hook that blocks install commands that skip pkgsniff, so the rule is enforced, not just requested. Any agent that runs shell commands can call pkgsniff.</p></div>
           </details>
           <details>
@@ -576,19 +732,19 @@ lodahs@^4.17.21
             <div class="a"><p>npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with <code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> are checked too.</p></div>
           </details>
           <details>
-            <summary>How fast is it?</summary>
+            <summary>How fast is pkgsniff?</summary>
             <div class="a"><p>About 0.2 s when the answer is cached, and around 0.8–0.9 s the first time a package is checked, most of it waiting for the registry and OSV.dev. Answers are kept for 24 hours and revalidated with ETags, so a repeat check is quick. Several packages are looked up at once.</p></div>
           </details>
           <details>
-            <summary>What happens when it blocks something I need?</summary>
+            <summary>What happens when pkgsniff blocks a package I need?</summary>
             <div class="a"><p>Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install unless you pass <code>--strict</code>. If a check doesn't suit your project, turn it off: <code>pkgsniff checks disable &lt;check&gt;</code>, or <code>--disable &lt;check&gt;</code> for one run. Only <code>existence</code> is always on.</p></div>
           </details>
           <details>
-            <summary>Does it send my code anywhere?</summary>
+            <summary>Does pkgsniff send my code anywhere?</summary>
             <div class="a"><p>No. pkgsniff has no telemetry and no servers of its own. It sends package names and versions to the registry and to OSV.dev, and nothing else. Names you list as private are never sent to OSV.dev.</p></div>
           </details>
           <details>
-            <summary>Is it free?</summary>
+            <summary>Is pkgsniff free?</summary>
             <div class="a"><p>Yes. pkgsniff is open source under the MIT license, with one runtime dependency (<code>semver</code>). It needs Node.js 20.3 or newer.</p></div>
           </details>
         </div>

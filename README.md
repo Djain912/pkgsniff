@@ -7,6 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20.3-brightgreen.svg)](package.json)
 
+**[Website](https://djain912.github.io/pkgsniff/)** · [npm](https://www.npmjs.com/package/pkgsniff) · [AI agents guide](docs/agents.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
 <p align="center">
   <a href="https://cdn.jsdelivr.net/gh/Djain912/pkgsniff@v0.1.1/docs/media/pkgsniff-demo.mp4">
     <img src="https://raw.githubusercontent.com/Djain912/pkgsniff/v0.1.1/docs/media/pkgsniff-demo.jpg" alt="pkgsniff in 30 seconds: an AI agent tries to install a package that doesn't exist, and pkgsniff blocks it. Click to play the video." width="820">

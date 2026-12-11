@@ -1,16 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
     <loc>https://djain912.github.io/pkgsniff/</loc>
     <lastmod>2026-12-11</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://djain912.github.io/pkgsniff/assets/og-image.jpg</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://djain912.github.io/pkgsniff/assets/poster.jpg</image:loc>
+    </image:image>
     <video:video>
       <video:thumbnail_loc>https://djain912.github.io/pkgsniff/assets/poster.jpg</video:thumbnail_loc>
       <video:title>pkgsniff in 30 seconds</video:title>
       <video:description>An AI coding agent tries to install reqeusts, a package name that doesn't exist. pkgsniff checks the registry first, blocks it and suggests requests.</video:description>
       <video:content_loc>https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4</video:content_loc>
       <video:duration>30</video:duration>
+      <video:publication_date>2026-12-07T20:35:10+05:30</video:publication_date>
+      <video:family_friendly>yes</video:family_friendly>
     </video:video>
   </url>
 </urlset>

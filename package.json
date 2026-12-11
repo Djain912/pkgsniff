@@ -1,7 +1,7 @@
 {
   "name": "pkgsniff",
   "version": "0.2.0",
-  "description": "Checks packages before AI coding agents install them: blocks hallucinated, brand-new, lookalike and install-script packages on npm, PyPI, crates.io and Maven Central.",
+  "description": "Checks packages before AI coding agents install them: blocks hallucinated, typosquatted, brand-new and malicious packages on npm, PyPI, crates.io and Maven Central.",
   "type": "module",
   "bin": {
     "pkgsniff": "dist/cli.js"
@@ -42,7 +42,19 @@
     "crates",
     "maven",
     "gradle",
-    "cli"
+    "cli",
+    "package-hallucination",
+    "hallucination",
+    "supply-chain-security",
+    "malware-detection",
+    "ai-security",
+    "llm",
+    "codex",
+    "osv",
+    "devsecops",
+    "npx",
+    "uvx",
+    "package-security"
   ],
   "license": "MIT",
   "author": "Djain912 (https://github.com/Djain912)",
@@ -50,7 +62,7 @@
     "type": "git",
     "url": "git+https://github.com/Djain912/pkgsniff.git"
   },
-  "homepage": "https://github.com/Djain912/pkgsniff#readme",
+  "homepage": "https://djain912.github.io/pkgsniff/",
   "bugs": {
     "url": "https://github.com/Djain912/pkgsniff/issues"
   },
