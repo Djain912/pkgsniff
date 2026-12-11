@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pkgsniff: Block hallucinated, typosquatted and malicious packages before your AI agent installs them</title>
+  <meta name="description" content="pkgsniff is a free CLI that checks npm, PyPI, crates.io and Maven packages before they install: hallucinated names, typosquats, brand-new uploads, install scripts, known malware and hijacked releases. Built for Claude Code, Cursor and Codex.">
+  <meta name="keywords" content="slopsquatting, typosquatting, AI coding agent security, package hallucination, Claude Code hook, supply chain security, npm malware, PyPI malware, dependency confusion, npm install, pip install, cargo add, Maven, OSV.dev">
+  <meta name="author" content="Djain912">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <link rel="canonical" href="https://djain912.github.io/pkgsniff/">
+  <meta property="og:site_name" content="pkgsniff">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://djain912.github.io/pkgsniff/">
+  <meta property="og:title" content="pkgsniff: sniff out bad packages before your AI agent installs them">
+  <meta property="og:description" content="Checks every npm, PyPI, crates.io and Maven package before it installs. Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases, then installs the exact version it checked.">
+  <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
+  <meta property="og:video" content="https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4">
+  <meta property="og:video:type" content="video/mp4">
+  <meta property="og:video:width" content="1920">
+  <meta property="og:video:height" content="1080">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="pkgsniff: sniff out bad packages before your AI agent installs them">
+  <meta name="twitter:description" content="Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases on npm, PyPI, crates.io and Maven Central.">
+  <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta name="theme-color" content="#0B100E">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icon-180.png">
+  <link rel="sitemap" type="application/xml" href="sitemap.xml">
+  <script type="application/ld+json">[
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "pkgsniff",
+      "description": "Command-line tool that checks npm, PyPI, crates.io and Maven Central packages before they are installed, and blocks hallucinated names, typosquats, brand-new uploads, risky install scripts, known malware and hijacked releases. Includes a Claude Code hook so AI coding agents can't skip the check.",
+      "url": "https://djain912.github.io/pkgsniff/",
+      "downloadUrl": "https://www.npmjs.com/package/pkgsniff",
+      "installUrl": "https://www.npmjs.com/package/pkgsniff",
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "Security tool",
+      "operatingSystem": "Windows, macOS, Linux",
+      "softwareVersion": "0.2.0",
+      "softwareRequirements": "Node.js 20.3 or newer",
+      "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "featureList": [
+        "Blocks package names that don't exist on the registry (hallucinated names)",
+        "Blocks packages first published less than 30 days ago",
+        "Detects typosquats of popular npm, PyPI and crates.io packages",
+        "Looks up known malware on OSV.dev",
+        "Flags signs of a hijacked release",
+        "Installs the exact version it checked with npm, pnpm, yarn, bun, pip, uv, poetry or cargo",
+        "Claude Code hook that blocks installs which skip the check",
+        "pkgsniff audit: known-malware lookup for lockfiles"
+      ],
+      "author": { "@type": "Person", "name": "Djain912", "url": "https://github.com/Djain912" },
+      "sameAs": ["https://github.com/Djain912/pkgsniff", "https://www.npmjs.com/package/pkgsniff"]
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "VideoObject",
+      "name": "pkgsniff in 30 seconds",
+      "description": "An AI coding agent tries to install reqeusts, a package name that doesn't exist. pkgsniff checks the registry first, blocks it and suggests requests.",
+      "thumbnailUrl": "https://djain912.github.io/pkgsniff/assets/poster.jpg",
+      "contentUrl": "https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4",
+      "uploadDate": "2026-12-07",
+      "duration": "PT30S"
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "What is slopsquatting?", "acceptedAnswer": { "@type": "Answer", "text": "AI coding agents sometimes ask for packages that don't exist. Attackers register those made-up names on npm or PyPI with malware inside, so the next agent that invents the same name installs the malware. pkgsniff blocks names that aren't on the registry, and packages less than 30 days old." } },
+        { "@type": "Question", "name": "How is pkgsniff different from npm audit or Dependabot?", "acceptedAnswer": { "@type": "Answer", "text": "npm audit and Dependabot look for known vulnerabilities in packages you already have. pkgsniff runs before a new package is installed and asks whether it should be installed at all: does it exist, is it brand new, is it a lookalike, does it run code at install time, is it known malware, does the release look hijacked. Vulnerability lookup is available too, but off by default." } },
+        { "@type": "Question", "name": "Which AI coding agents does pkgsniff work with?", "acceptedAnswer": { "@type": "Answer", "text": "pkgsniff init writes rules for Claude Code (CLAUDE.md), Codex and other agents that read AGENTS.md, and Cursor (.cursor/rules). In Claude Code it also adds a hook that blocks any install command that skips pkgsniff, so the rule is enforced rather than just requested. Any agent that runs shell commands can call pkgsniff." } },
+        { "@type": "Question", "name": "Which package managers are supported?", "acceptedAnswer": { "@type": "Answer", "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run through npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too." } },
+        { "@type": "Question", "name": "How fast is it?", "acceptedAnswer": { "@type": "Answer", "text": "About 0.2 seconds when the answer is cached, and around 0.8 to 0.9 seconds the first time a package is checked, most of it waiting for the registry and OSV.dev. Registry answers are cached for 24 hours and revalidated with ETags." } },
+        { "@type": "Question", "name": "What happens when pkgsniff blocks a package?", "acceptedAnswer": { "@type": "Answer", "text": "Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install unless you pass --strict. Any check except existence can be turned off for a project or a single run." } },
+        { "@type": "Question", "name": "Does pkgsniff send my code anywhere?", "acceptedAnswer": { "@type": "Answer", "text": "No. pkgsniff has no telemetry and no servers of its own. It sends package names and versions to the registry and to OSV.dev, and nothing else. Names you list as private are never sent to OSV.dev." } },
+        { "@type": "Question", "name": "Is pkgsniff free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. pkgsniff is open source under the MIT license, and it has one runtime dependency (semver)." } }
+      ]
+    }
+  ]</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="backdrop" aria-hidden="true">
+    <div class="grid"></div>
+    <div class="glow glow-a"></div>
+    <div class="glow glow-b"></div>
+  </div>
+
+  <header class="nav" id="top">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="pkgsniff home"><span class="brand-mark" aria-hidden="true"></span>pkgsniff</a>
+      <nav class="nav-links" aria-label="Sections">
+        <a href="#how">How it works</a>
+        <a href="#catches">What it catches</a>
+        <a href="#checks">Checks</a>
+        <a href="#agents">AI agents</a>
+        <a href="#video">Video</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary btn-sm" href="#start">Install</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="wrap hero-inner">
+        <div>
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Open-source CLI · <span data-version>v0.2.0</span> on npm</p>
+          <h1>Sniff out <em>bad packages</em> before your AI agent installs them.</h1>
+          <p class="lede">AI coding agents sometimes ask for packages that don't exist, and attackers register those names with malware inside. <strong>pkgsniff checks every package against its registry first</strong>, blocks the ones that shouldn't be installed, and installs the <strong>exact version it checked</strong>.</p>
+          <div class="copybox">
+            <code><span class="p" aria-hidden="true">$</span>npm install -g pkgsniff</code>
+            <button class="copy" type="button" data-copy="npm install -g pkgsniff" aria-label="Copy the install command">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy
+            </button>
+          </div>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#video">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.6-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>
+              Watch the 30-second video
+            </a>
+            <a class="btn btn-ghost" href="#catches">See what it catches</a>
+          </div>
+          <p class="hero-meta"><span>npm · PyPI · crates.io · Maven&nbsp;Central</span><span>MIT</span><span>no telemetry</span></p>
+        </div>
+
+        <div>
+          <div class="term" id="hero-term">
+            <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span class="t">terminal</span><span class="label" data-label>hallucinated name</span></div>
+<pre aria-live="off" data-screen><span class="prompt">$</span> <span class="cmd">pkgsniff pip install reqeusts six</span>
+<span class="muted">pkgsniff: checked 2 pypi packages in 580 ms</span>
+
+<span class="v v-block">BLOCK</span>  reqeusts
+       <span class="x">x Not found on pypi.org. The name may be hallucinated. Did you mean "requests"?</span>
+
+<span class="v v-pass">PASS</span>   six==1.17.0
+       <span class="muted">first published 16 years ago, 226M weekly downloads, installs from a wheel</span>
+
+<span class="strong-x">Blocked: nothing was installed.</span></pre>
+          </div>
+          <div class="term-dots" data-dots aria-label="Examples"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Numbers -->
+    <div class="strip">
+      <div class="wrap strip-inner">
+        <div class="stat"><b>4</b><span>registries</span></div>
+        <div class="stat"><b>10</b><span>package managers</span></div>
+        <div class="stat"><b>21</b><span>checks, 17 on by default</span></div>
+        <div class="stat"><b>0.2<small>s</small></b><span>per check, from cache</span></div>
+        <div class="stat"><b>0</b><span>telemetry</span></div>
+      </div>
+    </div>
+
+    <!-- The problem -->
+    <section class="block" id="problem" aria-labelledby="problem-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">The problem</p>
+          <h2 id="problem-title">Your agent typed <em>pip install reqeusts</em>.<br>Nobody checked.</h2>
+          <p>An agent installs whatever name it comes up with, and the package manager doesn't ask questions. These are the four ways that goes wrong.</p>
+        </div>
+        <div class="threats">
+          <article class="card threat reveal">
+            <span class="ex">reqeusts</span>
+            <h3>Made-up names</h3>
+            <p>Agents invent package names that sound right. Attackers register those names with malware inside. It has a name: slopsquatting.</p>
+          </article>
+          <article class="card threat reveal">
+            <span class="ex">expresss</span>
+            <h3>Lookalikes</h3>
+            <p>One letter off a popular name, <code>rn</code> for <code>m</code>, or a word added: <code>lodash-utils</code>. Easy to type, easy to miss in a diff.</p>
+          </article>
+          <article class="card threat reveal">
+            <span class="ex">first published 2 days ago</span>
+            <h3>Brand-new uploads</h3>
+            <p>Malicious packages are usually only days old when they're caught. A package nobody has had time to look at is a risk.</p>
+          </article>
+          <article class="card threat reveal">
+            <span class="ex">new install script</span>
+            <h3>Hijacked releases</h3>
+            <p>A trusted package gets a release from a stolen account, often with code that runs the moment it's installed.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section class="block" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">How it works</p>
+          <h2 id="how-title">Same command. <em>Checked</em> first.</h2>
+          <p>Put <code>pkgsniff</code> in front of the install command you already use. Everything after that is automatic.</p>
+        </div>
+        <div class="steps">
+          <article class="card step reveal">
+            <span class="n">1</span>
+            <h3>You or your agent run it</h3>
+            <p>The command you'd type anyway, with pkgsniff in front. <code>pkgsniff init</code> tells your agent to do this, and the Claude Code hook makes sure it does.</p>
+            <div class="snip"><span class="p">$</span> pkgsniff npm install zod</div>
+          </article>
+          <article class="card step reveal">
+            <span class="n">2</span>
+            <h3>It asks the registry and OSV.dev</h3>
+            <p>It looks up the package, the exact version it would install and the version before it, plus the known-malware list, all at once. Then the checks run on what came back.</p>
+            <div class="snip">registry.npmjs.org + osv.dev</div>
+          </article>
+          <article class="card step reveal">
+            <span class="n">3</span>
+            <h3>Pass installs. Block stops.</h3>
+            <p>If everything passes, it runs your package manager pinned to the version it checked. If anything blocks, nothing is installed and it tells you why.</p>
+            <div class="verdicts">
+              <span><b class="v v-pass">PASS</b> installs</span>
+              <span><b class="v v-warn">WARN</b> installs, says why</span>
+              <span><b class="v v-block">BLOCK</b> installs nothing</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- What it catches -->
+    <section class="block" id="catches" aria-labelledby="catches-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">What it catches</p>
+          <h2 id="catches-title">Real packages. <em>Real output.</em></h2>
+          <p>Pick an example. Each one is pkgsniff's own output, run against the live registries.</p>
+        </div>
+        <div class="catches reveal">
+          <div class="card">
+            <div class="cases" role="tablist" aria-label="Examples" aria-orientation="vertical" data-cases></div>
+          </div>
+          <div class="case-panel" role="tabpanel" id="case-panel" aria-live="polite">
+            <div class="term">
+              <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span class="t">terminal</span><span class="label" data-case-label>hallucinated name</span></div>
+<pre data-case-screen><span class="prompt">$</span> <span class="cmd">pkgsniff pip install reqeusts six</span>
+<span class="muted">pkgsniff: checked 2 pypi packages in 580 ms</span>
+
+<span class="v v-block">BLOCK</span>  reqeusts
+       <span class="x">x Not found on pypi.org. The name may be hallucinated. Did you mean "requests"?</span>
+
+<span class="v v-pass">PASS</span>   six==1.17.0
+       <span class="muted">first published 16 years ago, 226M weekly downloads, installs from a wheel</span>
+
+<span class="strong-x">Blocked: nothing was installed.</span></pre>
+            </div>
+            <div class="card why">
+              <div>
+                <h3 data-case-title>Why it's blocked</h3>
+                <p data-case-why>AI agents sometimes invent package names. Attackers watch for those names and register them with malware inside. pkgsniff blocks names the registry has never heard of and suggests the package you probably meant. Nothing is installed, not even six.</p>
+              </div>
+              <div class="checks-used"><span>Checks</span><span data-case-checks><code>existence</code> <code>name-similarity</code></span></div>
+            </div>
+            <p class="footnote">Output captured with pkgsniff 0.2.0 in December 2026. Download counts and ages change over time.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Checks -->
+    <section class="block" id="checks" aria-labelledby="checks-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">The checks</p>
+          <h2 id="checks-title">21 checks. <em>You choose</em> which run.</h2>
+          <p>17 are on by default. Each one is cheap, since most read data the registry lookup already returned. Turn any of them on or off for a project, for all your projects, or for one run.</p>
+        </div>
+
+        <div class="check-groups">
+          <article class="card check-group reveal">
+            <h3>Is it real and trusted? <span>7</span></h3>
+            <p class="lead">From the registry's own data.</p>
+            <ul class="check-list">
+              <li><code>existence</code><span class="pill always">always</span><span class="sum">Exists, can be installed, and wasn't taken down as malware.</span></li>
+              <li><code>age</code><span class="pill on">on</span><span class="sum">Blocks packages first published less than 30 days ago.</span></li>
+              <li><code>cooldown</code><span class="pill on">on</span><span class="sum">Holds back versions less than 72 hours old and installs the newest older one.</span></li>
+              <li><code>popularity</code><span class="pill on">on</span><span class="sum">Warns about packages with under 1,000 weekly downloads.</span></li>
+              <li><code>install-scripts</code><span class="pill on">on</span><span class="sum">Code that runs at install time: npm scripts, source builds, Rust build scripts. Blocks it on packages that aren't established; warns on ones that are.</span></li>
+              <li><code>name-similarity</code><span class="pill on">on</span><span class="sum">Typos, look-alike letters, added words and dropped scopes of popular names.</span></li>
+              <li><code>deprecation</code><span class="pill on">on</span><span class="sum">Deprecated, archived or yanked releases.</span></li>
+            </ul>
+          </article>
+
+          <article class="card check-group reveal">
+            <h3>Does the release look hijacked? <span>6</span></h3>
+            <p class="lead">Each version compared with the one before.</p>
+            <ul class="check-list">
+              <li><code>new-install-script</code><span class="pill on">on</span><span class="sum">This version runs install code and the one before didn't.</span></li>
+              <li><code>provenance</code><span class="pill on">on</span><span class="sum">The version before was built and signed by CI; this one wasn't.</span></li>
+              <li><code>new-publisher</code><span class="pill on">on</span><span class="sum">Published by an npm account that never published this package before.</span></li>
+              <li><code>dormant</code><span class="pill on">on</span><span class="sum">A new release after a year or more without one.</span></li>
+              <li><code>version-jump</code><span class="pill on">on</span><span class="sum">Suspicious version numbers: <code>99.0.0</code>, or <code>1.2.3</code> to <code>900.0.0</code>.</span></li>
+              <li><code>size-jump</code><span class="pill off">off</span><span class="sum">A release 10 times bigger than the one before. Noisy, so off.</span></li>
+            </ul>
+            <p class="lead" style="margin:12px 0 4px">Two or more signs together block when one of them is new install code or lost provenance.</p>
+          </article>
+
+          <div class="check-stack">
+            <article class="card check-group reveal">
+              <h3>Is it known to be bad? <span>2</span></h3>
+              <ul class="check-list">
+                <li><code>malware</code><span class="pill on">on</span><span class="sum">Reported in the OpenSSF malicious-packages list on OSV.dev.</span></li>
+                <li><code>vulnerabilities</code><span class="pill off">off</span><span class="sum">Known vulnerabilities in the exact version. Critical ones block.</span></li>
+              </ul>
+            </article>
+            <article class="card check-group reveal">
+              <h3>What does it bring along? <span>2</span></h3>
+              <ul class="check-list">
+                <li><code>new-dependencies</code><span class="pill on">on</span><span class="sum">Dependencies this version adds are checked too.</span></li>
+                <li><code>dependencies</code><span class="pill off">off</span><span class="sum">Check every direct dependency (<code>--deep</code>).</span></li>
+              </ul>
+            </article>
+            <article class="card check-group reveal">
+              <h3>Is it one of yours? <span>1</span></h3>
+              <ul class="check-list">
+                <li><code>private-names</code><span class="pill on">on</span><span class="sum">Your private names must not exist on the public registry (dependency confusion).</span></li>
+              </ul>
+            </article>
+            <article class="card check-group reveal">
+              <h3>Claude Code hook <span>3</span></h3>
+              <ul class="check-list">
+                <li><code>hook-run-tools</code><span class="pill on">on</span><span class="sum"><code>npx</code>, <code>uvx</code>, <code>pipx</code> and friends must go through pkgsniff.</span></li>
+                <li><code>hook-manifest-edits</code><span class="pill on">on</span><span class="sum">Checks dependencies an edit adds to a manifest.</span></li>
+                <li><code>hook-updates</code><span class="pill off">off</span><span class="sum"><code>npm update</code>, <code>cargo update</code> and similar must go through pkgsniff.</span></li>
+              </ul>
+            </article>
+          </div>
+        </div>
+
+        <div class="config">
+          <div class="card reveal">
+            <h3>From the command line</h3>
+            <p>Writes <code>.pkgsniff.json</code> in your project. Add <code>--global</code> for every project.</p>
+<pre class="code"><span class="p">$</span> pkgsniff checks
+<span class="c">pkgsniff checks: 17 of 21 on</span>
+<span class="p">$</span> pkgsniff checks enable vulnerabilities
+<span class="p">$</span> pkgsniff checks disable popularity
+<span class="p">$</span> pkgsniff npm install zod --disable cooldown <span class="c"># one run</span></pre>
+          </div>
+          <div class="card reveal">
+            <h3>Or in <code>.pkgsniff.json</code></h3>
+            <p>Commit it, and the Claude Code hook runs the same checks for everyone.</p>
+<pre class="code">{
+  <span class="k">"checks"</span>: { <span class="k">"vulnerabilities"</span>: <span class="s">true</span>, <span class="k">"popularity"</span>: <span class="s">false</span> },
+  <span class="k">"privateNames"</span>: [<span class="s">"@acme/*"</span>]
+}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AI agents -->
+    <section class="block" id="agents" aria-labelledby="agents-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">Built for AI agents</p>
+          <h2 id="agents-title">One command, and your agent <em>can't skip it</em>.</h2>
+          <p><code>pkgsniff init</code> tells the agents in your project to install through pkgsniff. In Claude Code, a hook enforces it.</p>
+        </div>
+        <div class="agents">
+          <div class="agent-points">
+            <div class="card agent-point reveal">
+              <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="m9 12 2 2 4-4"/></svg></span>
+              <div>
+                <h3>Claude Code: enforced</h3>
+                <p>A <code>PreToolUse</code> hook reads every shell command. One that installs without pkgsniff is blocked, and Claude is told the command to run instead.</p>
+              </div>
+            </div>
+            <div class="card agent-point reveal">
+              <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span>
+              <div>
+                <h3>Cursor, Codex and others: rules</h3>
+                <p>The same rules go into <code>AGENTS.md</code> and <code>.cursor/rules</code>, naming your project's own package manager.</p>
+              </div>
+            </div>
+            <div class="card agent-point reveal">
+              <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5-5m-5 5 5 5M5 12h9a5 5 0 0 1 5 5v1"/></svg></span>
+              <div>
+                <h3>One-off tools too</h3>
+                <p><code>npx</code>, <code>pnpm dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> run a package the moment they download it. The hook sends them through pkgsniff, which runs them at the version it checked.</p>
+              </div>
+            </div>
+            <div class="card agent-point reveal">
+              <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span>
+              <div>
+                <h3>Manifest edits</h3>
+                <p>An edit that adds a dependency to <code>package.json</code>, <code>pyproject.toml</code>, a requirements file, <code>Cargo.toml</code>, <code>pom.xml</code> or a Gradle file is checked before it's written.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="agent-terms">
+            <div class="term reveal">
+              <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span class="t">once, in your project</span></div>
+<pre><span class="prompt">$</span> <span class="cmd">pkgsniff init</span>
+pkgsniff init: npm project
+
+  <span class="ok">created</span>      CLAUDE.md
+  <span class="ok">created</span>      AGENTS.md
+  <span class="ok">created</span>      .cursor/rules/pkgsniff.mdc
+  <span class="ok">created</span>      .claude/settings.json        <span class="muted">hook blocks installs that skip pkgsniff</span>
+
+Agents in this project should now add packages with: pkgsniff npm install &lt;package&gt;
+<span class="muted">Start a new Claude Code session so it loads the hook.</span></pre>
+            </div>
+            <div class="term reveal">
+              <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span class="t">then, in Claude Code</span><span class="label">hook</span></div>
+<pre><span class="claude-call"><b>Bash</b> npm i -D zod</span><span class="x">pkgsniff blocked this command: it installs packages without checking them first.</span>
+
+Instead of:  npm i -D zod
+Run:         <span class="ok">pkgsniff npm install -D zod</span>
+
+<span class="muted">pkgsniff checks each package (exists, age, downloads, install scripts, lookalike names, known malware), then runs the same command with the exact versions it checked. If it blocks a package, do not install it another way (or run it with another tool): choose a well-known alternative or ask the user.</span></pre>
+            </div>
+            <div class="term reveal">
+              <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span class="t">an edit to package.json</span><span class="label">hook</span></div>
+<pre><span class="claude-call"><b>Edit</b> package.json  + "lodahs": "^4.17.21"</span><span class="x">pkgsniff blocked this edit to package.json: it adds a dependency that fails the checks.</span>
+
+lodahs@^4.17.21
+  <span class="x">x Cannot be installed: no version matches "^4.17.21".</span>
+
+<span class="muted">Choose a well-known alternative you are sure exists, or ask the user; don't add it another way. "pkgsniff npm check &lt;package&gt;" checks a package without installing it.</span></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Ecosystems -->
+    <section class="block" id="ecosystems" aria-labelledby="eco-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">Ecosystems</p>
+          <h2 id="eco-title">Four registries. <em>The tools you already use.</em></h2>
+          <p>pkgsniff runs your own package manager after the checks, so lockfiles, workspaces and flags work as usual.</p>
+        </div>
+        <div class="ecos">
+          <article class="card eco reveal">
+            <span class="reg">registry.npmjs.org</span>
+            <h3>JavaScript &amp; TypeScript</h3>
+            <div class="chips"><span>npm</span><span>pnpm</span><span>yarn</span><span>bun</span><span class="alt">npx</span><span class="alt">pnpm dlx</span><span class="alt">yarn dlx</span><span class="alt">bunx</span></div>
+            <div class="snip"><code><span class="p">$</span> pkgsniff pnpm add zod</code></div>
+          </article>
+          <article class="card eco reveal">
+            <span class="reg">pypi.org</span>
+            <h3>Python</h3>
+            <div class="chips"><span>pip</span><span>uv</span><span>uv pip</span><span>poetry</span><span class="alt">uvx</span><span class="alt">pipx</span></div>
+            <div class="snip"><code><span class="p">$</span> pkgsniff uv add httpx</code></div>
+          </article>
+          <article class="card eco reveal">
+            <span class="reg">crates.io</span>
+            <h3>Rust</h3>
+            <div class="chips"><span>cargo add</span><span>cargo install</span></div>
+            <div class="snip"><code><span class="p">$</span> pkgsniff cargo add serde</code></div>
+          </article>
+          <article class="card eco reveal">
+            <span class="reg">Maven Central</span>
+            <h3>Java &amp; Kotlin</h3>
+            <div class="chips"><span>Maven</span><span>Gradle</span><span>version catalogs</span></div>
+            <div class="snip"><code><span class="p">$</span> pkgsniff gradle add <wbr>com.squareup.okhttp3:okhttp</code></div>
+          </article>
+        </div>
+        <div class="card detect reveal">
+          <code>pkgsniff install &lt;package&gt;</code>
+          <span>picks the package manager from your project: <code>pnpm-lock.yaml</code> → pnpm, <code>uv.lock</code> → uv, <code>poetry.lock</code> → poetry, <code>Cargo.toml</code> → cargo, <code>build.gradle</code> → Gradle.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Video -->
+    <section class="block" id="video" aria-labelledby="video-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">See it</p>
+          <h2 id="video-title">The whole idea in <em>30 seconds</em>.</h2>
+        </div>
+        <div class="video-frame reveal">
+          <video controls playsinline preload="none" poster="assets/poster.jpg" width="1920" height="1080" aria-label="pkgsniff in 30 seconds: an AI agent tries to install a package that doesn't exist, and pkgsniff blocks it.">
+            <source src="media/pkgsniff-demo.mp4" type="video/mp4">
+            <a href="media/pkgsniff-demo.mp4">Watch the video (MP4)</a>
+          </video>
+        </div>
+        <div class="video-notes"><span>sound on</span><span>an agent types a made-up name</span><span>pkgsniff blocks it</span><span>the real package installs</span></div>
+      </div>
+    </section>
+
+    <!-- More -->
+    <section class="block" id="more" aria-labelledby="more-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">And also</p>
+          <h2 id="more-title">Small tool. <em>Careful defaults.</em></h2>
+        </div>
+        <div class="more">
+          <article class="card feat reveal">
+            <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+            <h3>The version it checked is the one you get</h3>
+            <p><code>zod</code> becomes <code>zod@4.6.7</code> before npm sees it, so a release published a second after the check can't sneak in.</p>
+          </article>
+          <article class="card feat reveal">
+            <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+            <h3>A 72-hour cooldown</h3>
+            <p>Brand-new versions are held back and the newest older one is installed, so a hijacked release has time to be noticed and pulled.</p>
+          </article>
+          <article class="card feat reveal">
+            <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg></span>
+            <h3>Audit what's already there</h3>
+            <p><code>pkgsniff audit</code> looks up every package in your lockfile in the known-malware list: npm, pnpm, yarn, bun, uv, poetry, Pipfile.lock, requirements.txt and Cargo.lock.</p>
+          </article>
+          <article class="card feat reveal">
+            <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <h3>Dependency confusion</h3>
+            <p>List your internal names in <code>privateNames</code>. If one turns up on the public registry, it's blocked instead of installed.</p>
+          </article>
+          <article class="card feat reveal">
+            <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>
+            <h3>Made for scripts and CI</h3>
+            <p><code>--json</code> for a machine-readable report, exit code 1 on a block, <code>--strict</code> to treat warnings as blocks, <code>--dry-run</code> to check without installing.</p>
+          </article>
+          <article class="card feat reveal">
+            <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg></span>
+            <h3>Fast, and private</h3>
+            <p>Answers are cached for 24 hours, so a repeat check takes about 0.2 s. One runtime dependency, no telemetry, no servers of its own.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="block" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">FAQ</p>
+          <h2 id="faq-title">Questions, <em>answered</em>.</h2>
+        </div>
+        <div class="faq reveal">
+          <details>
+            <summary>What is slopsquatting?</summary>
+            <div class="a"><p>AI coding agents sometimes ask for packages that don't exist. Attackers register those made-up names on npm or PyPI with malware inside, so the next agent that comes up with the same name installs the malware. pkgsniff blocks names that aren't on the registry, and packages less than 30 days old.</p></div>
+          </details>
+          <details>
+            <summary>How is it different from npm audit or Dependabot?</summary>
+            <div class="a"><p>Those look for known vulnerabilities in packages you already have. pkgsniff runs <em>before</em> a new package is installed and asks whether it should be installed at all: does it exist, is it brand new, is it a lookalike, does it run code at install time, is it known malware, does the release look hijacked. A vulnerability lookup is there too, off by default: <code>pkgsniff checks enable vulnerabilities</code>.</p></div>
+          </details>
+          <details>
+            <summary>Which AI coding agents does it work with?</summary>
+            <div class="a"><p><code>pkgsniff init</code> writes rules for Claude Code (<code>CLAUDE.md</code>), Codex and other agents that read <code>AGENTS.md</code>, and Cursor (<code>.cursor/rules</code>). In Claude Code it also adds a hook that blocks install commands that skip pkgsniff, so the rule is enforced, not just requested. Any agent that runs shell commands can call pkgsniff.</p></div>
+          </details>
+          <details>
+            <summary>Which package managers are supported?</summary>
+            <div class="a"><p>npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with <code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> are checked too.</p></div>
+          </details>
+          <details>
+            <summary>How fast is it?</summary>
+            <div class="a"><p>About 0.2 s when the answer is cached, and around 0.8–0.9 s the first time a package is checked, most of it waiting for the registry and OSV.dev. Answers are kept for 24 hours and revalidated with ETags, so a repeat check is quick. Several packages are looked up at once.</p></div>
+          </details>
+          <details>
+            <summary>What happens when it blocks something I need?</summary>
+            <div class="a"><p>Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install unless you pass <code>--strict</code>. If a check doesn't suit your project, turn it off: <code>pkgsniff checks disable &lt;check&gt;</code>, or <code>--disable &lt;check&gt;</code> for one run. Only <code>existence</code> is always on.</p></div>
+          </details>
+          <details>
+            <summary>Does it send my code anywhere?</summary>
+            <div class="a"><p>No. pkgsniff has no telemetry and no servers of its own. It sends package names and versions to the registry and to OSV.dev, and nothing else. Names you list as private are never sent to OSV.dev.</p></div>
+          </details>
+          <details>
+            <summary>Is it free?</summary>
+            <div class="a"><p>Yes. pkgsniff is open source under the MIT license, with one runtime dependency (<code>semver</code>). It needs Node.js 20.3 or newer.</p></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Get started -->
+    <section class="block" id="start" aria-labelledby="start-title">
+      <div class="wrap">
+        <div class="card start reveal">
+          <div class="start-grid">
+            <div>
+              <p class="kicker">Get started</p>
+              <h2 id="start-title">Two commands. Then <em>install as usual</em>.</h2>
+              <p class="sub">Free and open source, for Windows, macOS and Linux. Needs Node.js 20.3 or newer. Latest release: <span data-version>v0.2.0</span>.</p>
+              <div class="hero-cta">
+                <a class="btn btn-ghost" href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">View on npm</a>
+                <a class="btn btn-ghost" href="https://github.com/Djain912/pkgsniff#readme" target="_blank" rel="noopener">Read the docs</a>
+              </div>
+            </div>
+            <ol class="start-steps">
+              <li>
+                <span class="lbl"><b>1.</b> Install pkgsniff</span>
+                <div class="copybox"><code><span class="p" aria-hidden="true">$</span>npm install -g pkgsniff</code><button class="copy" type="button" data-copy="npm install -g pkgsniff" aria-label="Copy: npm install -g pkgsniff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy</button></div>
+              </li>
+              <li>
+                <span class="lbl"><b>2.</b> Set up your project's agents (run it in the project folder)</span>
+                <div class="copybox"><code><span class="p" aria-hidden="true">$</span>pkgsniff init</code><button class="copy" type="button" data-copy="pkgsniff init" aria-label="Copy: pkgsniff init"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy</button></div>
+              </li>
+              <li>
+                <span class="lbl"><b>3.</b> Add packages through it, or let your agent</span>
+                <div class="copybox"><code><span class="p" aria-hidden="true">$</span>pkgsniff npm install zod</code><button class="copy" type="button" data-copy="pkgsniff npm install zod" aria-label="Copy: pkgsniff npm install zod"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copy</button></div>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contribute -->
+    <section class="block" id="contribute" aria-labelledby="contrib-title">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="kicker">Open source</p>
+          <h2 id="contrib-title">Help make it <em>sharper</em>.</h2>
+          <p>A wrong verdict is the most useful report you can send: a real package that got blocked, or a bad one that got through.</p>
+        </div>
+        <div class="contrib">
+          <a class="card reveal" href="https://github.com/Djain912/pkgsniff/issues/new?template=wrong_verdict.yml" target="_blank" rel="noopener">
+            <h3>Report a wrong verdict</h3>
+            <p>Blocked something safe, or let something bad through? Tell us the package and the output.</p>
+            <span class="go">Open a report →</span>
+          </a>
+          <a class="card reveal" href="https://github.com/Djain912/pkgsniff/issues/new?template=bug_report.yml" target="_blank" rel="noopener">
+            <h3>Report a bug</h3>
+            <p>A crash, a confusing message, a command the hook misread.</p>
+            <span class="go">Open a bug report →</span>
+          </a>
+          <a class="card reveal" href="https://github.com/Djain912/pkgsniff/issues/new?template=feature_request.yml" target="_blank" rel="noopener">
+            <h3>Suggest a check</h3>
+            <p>Another registry, another package manager, another way attackers get in.</p>
+            <span class="go">Share an idea →</span>
+          </a>
+          <a class="card reveal" href="https://github.com/Djain912/pkgsniff/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">
+            <h3>Contribute code</h3>
+            <p>TypeScript, one runtime dependency, and a test for every check.</p>
+            <span class="go">Read the guide →</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"></span>pkgsniff</a>
+      <nav aria-label="Links">
+        <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
+        <a href="https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/Djain912/pkgsniff/blob/main/docs/agents.md" target="_blank" rel="noopener">AI agents guide</a>
+        <a href="https://github.com/Djain912/pkgsniff/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>
+        <a href="https://github.com/Djain912" target="_blank" rel="noopener">Made by Djain912</a>
+      </nav>
+      <p class="privacy">This site sets no cookies and has no analytics. It loads fonts from Google Fonts and asks the npm registry for the latest version number.</p>
+    </div>
+  </footer>
+
+  <script src="app.js?v=1" defer></script>
+</body>
+</html>
