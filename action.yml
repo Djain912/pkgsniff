@@ -1,0 +1,47 @@
+name: pkgsniff
+description: Check the npm, PyPI, crates.io and Maven packages a pull request adds, and look up every locked package in OSV.dev's known-malware database.
+author: Djain912
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  base:
+    description: Commit to compare with. Default the pull request's base commit, or the commit before a push. With neither, only the lockfiles are audited.
+    required: false
+    default: ''
+  working-directory:
+    description: The project folder, where its package.json, pyproject.toml, Cargo.toml or pom.xml is. Default the repository root.
+    required: false
+    default: '.'
+  strict:
+    description: Treat warnings as blocks.
+    required: false
+    default: 'false'
+  audit:
+    description: Look up every package the lockfiles pin in OSV.dev's known-malware database.
+    required: false
+    default: 'true'
+  version:
+    description: The pkgsniff version to run, from npm. Default the version of this action.
+    required: false
+    default: ''
+
+outputs:
+  verdict:
+    description: pass, warn or block.
+    value: ${{ steps.sniff.outputs.verdict }}
+
+runs:
+  using: composite
+  steps:
+    - id: sniff
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      # Inputs reach the script as environment variables, never pasted into it.
+      env:
+        PKGSNIFF_BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
+        PKGSNIFF_STRICT: ${{ inputs.strict }}
+        PKGSNIFF_AUDIT: ${{ inputs.audit }}
+        PKGSNIFF_VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/github-action.sh"

@@ -1,0 +1,14 @@
+{
+  "name": "pkgsniff",
+  "displayName": "pkgsniff",
+  "version": "0.2.3",
+  "description": "Sniff out bad packages before your agent installs them. Blocks npm, pnpm, yarn, bun, pip, uv, poetry, cargo, npx and uvx installs that skip the checks, checks the dependencies an edit adds to package.json, pyproject.toml, requirements files, Cargo.toml, pom.xml or build.gradle, and gives Claude a check_packages tool.",
+  "author": {
+    "name": "Djain912",
+    "url": "https://github.com/Djain912"
+  },
+  "homepage": "https://djain912.github.io/pkgsniff/",
+  "repository": "https://github.com/Djain912/pkgsniff",
+  "license": "MIT",
+  "keywords": ["security", "supply-chain", "slopsquatting", "typosquatting", "npm", "pypi", "crates", "maven", "malware"]
+}

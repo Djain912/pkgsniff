@@ -18,6 +18,7 @@ describe('rules text', () => {
     expect(rulesBody(['pnpm'])).toContain('Never install packages by name with npm, pnpm, yarn or bun directly');
     expect(rulesBody(['npm'])).toContain('not `npx pkgsniff`');
     expect(rulesBody(['npm'])).toContain('`pkgsniff npx <package> [args]` instead of `npx <package>`');
+    expect(rulesBody(['npm'])).toContain('`pkgsniff npm create <name>` instead of `npm create <name>`');
     expect(rulesBody(['uv'])).toContain('`pkgsniff uvx <package> [args]`');
     expect(rulesBody(['cargo'])).not.toContain('pkgsniff npx');
     expect(rulesBody(['npm'])).toContain("Don't add `--relaxed`");
@@ -27,10 +28,13 @@ describe('rules text', () => {
     const uv = rulesBody(['uv']);
     expect(uv).toContain('`pkgsniff uv add <package...>`');
     expect(uv).toContain('`pkgsniff uv add --dev pytest`');
-    expect(uv).toContain('Never install packages by name with pip, uv or poetry directly');
-    expect(uv).toContain('editing pyproject.toml or requirements files');
+    expect(uv).toContain('Never install packages by name with pip, uv, poetry or pipenv directly');
+    expect(uv).toContain('editing pyproject.toml, requirements files or Pipfile');
     expect(uv).toContain('`pkgsniff uv check <package>`');
     expect(uv).toContain('(`uv sync`) is fine');
+    const pipenv = rulesBody(['pipenv']);
+    expect(pipenv).toContain('`pkgsniff pipenv install <package...>`, for example `pkgsniff pipenv install requests` or `pkgsniff pipenv install --dev pytest`');
+    expect(pipenv).toContain('(`pipenv install`) is fine');
   });
 
   it('covers Rust projects, including tools', () => {
@@ -63,8 +67,8 @@ describe('rules text', () => {
   it('covers a project that is both', () => {
     const both = rulesBody(['pnpm', 'pip']);
     expect(both).toContain('`pkgsniff pnpm add <package...>` (JavaScript) and `pkgsniff pip install <package...>` (Python)');
-    expect(both).toContain('npm, pnpm, yarn, bun, pip, uv or poetry');
-    expect(both).toContain('package.json, pyproject.toml or requirements files');
+    expect(both).toContain('npm, pnpm, yarn, bun, pip, uv, poetry or pipenv');
+    expect(both).toContain('package.json, pyproject.toml, requirements files or Pipfile');
     expect(both).toContain('`pkgsniff pnpm check <package>` or `pkgsniff pip check <package>`');
   });
 });

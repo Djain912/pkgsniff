@@ -14,7 +14,10 @@ export interface Options {
 }
 
 /** One-off tools run through pkgsniff: checked, then run at the version checked. */
-export const RUN_TOOLS = ['npx', 'bunx', 'pnpm-dlx', 'yarn-dlx', 'uvx', 'uv-tool-install', 'pipx-run', 'pipx-install'] as const;
+export const RUN_TOOLS = [
+  'npx', 'bunx', 'pnpm-dlx', 'yarn-dlx', 'npm-create', 'pnpm-create', 'yarn-create', 'bun-create',
+  'uvx', 'uv-tool-install', 'pipx-run', 'pipx-install',
+] as const;
 export type RunTool = (typeof RUN_TOOLS)[number];
 
 export const INIT_TARGETS = ['claude', 'agents', 'cursor'] as const;
@@ -40,6 +43,8 @@ export type ParsedArgs =
   | { command: 'cache'; action: 'clear' | 'dir' }
   | { command: 'checks'; action: 'list' | 'enable' | 'disable' | 'reset'; ids: string[]; global: boolean; options: Options }
   | { command: 'audit'; paths: string[]; options: Options }
+  | { command: 'mcp' }
+  | { command: 'ci'; base?: string; all: boolean; audit: boolean; options: Options }
   | { command: 'run'; tool: RunTool; args: string[]; options: Options };
 
 export const HELP = `pkgsniff: check packages before they are installed
@@ -47,7 +52,7 @@ export const HELP = `pkgsniff: check packages before they are installed
 Usage
   pkgsniff npm install <pkg...> [flags]   Check, then run npm install with the exact versions checked
   pkgsniff pnpm add <pkg...> [flags]      Same for pnpm, yarn and bun
-  pkgsniff pip install <pkg...> [flags]   Same for Python: pip, uv add, uv pip install, poetry add
+  pkgsniff pip install <pkg...> [flags]   Same for Python: pip, uv add, uv pip install, poetry add, pipenv install
   pkgsniff cargo add <crate...> [flags]   Same for Rust dependencies
   pkgsniff cargo install <crate> [flags]  Check, then build and install a Rust tool
   pkgsniff maven add <group:artifact>     Check, then print the <dependency> to add to pom.xml (--scope test)
@@ -57,11 +62,16 @@ Usage
   pkgsniff check <pkg...>
   pkgsniff npx <pkg> [args]               Check, then run a one-off tool at the version checked
                                           (also bunx, pnpm dlx, yarn dlx, uvx, uv tool install, pipx run|install)
+  pkgsniff npm create <name> [args]       Check the create-<name> package, then run it at the version checked
+                                          (also npm init <name>, pnpm create, yarn create, bun create)
   pkgsniff audit [lockfile|folder...]     Look up every locked package in the known-malware database
   pkgsniff checks                         List the checks, which are on, and why
   pkgsniff checks enable|disable <id...>  Turn checks on or off for this project (--global: for you)
   pkgsniff checks reset [id...]           Back to the defaults
   pkgsniff init                           Set up AI agents in this project to install through pkgsniff
+  pkgsniff mcp                            Run as an MCP server (stdin/stdout) for Cursor, VS Code, Claude and other agents
+  pkgsniff ci --base <commit>             For CI: check the dependencies added since <commit>, and audit the lockfiles
+                                          (--all: every dependency declared; --no-audit: skip the lockfiles)
   pkgsniff cache clear | dir              Empty the registry cache, or show where it is
 
   "i" and "add" work as aliases for install (for cargo, add and install do different things).
@@ -163,6 +173,11 @@ const POETRY_VALUE_FLAGS = [
   '-G', '--group', '-E', '--extras', '--source', '--python', '--platform', '--markers', '-C', '--directory',
   '-P', '--project',
 ];
+// pipenv's options (argparse): -d (--dev), --system, --deploy, --all, --skip-lock and --ignore-pipfile are switches.
+const PIPENV_VALUE_FLAGS = [
+  '-e', '--editable', '-r', '--requirements', '--categories', '--extras', '--python', '--pypi-mirror', '-i', '--index',
+  '--extra-pip-args', '--resolver', '--config-settings',
+];
 // cargo add and cargo install, plus cargo's global flags.
 const CARGO_VALUE_FLAGS = [
   '-F', '--features', '--rename', '--registry', '-p', '--package', '--manifest-path', '--lockfile-path', '--target',
@@ -181,6 +196,7 @@ export const VALUE_FLAGS: Record<Client, ReadonlySet<string>> = {
   uv: new Set(UV_VALUE_FLAGS),
   'uv-pip': new Set(UV_VALUE_FLAGS),
   poetry: new Set(POETRY_VALUE_FLAGS),
+  pipenv: new Set(PIPENV_VALUE_FLAGS),
   cargo: new Set(CARGO_VALUE_FLAGS),
   'cargo-install': new Set(CARGO_VALUE_FLAGS),
   maven: new Set(['--scope']),
@@ -197,6 +213,7 @@ const REGISTRY_FLAGS: Record<Client, readonly string[]> = {
   uv: ['-i', '--index-url', '--default-index'],
   'uv-pip': ['-i', '--index-url', '--default-index'],
   poetry: [],
+  pipenv: ['--pypi-mirror'],
   // --registry names a registry from Cargo's config, not a URL; only crates-io is supported (splitArgs).
   cargo: [],
   'cargo-install': [],
@@ -221,6 +238,7 @@ const REJECTED_FLAGS: Record<Ecosystem, Record<string, string>> = {
     '-f': 'pkgsniff checks the index; --find-links can serve a different package under the same name.',
     '--find-links': 'pkgsniff checks the index; --find-links can serve a different package under the same name.',
     '--source': 'pkgsniff checks one index; another source can serve a different package under the same name.',
+    '--extra-pip-args': 'pkgsniff checks one index; extra pip arguments can point the install at another one.',
     '--no-binary': 'pkgsniff checks the wheel that would be installed; --no-binary builds from source instead, running the package\'s build code.',
     '--no-binary-package': 'pkgsniff checks the wheel that would be installed; --no-binary-package builds from source instead, running the package\'s build code.',
   },
@@ -237,8 +255,14 @@ const REJECTED_FLAGS: Record<Ecosystem, Record<string, string>> = {
   maven: {},
 };
 
-/** Clients whose parsers accept a long option abbreviated (pip's optparse, npm's nopt): --reg means --registry. */
-const ABBREVIATING_CLIENTS: ReadonlySet<Client> = new Set(['pip', 'npm', 'pnpm']);
+/** Flags refused for one package manager only, where its meaning differs from the others'. */
+const CLIENT_REJECTED_FLAGS: Partial<Record<Client, Record<string, string>>> = {
+  // pipenv's -i is --index (pip's -i is --index-url, the index pkgsniff checks).
+  pipenv: { '-i': 'pkgsniff checks one index; another index can serve a different package under the same name. Use --pypi-mirror for a PyPI mirror.' },
+};
+
+/** Clients whose parsers accept a long option abbreviated (pip's optparse, npm's nopt, pipenv's argparse): --reg means --registry. */
+const ABBREVIATING_CLIENTS: ReadonlySet<Client> = new Set(['pip', 'npm', 'pnpm', 'pipenv']);
 
 /**
  * The flag a package manager will actually read, so a source-changing flag can't slip past
@@ -331,6 +355,26 @@ export function readOwnFlag(argv: string[], i: number, options: Options): number
   return m[2] === undefined ? 2 : 1;
 }
 
+function parseCi(args: string[], options: Options): ParsedArgs {
+  let base: string | undefined;
+  let all = false;
+  let audit = true;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const m = /^--base(?:=(.*))?$/.exec(arg);
+    if (m) {
+      const value = m[1] ?? args[++i];
+      if (!value || value.startsWith('-')) throw new UsageError('--base needs a commit, e.g. --base origin/main');
+      base = value;
+    } else if (arg === '--all') all = true;
+    else if (arg === '--no-audit') audit = false;
+    else throw new UsageError(`Unknown argument ${arg} for ci. Usage: pkgsniff ci [--base <commit> | --all] [--no-audit]`);
+  }
+  if (base !== undefined && all) throw new UsageError('Use either --base or --all, not both.');
+  if (base === undefined && !all && !audit) throw new UsageError('With --no-audit there is nothing to do: add --base <commit> or --all.');
+  return { command: 'ci', base, all, audit, options };
+}
+
 /** "npx", "pnpm dlx", "uv tool run", ... at the start of `words`: the tool and how many words name it. */
 export function runToolAt(words: string[]): { tool: RunTool; length: number } | undefined {
   const [a, b, c] = words;
@@ -341,6 +385,11 @@ export function runToolAt(words: string[]): { tool: RunTool; length: number } | 
   if (a === 'pnpx') return { tool: 'pnpm-dlx', length: 1 };
   if (a === 'pnpm' && b === 'dlx') return { tool: 'pnpm-dlx', length: 2 };
   if (a === 'yarn' && b === 'dlx') return { tool: 'yarn-dlx', length: 2 };
+  // "npm create vite" runs the create-vite package, like "npx create-vite".
+  if (a === 'npm' && (b === 'create' || b === 'init' || b === 'innit')) return { tool: 'npm-create', length: 2 };
+  if (a === 'pnpm' && b === 'create') return { tool: 'pnpm-create', length: 2 };
+  if (a === 'yarn' && b === 'create') return { tool: 'yarn-create', length: 2 };
+  if (a === 'bun' && (b === 'create' || b === 'c')) return { tool: 'bun-create', length: 2 };
   if (a === 'uvx') return { tool: 'uvx', length: 1 };
   if (a === 'uv' && b === 'tool' && (c === 'run' || c === 'install')) return { tool: c === 'run' ? 'uvx' : 'uv-tool-install', length: 3 };
   if (a === 'pipx' && (b === 'run' || b === 'install')) return { tool: b === 'run' ? 'pipx-run' : 'pipx-install', length: 2 };
@@ -418,6 +467,11 @@ export function parseArgs(argv: string[]): ParsedArgs {
     if (unknown) throw new UsageError(`Unknown option ${unknown} for audit.`);
     return { command: 'audit', paths: rest.slice(1), options };
   }
+  if (first === 'ci') return parseCi(rest.slice(1), options);
+  if (first === 'mcp') {
+    if (rest.length > 1) throw new UsageError('Usage: pkgsniff mcp (an MCP server on stdin and stdout; it takes no arguments).');
+    return { command: 'mcp' };
+  }
   if (first === 'hook') {
     if (rest[1] !== 'claude') throw new UsageError('Usage: pkgsniff hook claude (reads a Claude Code hook event on stdin).');
     return { command: 'hook', agent: 'claude' };
@@ -465,7 +519,7 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
   const valueFlags = VALUE_FLAGS[client];
   const registryFlags = REGISTRY_FLAGS[client];
   const crates = ecosystemOf(client) === 'crates';
-  const rejectedFlags = REJECTED_FLAGS[ecosystemOf(client)];
+  const rejectedFlags = { ...REJECTED_FLAGS[ecosystemOf(client)], ...CLIENT_REJECTED_FLAGS[client] };
   const specs: string[] = [];
   const passthrough: string[] = [];
   let registry: string | undefined;

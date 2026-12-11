@@ -103,6 +103,16 @@ export async function main(argv: string[]): Promise<number> {
       return (await import('./audit/audit.js')).runAudit(parsed, process.cwd(), { out, err, color: useColor() });
     case 'run':
       return runTool(parsed);
+    case 'ci':
+      return (await import('./ci.js')).runCi(parsed, process.cwd(), { out, err, color: useColor() });
+    case 'mcp': {
+      const [{ createServer }, { serveStdio }] = await Promise.all([import('./mcp/tools.js'), import('./mcp/server.js')]);
+      if (process.stdin.isTTY) {
+        err('pkgsniff mcp: an MCP server on stdin and stdout. Add it to your MCP client instead of running it here: https://github.com/Djain912/pkgsniff#mcp-server');
+      }
+      await serveStdio(createServer());
+      return 0;
+    }
   }
 
   const { options } = parsed;
@@ -190,6 +200,7 @@ async function runTool(parsed: Extract<ParsedArgs, { command: 'run' }>): Promise
   else out(renderReport(result, { color: useColor(), now: ctx.now, mode: 'install' }));
   if (result.verdict === 'block') return 1;
   const cmd = plan.build(result.reports.map((r) => r.installSpec!));
+  if (cmd.note) say(`pkgsniff: ${cmd.note}`);
   if (options.dryRun) {
     say(`Would run: ${formatCommand(cmd)}`);
     return 0;

@@ -135,7 +135,7 @@ function replay(event: EditEvent, read: (file: string) => string): { before: str
   return after === undefined ? { before } : { before, after };
 }
 
-/** Dependencies an edit adds to package.json, pyproject.toml, requirements*.txt or Cargo.toml. */
+/** Dependencies an edit adds to package.json, pyproject.toml, requirements*.txt, Pipfile or Cargo.toml. */
 export function dependenciesAdded(event: EditEvent, read: (file: string) => string): ManifestDependency[] {
   const file = event.tool_input?.file_path;
   if (typeof file !== 'string') return [];

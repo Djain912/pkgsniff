@@ -20,6 +20,16 @@ interface Io {
 /** Bigger than a check's: a batch of 1,000 packages takes OSV.dev a few seconds. */
 const AUDIT_TIMEOUT_MS = 30_000;
 
+/** What "pkgsniff audit --json" prints. */
+export interface AuditJson {
+  verdict: 'pass' | 'warn' | 'block';
+  files: Array<{ file: string; packages: number }>;
+  packages: number;
+  privateSkipped: number;
+  checks: { malware: boolean; vulnerabilities: boolean };
+  findings: Array<{ ecosystem: string; name: string; version: string; file: string; malware: string[]; vulnerabilities: string[] }>;
+}
+
 interface Located extends LockedPackage {
   file: string;
 }
@@ -117,7 +127,7 @@ export async function runAudit(parsed: Extract<ParsedArgs, { command: 'audit' }>
           privateSkipped: skipped,
           checks: { malware: malwareOn, vulnerabilities: vulnsOn },
           findings: hits.map((h) => ({ ecosystem: h.ecosystem, name: h.name, version: h.version, file: h.file, malware: h.malware, vulnerabilities: h.vulnerabilities })),
-        },
+        } satisfies AuditJson,
         null,
         2,
       ),

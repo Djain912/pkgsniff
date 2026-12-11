@@ -1,10 +1,11 @@
-// One-off tools: "npx create-vite", "uvx ruff", "pipx run black". They download a package and run
-// its code straight away, so they get the same checks as an install. pkgsniff checks the
-// package, then runs the tool with the exact version it checked.
+// One-off tools: "npx create-vite", "npm create vite", "uvx ruff", "pipx run black". They download
+// a package and run its code straight away, so they get the same checks as an install. pkgsniff
+// checks the package, then runs the tool with the exact version it checked.
 
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join, parse } from 'node:path';
-import type { RunTool } from './args.js';
+import { VALUE_FLAGS, type RunTool } from './args.js';
 import { UsageError, type Client, type Command } from './types.js';
 
 export interface RunPlan {
@@ -12,13 +13,23 @@ export interface RunPlan {
   client: Extract<Client, 'npm' | 'pip'>;
   /** Package specs to check, in order. */
   specs: string[];
-  /** The command to run, given the exact spec checked for each package (same order). */
-  build(pinned: string[]): Command;
+  /** The command to run, given the exact spec checked for each package (same order), and anything to tell the user about it. */
+  build(pinned: string[]): Command & { note?: string };
   /** Set when the tool would run a binary already installed in the project: run as-is, nothing to check. */
   local?: { command: Command; bin: string };
 }
 
+export interface RunDeps {
+  /** Yarn's major version in a folder; only asked for "yarn create", when it is about to run. */
+  yarnMajor?: (cwd: string) => number | undefined;
+}
+
 const NPM_TOOLS: ReadonlySet<RunTool> = new Set(['npx', 'bunx', 'pnpm-dlx', 'yarn-dlx']);
+/** "npm create vite", "pnpm create vite"...: run the create-vite package. */
+const CREATE_TOOLS: ReadonlySet<RunTool> = new Set(['npm-create', 'pnpm-create', 'yarn-create', 'bun-create']);
+
+/** Tools that run an npm package. */
+export const runsNpmPackage = (tool: RunTool): boolean => NPM_TOOLS.has(tool) || CREATE_TOOLS.has(tool);
 
 /** Flags that change where packages come from or what runs: not supported. */
 const NPM_REJECTED: Record<string, string> = {
@@ -128,6 +139,152 @@ function planNpm(tool: RunTool, args: string[], cwd: string): RunPlan {
   return plan;
 }
 
+const CREATE_PM: Record<string, { command: string; client: Extract<Client, 'npm' | 'pnpm' | 'yarn' | 'bun'> }> = {
+  'npm-create': { command: 'npm', client: 'npm' },
+  'pnpm-create': { command: 'pnpm', client: 'pnpm' },
+  'yarn-create': { command: 'yarn', client: 'yarn' },
+  'bun-create': { command: 'bun', client: 'bun' },
+};
+/** npm init's own options that take a value. */
+const NPM_INIT_VALUE_FLAGS = [
+  '--scope', '--init-author-name', '--init-author-email', '--init-author-url', '--init-license', '--init-module',
+  '--init-version', '--init-type',
+];
+
+/** Git repos, URLs, archives and local paths: initializers that don't come from the registry. */
+const NOT_REGISTRY_INITIALIZER = [
+  /^(?:\.{1,2}(?:[\\/]|$)|[\\/~]|[A-Za-z]:[\\/])/, // ./x, ../x, /x, ~/x, C:\x
+  /^(?:git\+|git:|git@|https?:|ssh:|file:|github:|gitlab:|bitbucket:|gist:)/i,
+  /\.(?:tgz|tar|tar\.gz)$/i,
+  /^[^@\s][^/\s]*\/[^/\s]+$/, // user/repo on GitHub
+];
+
+/**
+ * The package an initializer names, the way the package managers read it: "vite@6" ->
+ * "create-vite@6", "@scope/app" -> "@scope/create-app", "@scope" -> "@scope/create".
+ * pnpm and Yarn keep a name that already starts with "create-"; npm and Bun always add it.
+ * Undefined for git repos, URLs, archives and local paths, which don't come from the registry.
+ * Anything else counts as a registry package, so an odd one is checked (and refused) rather
+ * than let through.
+ */
+export function createPackage(initializer: string, tool: RunTool): { pkg: string; name: string } | undefined {
+  if (NOT_REGISTRY_INITIALIZER.some((re) => re.test(initializer))) return undefined;
+  const m = /^(?:(@[^\s/@]+)(?:\/([^\s/@]+))?|([^\s/@]+))(?:@(\S*))?$/.exec(initializer);
+  if (!m) return { pkg: initializer, name: initializer };
+  const [, scope, scopedName, plainName, version] = m;
+  const base = scope ? scopedName : plainName;
+  const keep = (tool === 'pnpm-create' || tool === 'yarn-create') && base !== undefined && /^create(?:-|$)/.test(base);
+  const created = base === undefined ? 'create' : keep ? base : `create-${base}`;
+  const name = scope ? `${scope}/${created}` : created;
+  return {
+    pkg: version === undefined || version === '' ? name : `${name}@${version}`,
+    name: scope ? (scopedName === undefined ? scope : `${scope}/${scopedName}`) : plainName!,
+  };
+}
+
+export interface CreateCall {
+  /** Options before the initializer. */
+  flags: string[];
+  /** "vite@latest" in "npm create vite@latest app"; undefined for a plain "npm init". */
+  initializer?: string;
+  /** The initializer's name without its version ("vite", "@scope/app"). */
+  initializerName?: string;
+  /** The create package it runs, if it comes from the registry. */
+  pkg?: string;
+  /** Everything after the initializer, passed on to the create package. */
+  rest: string[];
+}
+
+/** Reads "npm create [options] <initializer> [args]" and the like. */
+export function readCreate(tool: RunTool, args: string[]): CreateCall {
+  const { client } = CREATE_PM[tool]!;
+  const valueFlags = new Set([...VALUE_FLAGS[client], ...(client === 'npm' ? NPM_INIT_VALUE_FLAGS : [])]);
+  const flags: string[] = [];
+  let i = 0;
+  for (; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--') {
+      i++;
+      break;
+    }
+    if (!arg.startsWith('-')) break;
+    flags.push(arg);
+    if (!arg.includes('=') && valueFlags.has(arg) && args[i + 1] !== undefined) flags.push(args[++i]!);
+  }
+  const initializer = args[i];
+  if (initializer === undefined) return { flags, rest: [] };
+  const found = createPackage(initializer, tool);
+  return { flags, initializer, initializerName: found?.name, pkg: found?.pkg, rest: args.slice(i + 1) };
+}
+
+/** Yarn's major version in `cwd`. Corepack can pick a different Yarn for each project, so it is asked there. */
+export function yarnMajor(cwd: string): number | undefined {
+  const run =
+    process.platform === 'win32'
+      ? spawnSync('yarn --version', {
+          cwd,
+          shell: true,
+          encoding: 'utf8',
+          timeout: 20_000,
+          env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
+        })
+      : spawnSync('yarn', ['--version'], { cwd, encoding: 'utf8', timeout: 20_000 });
+  const m = /^(\d+)\./.exec((run.stdout ?? '').trim());
+  return m ? Number(m[1]) : undefined;
+}
+
+function planCreate(tool: RunTool, args: string[], cwd: string, deps: RunDeps): RunPlan {
+  const { command } = CREATE_PM[tool]!;
+  const call = readCreate(tool, args);
+  const said = `${command} create`;
+  if (call.initializer === undefined) {
+    const plain = tool === 'npm-create' ? 'A plain "npm init" only writes package.json, so there is nothing to check: run it directly. ' : '';
+    throw new UsageError(`${plain}Name the starter to run, e.g. "pkgsniff ${said} vite@latest my-app".`);
+  }
+  if (call.pkg === undefined) {
+    throw new UsageError(`"${call.initializer}" is not a package on the npm registry (git, URL or local path). pkgsniff can only check registry packages.`);
+  }
+  const { flags, rest, initializerName } = call;
+  for (const arg of flags) {
+    const { flag } = splitFlag(arg);
+    if (flag === '--registry' || flag === '--userconfig') {
+      throw new UsageError(`${flag} is not supported. pkgsniff checks the public registry; another registry can serve a different package under the same name.`);
+    }
+    if (tool === 'yarn-create' && (flag === '-p' || flag === '--package')) {
+      throw new UsageError(`${flag} is not supported: pkgsniff checks the create package only. Add other packages to the project with pkgsniff yarn add.`);
+    }
+    if (tool === 'bun-create' && arg.startsWith('-')) {
+      throw new UsageError(`${arg} is not supported here. bun create runs the package with bunx, so use "pkgsniff bunx ${call.pkg}" instead.`);
+    }
+  }
+  const pkgName = npmName(call.pkg);
+  /** create-vite@6.1.0 -> vite@6.1.0: the initializer, at the version checked. */
+  const pinnedInitializer = (pinned: string) => `${initializerName}@${pinned.slice(pkgName.length + 1)}`;
+  return {
+    client: 'npm',
+    specs: [call.pkg],
+    build: ([pinned]) => {
+      if (tool === 'npm-create') {
+        const own = flags.filter((f) => f !== '-y' && f !== '--yes');
+        return { command: 'npm', args: ['create', ...own, '--yes', pinnedInitializer(pinned!), ...rest] };
+      }
+      if (tool === 'pnpm-create') return { command: 'pnpm', args: ['create', ...flags, pinnedInitializer(pinned!), ...rest] };
+      if (tool === 'bun-create') return { command: 'bunx', args: [pinned!, ...rest] };
+      // Yarn 2+ runs "yarn create vite@6.1.0". Yarn 1 installs create-vite globally and can't take a version.
+      const major = (deps.yarnMajor ?? yarnMajor)(cwd);
+      if (major !== 1) return { command: 'yarn', args: ['create', ...flags, pinnedInitializer(pinned!), ...rest] };
+      if (flags.length > 0) {
+        throw new UsageError(`Yarn 1 can't run a set version of ${pkgName}, and pkgsniff can't pass ${flags.join(' ')} on to npx. Run "pkgsniff npx ${pkgName} ..." from the folder you want instead.`);
+      }
+      return {
+        command: 'npx',
+        args: ['--yes', pinned!, ...rest],
+        note: `Yarn 1 can't run a set version of ${pkgName}, so pkgsniff runs it with npx.`,
+      };
+    },
+  };
+}
+
 /** "ruff@0.6.9" (uv's form) -> "ruff==0.6.9"; "ruff@latest" -> "ruff". */
 const uvSpec = (token: string): string => {
   const m = /^([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?)@(.+)$/.exec(token);
@@ -205,6 +362,7 @@ function planPython(tool: RunTool, args: string[]): RunPlan {
 }
 
 /** What to check and how to run it, from the arguments after the tool's name. */
-export function planRun(tool: RunTool, args: string[], cwd: string): RunPlan {
+export function planRun(tool: RunTool, args: string[], cwd: string, deps: RunDeps = {}): RunPlan {
+  if (CREATE_TOOLS.has(tool)) return planCreate(tool, args, cwd, deps);
   return NPM_TOOLS.has(tool) ? planNpm(tool, args, cwd) : planPython(tool, args);
 }

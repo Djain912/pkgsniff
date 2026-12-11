@@ -4,6 +4,26 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-12
+
+pkgsniff now works as an MCP server, a Claude Code plugin and a GitHub Action, as well as on the command line.
+
+### Added
+
+- **MCP server.** `pkgsniff mcp` lets agents in Cursor, VS Code, Windsurf, Claude Desktop, Codex and other MCP clients check packages themselves, with three tools: `check_packages` (a verdict per package, the reasons and the exact version checked; nothing is installed), `audit_lockfiles` (locked packages in OSV.dev's known-malware list) and `list_checks`. The tools follow the project's `.pkgsniff.json` and can't turn checks off. It speaks MCP 2026-07-28 and the earlier versions (2024-11-05 to 2025-11-25), and adds no dependencies.
+- **Claude Code plugin.** `/plugin marketplace add Djain912/pkgsniff`, then `/plugin install pkgsniff@pkgsniff`, sets up Claude Code for every project in one step: the hook (as `pkgsniff init` adds it), the MCP server, a `/pkgsniff:check` skill, and a `pkgsniff` command on the Bash tool's PATH. It installs its own pkgsniff from npm the first time, so nothing has to be installed first.
+- **GitHub Action and `pkgsniff ci`.** `uses: Djain912/pkgsniff@v0.2.3` checks the dependencies a pull request adds to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml`, `pom.xml` and Gradle files, and looks up every locked package in OSV.dev's known-malware list. A blocked package fails the job and is marked on the line that added it, and the job summary lists every package. `pkgsniff ci --base <commit>` does the same in any CI (`--all` for every declared dependency, `--json` for a report).
+- `pkgsniff npm create <name>` checks the `create-<name>` package, then runs the same command at the version it checked. It also works as `npm init <name>`, `pnpm create`, `yarn create` and `bun create`. A scoped starter such as `@eslint/config` maps to `@eslint/create-config`, as in npm.
+- **pipenv.** `pkgsniff pipenv install <pkg...>` checks, then runs `pipenv install` with the checked versions. Projects with a `Pipfile` or `Pipfile.lock` are detected as pipenv. The Claude Code hook blocks raw `pipenv install x` (and `pipenv update`/`upgrade` with `hook-updates` on), and checks the packages an edit adds to a `Pipfile`. `--index`, `--pre` and `--extra-pip-args` are refused; `--pypi-mirror` is checked like `--index-url`.
+
+### Changed
+
+- `name-similarity` now catches Python import names installed by mistake. `pip install cv2` says "Did you mean "opencv-python"?", and so do `PIL`, `yaml`, `sklearn`, `jwt`, `serial`, `fitz` and about 50 others. On PyPI these names are missing, empty placeholders or different projects. A different project under such a name (`jwt`, `serial`, `sklearn`) is blocked, or only warned with `--relaxed`. A placeholder that installs the right project (`bs4`, `dotenv`) passes. Standard-library modules get "comes with Python, nothing to install": `sqlite3` is blocked (it isn't on PyPI) and `asyncio` warns (an old backport is). A package's own dependencies are not checked for this.
+
+### Fixed
+
+- The Claude Code hook now blocks `npm create vite`, `npm init vite`, `pnpm create`, `yarn create` and `bun create`. Each downloads and runs a `create-*` package exactly like `npx create-vite`, which was already blocked, but these went through unchecked. A plain `npm init`, and starters from git or a local folder, still pass.
+
 ## [0.2.2] - 2026-12-11
 
 The CLI and the Claude Code hook are unchanged from 0.2.1.
@@ -77,7 +97,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/Djain912/pkgsniff/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Djain912/pkgsniff/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Djain912/pkgsniff/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Djain912/pkgsniff/compare/v0.1.1...v0.2.0

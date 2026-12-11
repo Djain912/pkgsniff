@@ -2,7 +2,7 @@ import { parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parsePypiSpec } from '../adapters/pypi.js';
 import { runToolAt, VALUE_FLAGS } from '../args.js';
-import { planRun } from '../run-tools.js';
+import { planRun, readCreate, runsNpmPackage } from '../run-tools.js';
 import { CLIENTS, ecosystemOf, type Client, type PackageRequest } from '../types.js';
 
 /** A package install, one-off tool run or update in a shell command that bypasses pkgsniff. */
@@ -20,7 +20,7 @@ export interface RawInstall {
 export interface RawInstallOptions {
   /** Folder the command runs in, to see whether npx would use a binary the project already has. */
   cwd?: string;
-  /** Flag npx, pnpm dlx, yarn dlx, bunx, uvx, uv tool and pipx (hook-run-tools; default true). */
+  /** Flag npx, npm create, pnpm dlx, yarn dlx, bunx, uvx, uv tool and pipx (hook-run-tools; default true). */
   runTools?: boolean;
   /** Flag npm update, poetry update, cargo update and similar (hook-updates; default false). */
   updates?: boolean;
@@ -33,6 +33,7 @@ const UPDATE_COMMANDS: Partial<Record<Client, ReadonlySet<string>>> = {
   yarn: new Set(['upgrade', 'up', 'upgrade-interactive']),
   bun: new Set(['update']),
   poetry: new Set(['update']),
+  pipenv: new Set(['update', 'upgrade']),
 };
 
 /** Subcommands that add packages, per package manager. */
@@ -48,6 +49,8 @@ const ADD_COMMANDS: Record<Client, ReadonlySet<string>> = {
   uv: new Set(['add']),
   'uv-pip': new Set(['install']),
   poetry: new Set(['add']),
+  // pipenv update and upgrade add a package they name that the Pipfile doesn't have yet.
+  pipenv: new Set(['install', 'update', 'upgrade']),
   cargo: new Set(['add']),
   'cargo-install': new Set(['install']),
   // Maven and Gradle have no command that adds a dependency; build-file edits are checked instead (build-files.ts).
@@ -202,7 +205,7 @@ function splitWords(rest: string[], valueFlags: ReadonlySet<string>): { flags: s
 /** Which package manager a command runs, and the words that are its own arguments. */
 function identify(program: string, rest: string[]): { client: Client; rest: string[] } | undefined {
   const name = programName(program);
-  if (name === 'npm' || name === 'pnpm' || name === 'yarn' || name === 'bun' || name === 'poetry') {
+  if (name === 'npm' || name === 'pnpm' || name === 'yarn' || name === 'bun' || name === 'poetry' || name === 'pipenv') {
     return { client: name, rest };
   }
   if (/^pip\d*(?:\.\d+)?$/.test(name)) return { client: 'pip', rest };
@@ -229,7 +232,7 @@ function identify(program: string, rest: string[]): { client: Client; rest: stri
       if (w === '-m') {
         const module = rest[j + 1] ?? '';
         if (/^pip\d*$/.test(module)) return { client: 'pip', rest: rest.slice(j + 2) };
-        if (module === 'uv') return identify('uv', rest.slice(j + 2));
+        if (module === 'uv' || module === 'pipenv') return identify(module, rest.slice(j + 2));
         return undefined;
       }
       if (w === '-c' || !w.startsWith('-')) return undefined; // running code or a script
@@ -243,7 +246,7 @@ function identify(program: string, rest: string[]): { client: Client; rest: stri
 const RUNNERS: Record<string, ReadonlySet<string>> = {
   uv: VALUE_FLAGS.uv,
   poetry: VALUE_FLAGS.poetry,
-  pipenv: new Set(),
+  pipenv: VALUE_FLAGS.pipenv,
   pdm: new Set(),
   hatch: new Set(),
 };
@@ -262,14 +265,19 @@ function runnerCommand(words: string[]): string[] | undefined {
   return undefined;
 }
 
-/** npx, pnpm dlx, uvx, pipx...: downloads a package and runs it straight away. */
+/** npx, npm create, pnpm dlx, uvx, pipx...: downloads a package and runs it straight away. */
 function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | undefined {
   const run = runToolAt([programName(words[0]!), ...words.slice(1, 3)]);
   if (!run) return undefined;
   const args = words.slice(run.length);
-  const npmFamily = run.tool === 'npx' || run.tool === 'bunx' || run.tool === 'pnpm-dlx' || run.tool === 'yarn-dlx';
-  // npx --no (--no-install) only ever runs what is already installed.
-  if (npmFamily && args.some((a) => a === '--no' || a === '--no-install' || a === '--offline')) return undefined;
+  const npmFamily = runsNpmPackage(run.tool);
+  if (run.tool.endsWith('-create')) {
+    // A plain "npm init" only writes package.json; a git or local starter isn't from the registry.
+    if (readCreate(run.tool, args).pkg === undefined) return undefined;
+  } else if (npmFamily && args.some((a) => a === '--no' || a === '--no-install' || a === '--offline')) {
+    // npx --no (--no-install) only ever runs what is already installed.
+    return undefined;
+  }
   let packages: string[] = [];
   try {
     const plan = planRun(run.tool, args, opts.cwd ?? process.cwd());

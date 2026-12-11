@@ -10,7 +10,7 @@ import { decideClaudeHook } from '../src/hook/claude.js';
 import { decideManifestEdit, dependenciesAdded } from '../src/hook/edits.js';
 import { hookRoute } from '../src/hook/prefilter.js';
 import { findRawInstalls } from '../src/hook/raw-installs.js';
-import { planRun } from '../src/run-tools.js';
+import { createPackage, planRun } from '../src/run-tools.js';
 import type { CheckId, Client } from '../src/types.js';
 
 let dir: string;
@@ -141,11 +141,116 @@ describe('hook: one-off tools and updates', () => {
     expect(hookRoute(bash('npx cowsay'))).toBe('command');
     expect(hookRoute(bash('uvx ruff'))).toBe('command');
     expect(hookRoute(bash('npm update'))).toBe('command');
+    for (const command of ['npm create vite', 'npm init vite', 'npm innit vite', 'pnpm create vite', 'yarn create vite', 'bun create vite', 'bun c vite']) {
+      expect(hookRoute(bash(command)), command).toBe('command');
+    }
     expect(hookRoute(bash('npm run build'))).toBeUndefined();
     expect(hookRoute(edit('C:\\repo\\package.json'))).toBe('edit');
     expect(hookRoute(edit('/repo/requirements-dev.txt'))).toBe('edit');
     expect(hookRoute(edit('/repo/Cargo.toml'))).toBe('edit');
     expect(hookRoute(edit('/repo/src/index.ts'))).toBeUndefined();
+  });
+});
+
+describe('npm create, pnpm create, yarn create, bun create', () => {
+  it('finds the package an initializer runs, as each package manager does', () => {
+    expect(createPackage('vite', 'npm-create')?.pkg).toBe('create-vite');
+    expect(createPackage('vite@latest', 'npm-create')?.pkg).toBe('create-vite@latest');
+    expect(createPackage('@eslint/config@latest', 'npm-create')).toEqual({ pkg: '@eslint/create-config@latest', name: '@eslint/config' });
+    expect(createPackage('@scope', 'npm-create')).toEqual({ pkg: '@scope/create', name: '@scope' });
+    expect(createPackage('@scope@2', 'pnpm-create')?.pkg).toBe('@scope/create@2');
+    // npm and Bun always add "create-"; pnpm and Yarn keep a name that has it.
+    expect(createPackage('create-vite', 'npm-create')?.pkg).toBe('create-create-vite');
+    expect(createPackage('create-vite', 'bun-create')?.pkg).toBe('create-create-vite');
+    expect(createPackage('create-vite', 'pnpm-create')?.pkg).toBe('create-vite');
+    expect(createPackage('create-vite@5', 'yarn-create')?.pkg).toBe('create-vite@5');
+    // An alias still names a registry package, so it is checked (and refused), not let through.
+    expect(createPackage('vite@npm:evil', 'npm-create')?.pkg).toBe('create-vite@npm:evil');
+    for (const starter of ['user/repo', 'user/repo#main', './template', '../t', '/abs/t', 'C:\\t', 'github:user/repo', 'git+https://x.example/r.git', 'https://x.example/t.tgz', 'file:../t', 't.tgz']) {
+      expect(createPackage(starter, 'npm-create'), starter).toBeUndefined();
+    }
+  });
+
+  it('reads them as one-off tools', () => {
+    expect(parseArgs(['npm', 'create', 'vite@latest', 'app', '--', '--template', 'react'])).toMatchObject({
+      command: 'run',
+      tool: 'npm-create',
+      args: ['vite@latest', 'app', '--', '--template', 'react'],
+    });
+    expect(parseArgs(['npm', 'init', 'vite'])).toMatchObject({ tool: 'npm-create', args: ['vite'] });
+    expect(parseArgs(['--dry-run', 'pnpm', 'create', 'vite'])).toMatchObject({ tool: 'pnpm-create', options: { dryRun: true } });
+    expect(parseArgs(['yarn', 'create', 'vite'])).toMatchObject({ tool: 'yarn-create' });
+    expect(parseArgs(['bun', 'c', 'vite'])).toMatchObject({ tool: 'bun-create' });
+  });
+
+  it('checks the create package, then runs the same command at the version checked', () => {
+    const npm = planRun('npm-create', ['vite@latest', 'app', '--', '--template', 'react'], dir);
+    expect(npm.specs).toEqual(['create-vite@latest']);
+    expect(npm.build(['create-vite@6.1.0'])).toEqual({ command: 'npm', args: ['create', '--yes', 'vite@6.1.0', 'app', '--', '--template', 'react'] });
+    expect(planRun('npm-create', ['-y', '-w', 'web', 'vite'], dir).build(['create-vite@6.1.0'])).toEqual({
+      command: 'npm',
+      args: ['create', '-w', 'web', '--yes', 'vite@6.1.0'],
+    });
+    const scoped = planRun('npm-create', ['@eslint/config'], dir);
+    expect(scoped.specs).toEqual(['@eslint/create-config']);
+    expect(scoped.build(['@eslint/create-config@1.4.0']).args).toEqual(['create', '--yes', '@eslint/config@1.4.0']);
+    expect(planRun('pnpm-create', ['vite', 'app'], dir).build(['create-vite@6.1.0'])).toEqual({ command: 'pnpm', args: ['create', 'vite@6.1.0', 'app'] });
+    expect(planRun('bun-create', ['vite', 'app'], dir).build(['create-vite@6.1.0'])).toEqual({ command: 'bunx', args: ['create-vite@6.1.0', 'app'] });
+    expect(planRun('yarn-create', ['vite', 'app'], dir, { yarnMajor: () => 4 }).build(['create-vite@6.1.0'])).toEqual({
+      command: 'yarn',
+      args: ['create', 'vite@6.1.0', 'app'],
+    });
+  });
+
+  it('runs a pinned create package with npx under Yarn 1, which cannot pin one', () => {
+    expect(planRun('yarn-create', ['vite', 'app'], dir, { yarnMajor: () => 1 }).build(['create-vite@6.1.0'])).toEqual({
+      command: 'npx',
+      args: ['--yes', 'create-vite@6.1.0', 'app'],
+      note: "Yarn 1 can't run a set version of create-vite, so pkgsniff runs it with npx.",
+    });
+    expect(() => planRun('yarn-create', ['--cwd', 'web', 'vite'], dir, { yarnMajor: () => 1 }).build(['create-vite@6.1.0'])).toThrow(/pkgsniff npx create-vite/);
+  });
+
+  it('refuses what it cannot check', () => {
+    expect(() => planRun('npm-create', [], dir)).toThrow(/plain "npm init" only writes package.json/);
+    expect(() => planRun('pnpm-create', ['--allow-build', 'esbuild'], dir)).toThrow(/Name the starter/);
+    expect(() => planRun('npm-create', ['user/repo'], dir)).toThrow(/not a package on the npm registry/);
+    expect(() => planRun('npm-create', ['--registry=https://evil.example', 'vite'], dir)).toThrow(/not supported/);
+    expect(() => planRun('yarn-create', ['-p', 'extra', 'vite'], dir)).toThrow(/not supported/);
+    expect(() => planRun('bun-create', ['--no-git', 'vite'], dir)).toThrow(/pkgsniff bunx create-vite/);
+  });
+
+  it('blocks them in the hook, suggesting the pkgsniff form', () => {
+    expect(findRawInstalls('npm create vite@latest my-app -- --template react', { cwd: dir })).toEqual([
+      expect.objectContaining({
+        kind: 'run',
+        client: 'npm',
+        packages: ['create-vite@latest'],
+        suggestion: 'pkgsniff npm create vite@latest my-app -- --template react',
+      }),
+    ]);
+    expect(findRawInstalls('cd web && npm init @eslint/config@latest', { cwd: dir })[0]).toMatchObject({ packages: ['@eslint/create-config@latest'] });
+    for (const command of [
+      'npm init vite',
+      'npm innit vite',
+      'npm init -y vite',
+      'pnpm create vite app',
+      'yarn create next-app',
+      'bun create vite app',
+      'bun c vite',
+      'sudo npm create vite',
+      'npm init vite@npm:evil',
+      'npm create --registry=https://evil.example vite',
+    ]) {
+      expect(findRawInstalls(command, { cwd: dir }), command).toHaveLength(1);
+    }
+  });
+
+  it('lets through a plain npm init and starters from git or a folder', () => {
+    for (const command of ['npm init', 'npm init -y', 'npm init -w packages/a', 'npm init --scope=@me -y', 'npm create', 'npm init user/repo', 'bun create user/repo', 'bun create ./template', 'pnpm create', 'pkgsniff npm create vite']) {
+      expect(findRawInstalls(command, { cwd: dir }), command).toEqual([]);
+    }
+    expect(findRawInstalls('npm create vite', { cwd: dir, runTools: false })).toEqual([]);
   });
 });
 

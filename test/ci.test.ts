@@ -1,0 +1,184 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { defaultOptions, parseArgs, type ParsedArgs } from '../src/args.js';
+import { addedSince, escapeData, escapeProperty, lineOf, runCi, type CiDeps } from '../src/ci.js';
+import type { PackageReport } from '../src/types.js';
+
+const git = (args: string[], cwd: string) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return { ok: r.status === 0, out: r.stdout };
+};
+
+/** A repository with one commit, then the files changed to `after` (not committed). */
+function repo(before: Record<string, string>, after: Record<string, string>): { dir: string; base: string } {
+  const dir = mkdtempSync(path.join(tmpdir(), 'pkgsniff-ci-'));
+  git(['init', '-q'], dir);
+  git(['config', 'user.email', 't@example.com'], dir);
+  git(['config', 'user.name', 't'], dir);
+  git(['config', 'core.autocrlf', 'false'], dir);
+  for (const [f, text] of Object.entries(before)) writeFileSync(path.join(dir, f), text);
+  git(['add', '-A'], dir);
+  git(['commit', '-qm', 'base'], dir);
+  for (const [f, text] of Object.entries(after)) writeFileSync(path.join(dir, f), text);
+  return { dir, base: git(['rev-parse', 'HEAD'], dir).out.trim() };
+}
+
+const pkg = (deps: Record<string, string>) => `${JSON.stringify({ name: 'demo', version: '1.0.0', dependencies: deps }, null, 2)}\n`;
+const POM = (artifacts: string) =>
+  `<project><groupId>com.example</groupId><artifactId>app</artifactId><dependencies>\n${artifacts}</dependencies></project>\n`;
+const dep = (g: string, a: string, v: string) => `  <dependency><groupId>${g}</groupId><artifactId>${a}</artifactId><version>${v}</version></dependency>\n`;
+
+describe('pkgsniff ci: what a change adds', () => {
+  it('finds the dependencies added to manifests and build files, with their lines', () => {
+    const { dir, base } = repo(
+      { 'package.json': pkg({ react: '^19.0.0' }), 'requirements.txt': 'requests==2.32.3\n', 'pom.xml': POM(dep('org.slf4j', 'slf4j-api', '2.0.16')), 'README.md': 'hi\n' },
+      {
+        'package.json': pkg({ react: '^19.0.0', zod: '^4.0.0' }),
+        'requirements.txt': 'requests==2.32.3\ncv2\n',
+        'pom.xml': POM(dep('org.slf4j', 'slf4j-api', '2.0.16') + dep('com.google.guava', 'guava', '33.0.0-jre')),
+        'README.md': 'changed\n',
+      },
+    );
+    const added = addedSince(base, dir, git, (f) => readFileSync(f, 'utf8'));
+    expect(added).toEqual([
+      { file: 'package.json', line: 6, ecosystem: 'npm', name: 'zod', raw: 'zod@^4.0.0' },
+      { file: 'pom.xml', line: 3, ecosystem: 'maven', name: 'com.google.guava:guava', raw: 'com.google.guava:guava:33.0.0-jre', range: '33.0.0-jre' },
+      { file: 'requirements.txt', line: 2, ecosystem: 'pypi', name: 'cv2', raw: 'cv2' },
+    ]);
+  });
+
+  it('counts a changed version as added, and a new manifest as all added', () => {
+    const { dir, base } = repo({ 'package.json': pkg({ react: '^18.0.0' }) }, { 'package.json': pkg({ react: '^19.0.0' }), 'Cargo.toml': '[dependencies]\nserde = "1"\n' });
+    expect(addedSince(base, dir, git, (f) => readFileSync(f, 'utf8')).map((d) => d.raw)).toEqual(['serde@1', 'react@^19.0.0']);
+  });
+
+  it('lists every declared dependency without a base', () => {
+    const { dir } = repo({ 'package.json': pkg({ react: '^19.0.0', zod: '^4.0.0' }) }, {});
+    expect(addedSince(undefined, dir, git, (f) => readFileSync(f, 'utf8')).map((d) => d.name)).toEqual(['react', 'zod']);
+  });
+
+  it('finds the line that names a package, not a longer name', () => {
+    const text = 'serde_json = "1"\nserde = "1"\n';
+    expect(lineOf(text, 'serde')).toBe(2);
+    expect(lineOf('"@scope/pkg": "1"', '@scope/pkg')).toBe(1);
+    expect(lineOf('nothing here', 'zod')).toBe(1);
+  });
+});
+
+const report = (raw: string, verdict: PackageReport['verdict'], message?: string): PackageReport => ({
+  request: { raw, name: raw, range: '' },
+  verdict,
+  findings: message ? [{ check: 'existence', severity: verdict === 'pass' ? 'info' : verdict, message }] : [],
+});
+
+function fakeDeps(audit: Awaited<ReturnType<CiDeps['audit']>> = { note: 'No lockfile here.' }): CiDeps & { asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    git,
+    async check(_ecosystem, deps) {
+      return deps.map((d) => {
+        asked.push(d.raw);
+        if (d.name === 'cv2') return { report: report(d.raw, 'block', 'Cannot be installed: it has no releases.\nDid you mean "opencv-python"?') };
+        if (d.name === 'tiny') return { report: report(d.raw, 'warn', 'Under 1,000 weekly downloads, 100%: few') };
+        return { report: report(d.raw, 'pass') };
+      });
+    },
+    async audit() {
+      return audit;
+    },
+  };
+}
+
+function capture() {
+  const lines: string[] = [];
+  return { lines, io: { out: (t: string) => lines.push(t), err: (t: string) => lines.push(t), color: false } };
+}
+
+const ci = (base: string | undefined, extra: Partial<Extract<ParsedArgs, { command: 'ci' }>> = {}) =>
+  ({ command: 'ci', base, all: false, audit: true, options: defaultOptions(), ...extra }) as Extract<ParsedArgs, { command: 'ci' }>;
+
+describe('pkgsniff ci: results', () => {
+  it('blocks the change, marks the lines in GitHub, and writes the summary and verdict', async () => {
+    const { dir, base } = repo({ 'requirements.txt': 'requests\n' }, { 'requirements.txt': 'requests\ncv2\ntiny\nflask\n' });
+    const files = mkdtempSync(path.join(tmpdir(), 'pkgsniff-gh-'));
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: path.join(files, 'summary.md'), GITHUB_OUTPUT: path.join(files, 'output') };
+    const { lines, io } = capture();
+    const deps = fakeDeps();
+    expect(await runCi(ci(base), dir, io, env, deps)).toBe(1);
+    expect(deps.asked).toEqual(['cv2', 'tiny', 'flask']);
+    const out = lines.join('\n');
+    expect(out).toContain('3 dependencies added since');
+    expect(out).toContain('::error file=requirements.txt,line=2,title=pkgsniff blocked cv2::Cannot be installed: it has no releases.%0ADid you mean "opencv-python"?');
+    expect(out).toContain('::warning file=requirements.txt,line=3,title=pkgsniff warns about tiny::Under 1%2C000 weekly downloads, 100%25: few'.replace('1%2C000', '1,000'));
+    expect(readFileSync(env.GITHUB_OUTPUT, 'utf8')).toBe('verdict=block\n');
+    const md = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+    expect(md).toContain('### pkgsniff: blocked');
+    expect(md).toContain('| **BLOCK** | `cv2` | `requirements.txt:2` |');
+  });
+
+  it('passes a clean change, and writes nothing for GitHub outside Actions', async () => {
+    const { dir, base } = repo({ 'requirements.txt': 'requests\n' }, { 'requirements.txt': 'requests\nflask\n' });
+    const { lines, io } = capture();
+    expect(await runCi(ci(base), dir, io, {}, fakeDeps())).toBe(0);
+    expect(lines.join('\n')).toContain('All clear.');
+    expect(lines.join('\n')).not.toContain('::');
+  });
+
+  it('fails on known malware in a lockfile, marked on the lockfile', async () => {
+    const { dir } = repo({ 'package.json': pkg({}) }, {});
+    const audit = {
+      data: {
+        verdict: 'block' as const,
+        files: [{ file: 'package-lock.json', packages: 40 }],
+        packages: 40,
+        privateSkipped: 0,
+        checks: { malware: true, vulnerabilities: false },
+        findings: [{ ecosystem: 'npm', name: 'evil', version: '1.0.0', file: 'package-lock.json', malware: ['MAL-2025-1'], vulnerabilities: [] }],
+      },
+    };
+    const { lines, io } = capture();
+    expect(await runCi(ci(undefined), dir, io, { GITHUB_ACTIONS: 'true' }, fakeDeps(audit))).toBe(1);
+    const out = lines.join('\n');
+    expect(out).toContain('only the lockfiles are audited');
+    expect(out).toContain('::error file=package-lock.json,title=pkgsniff%3A evil is known malware::evil@1.0.0 is reported as malware (MAL-2025-1).');
+  });
+
+  it('prints only JSON with --json', async () => {
+    const { dir, base } = repo({ 'requirements.txt': '' }, { 'requirements.txt': 'cv2\n' });
+    const { lines, io } = capture();
+    const code = await runCi(ci(base, { options: { ...defaultOptions(), json: true } }), dir, io, { GITHUB_ACTIONS: 'true' }, fakeDeps());
+    expect(code).toBe(1);
+    expect(lines).toHaveLength(1);
+    const json = JSON.parse(lines[0]!);
+    expect(json.verdict).toBe('block');
+    expect(json.dependencies[0]).toMatchObject({ file: 'requirements.txt', line: 1, name: 'cv2', verdict: 'block' });
+  });
+
+  it('says what is wrong with the repository or the base', async () => {
+    const { io } = capture();
+    await expect(runCi(ci('no-such-ref'), repo({ 'a.txt': 'a' }, {}).dir, io, {}, fakeDeps())).rejects.toThrow(/is not a commit in this repository/);
+    await expect(runCi(ci('HEAD'), mkdtempSync(path.join(tmpdir(), 'pkgsniff-nogit-')), io, {}, fakeDeps())).rejects.toThrow(/git repository/);
+  });
+});
+
+describe('pkgsniff ci: arguments and escaping', () => {
+  it('reads --base, --all and --no-audit', () => {
+    expect(parseArgs(['ci', '--base', 'origin/main'])).toMatchObject({ command: 'ci', base: 'origin/main', all: false, audit: true });
+    expect(parseArgs(['ci', '--base=abc123', '--no-audit', '--strict'])).toMatchObject({ base: 'abc123', audit: false, options: { strict: true } });
+    expect(parseArgs(['ci'])).toMatchObject({ command: 'ci', all: false, audit: true });
+    expect(parseArgs(['ci', '--all'])).toMatchObject({ all: true });
+    expect(() => parseArgs(['ci', '--base'])).toThrow(/needs a commit/);
+    expect(() => parseArgs(['ci', '--base', 'x', '--all'])).toThrow(/either --base or --all/);
+    expect(() => parseArgs(['ci', '--no-audit'])).toThrow(/nothing to do/);
+    expect(() => parseArgs(['ci', '--head', 'x'])).toThrow(/Unknown argument --head/);
+  });
+
+  it('escapes workflow command values', () => {
+    expect(escapeData('50% done\r\nnext')).toBe('50%25 done%0D%0Anext');
+    expect(escapeProperty('a:b,c')).toBe('a%3Ab%2Cc');
+  });
+});

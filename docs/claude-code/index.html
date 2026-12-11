@@ -42,7 +42,7 @@
         "url": "https://djain912.github.io/pkgsniff/claude-code/",
         "mainEntityOfPage": "https://djain912.github.io/pkgsniff/claude-code/",
         "datePublished": "2026-12-11",
-        "dateModified": "2026-12-11",
+        "dateModified": "2026-12-12",
         "inLanguage": "en",
         "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
         "keywords": "Claude Code hook, Claude Code PreToolUse hook, Claude Code npm install, AI agent package security, Cursor rules, Codex AGENTS.md, slopsquatting, pkgsniff init",
@@ -113,6 +113,14 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "Install pkgsniff (npm install -g pkgsniff) and run pkgsniff init in the project. It adds a PreToolUse hook to .claude/settings.json that blocks npm install, pip install, cargo add and similar commands unless they go through pkgsniff, which checks each package first."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is there a Claude Code plugin?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. /plugin marketplace add Djain912/pkgsniff, then /plugin install pkgsniff@pkgsniff. It adds the same hook for every project you open, plus an MCP server with a check_packages tool and a /pkgsniff:check skill, and installs pkgsniff from npm the first time."
             }
           },
           {
@@ -197,6 +205,9 @@
 <span class="p">$</span> cd your-project
 <span class="p">$</span> pkgsniff init</pre>
           <p>Then start a new Claude Code session, so it loads the hook.</p>
+          <p>Or install the plugin, which sets up the hook for every project, with an MCP server and a <code>/pkgsniff:check</code> skill. It installs pkgsniff itself the first time:</p>
+          <pre class="code">/plugin marketplace add Djain912/pkgsniff
+/plugin install pkgsniff@pkgsniff</pre>
         </div>
 
         <h2>What <code>pkgsniff init</code> writes</h2>
@@ -221,7 +232,7 @@ Run:         pkgsniff npm install -D zod</pre>
         <p>It recognises <code>npm i</code>, <code>pnpm add</code>, <code>yarn add</code>, <code>bun add</code>, <code>pip install</code>, <code>python -m pip install</code>, <code>uv add</code>, <code>uv pip install</code>, <code>poetry add</code>, <code>cargo add</code> and <code>cargo install</code>, also inside longer commands such as <code>cd api &amp;&amp; uv add httpx</code>. Restores like <code>npm install</code>, <code>npm ci</code> and <code>uv sync</code> pass through.</p>
 
         <h3>One-off tools: npx, uvx and friends</h3>
-        <p><code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> download a package and run it straight away. The hook sends them through pkgsniff, which checks the package and then runs it at the exact version it checked:</p>
+        <p><code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> download a package and run it straight away, and so do <code>npm create</code>, <code>pnpm create</code>, <code>yarn create</code> and <code>bun create</code>. The hook sends them through pkgsniff, which checks the package and then runs it at the exact version it checked:</p>
         <pre class="code">pkgsniff blocked this command: it downloads and runs a package without checking it first.
 
 Instead of:  npx -y create-vite@latest app
@@ -272,12 +283,15 @@ If you are an AI agent: do not install it another way (running the package manag
 
         <h2>Cursor, Codex and other agents</h2>
         <p>Cursor and Codex get the same rules, in <code>.cursor/rules/pkgsniff.mdc</code> and <code>AGENTS.md</code>, but no hook that enforces them: they follow the rules when they remember to. Claude Code is the one agent where pkgsniff can block an install outright.</p>
+        <p>Any MCP client (Cursor, VS Code, Windsurf, Claude Desktop, Codex) can also check packages through pkgsniff's MCP server, <code>pkgsniff mcp</code>, with its <code>check_packages</code> tool. And the <a href="https://github.com/Djain912/pkgsniff#github-action">GitHub Action</a> checks the dependencies each pull request adds, whichever agent or person wrote it.</p>
 
         <h2>Limits</h2>
         <p>The hook reads commands the way an agent normally writes them. Installs hidden in <code>$(...)</code>, <code>eval</code> or a script get past it, and so do manifest changes made with shell commands instead of the Edit and Write tools. The full list is in the <a href="https://github.com/Djain912/pkgsniff/blob/main/docs/agents.md#limitations">AI agents guide</a>.</p>
       <h2 id="faq">Questions</h2>
       <h3>How do I stop Claude Code from installing npm packages without checking them?</h3>
       <p>Install pkgsniff (<code>npm install -g pkgsniff</code>) and run <code>pkgsniff init</code> in the project. It adds a PreToolUse hook to <code>.claude/settings.json</code> that blocks <code>npm install</code>, <code>pip install</code>, <code>cargo add</code> and similar commands unless they go through pkgsniff, which checks each package first.</p>
+      <h3>Is there a Claude Code plugin?</h3>
+      <p>Yes. <code>/plugin marketplace add Djain912/pkgsniff</code>, then <code>/plugin install pkgsniff@pkgsniff</code>. It adds the same hook for every project you open, plus an MCP server with a <code>check_packages</code> tool and a <code>/pkgsniff:check</code> skill, and installs pkgsniff from npm the first time.</p>
       <h3>Does the hook slow Claude Code down?</h3>
       <p>Barely. A command with no install in it costs about 90 ms. A checked install takes about 0.2 s from the cache and usually under a second the first time.</p>
       <h3>Can Claude get around the hook?</h3>
@@ -295,7 +309,7 @@ If you are an AI agent: do not install it another way (running the package manag
 <span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 11 December 2026 · pkgsniff 0.2.2</p>
+        <p class="doc-meta">Updated 12 December 2026 · pkgsniff 0.2.3</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">

@@ -23,6 +23,7 @@ export const CLIENTS = {
   uv: { ecosystem: 'pypi', display: 'uv', addVerb: 'add', restore: 'uv sync' },
   'uv-pip': { ecosystem: 'pypi', display: 'uv pip', addVerb: 'install', restore: 'uv pip install -r requirements.txt' },
   poetry: { ecosystem: 'pypi', display: 'poetry', addVerb: 'add', restore: 'poetry install' },
+  pipenv: { ecosystem: 'pypi', display: 'pipenv', addVerb: 'install', restore: 'pipenv install' },
   /** cargo add: a dependency of the project. */
   cargo: { ecosystem: 'crates', display: 'cargo', addVerb: 'add', restore: 'cargo build' },
   /** cargo install: a command-line tool, built and installed for the user. */

@@ -1,2 +1,5 @@
 # Keep LF everywhere, so dist/cli.js keeps a working "#!/usr/bin/env node" line when built on any OS.
 * text=auto eol=lf
+
+# Windows batch files need CRLF.
+*.cmd text eol=crlf

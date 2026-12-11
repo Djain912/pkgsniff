@@ -1,5 +1,6 @@
-# AI agents: `pkgsniff init` and the Claude Code hook
+# AI agents: `pkgsniff init`, the Claude Code hook, the plugin and the MCP server
 
+- [Four ways in](#four-ways-in)
 - [What `init` writes](#what-init-writes)
 - [The hook](#the-hook)
 - [One-off tools](#one-off-tools)
@@ -7,7 +8,18 @@
 - [Which checks the hook runs](#which-checks-the-hook-runs)
 - [Options](#options)
 - [Teams](#teams)
+- [The Claude Code plugin](#the-claude-code-plugin)
+- [The MCP server](#the-mcp-server)
 - [Limitations](#limitations)
+
+## Four ways in
+
+| | Where | Enforced? |
+|---|---|---|
+| `pkgsniff init` | Rules in `CLAUDE.md`, `AGENTS.md` and `.cursor/rules`, and the hook in `.claude/settings.json`: per project, committed for the whole team | Claude Code: yes, by the hook. Others: rules only |
+| [The Claude Code plugin](#the-claude-code-plugin) | The hook, the MCP server, a skill and the `pkgsniff` command, for every project you open (or one, with `--scope project`) | Yes, by the hook |
+| [The MCP server](#the-mcp-server) | `check_packages`, `audit_lockfiles` and `list_checks` tools in any MCP client: Cursor, VS Code, Windsurf, Claude Desktop, Codex | No: the agent decides when to call them |
+| [The GitHub Action](../README.md#github-action) | Every pull request: the dependencies it adds are checked, and the lockfiles are audited | Yes, at merge time, for people and agents alike |
 
 ## What `init` writes
 
@@ -43,7 +55,7 @@ Run:         pkgsniff npm install -D zod
 
 It recognises these install commands:
 - **JavaScript:** `npm i` (also `npm it` and `npm install-test`), `pnpm add`, `yarn add`, `bun add`.
-- **Python:** `pip install`, `pip3 install`, `python -m pip install`, `py -m pip install`, `uv add`, `uv pip install`, `poetry add`.
+- **Python:** `pip install`, `pip3 install`, `python -m pip install`, `py -m pip install`, `uv add`, `uv pip install`, `poetry add`, `pipenv install` (and `python -m pipenv install`).
 - **Rust:** `cargo add`, `cargo install`.
 
 It finds them inside longer commands (`cd api && uv add httpx`), and through `uv run`, `poetry run`, `pipenv run`, `pdm run`, `hatch run` and `corepack` (`poetry run pip install requests`). It also handles PowerShell commands continued over several lines with a backtick.
@@ -51,18 +63,18 @@ It finds them inside longer commands (`cd api && uv add httpx`), and through `uv
 If a package argument would still come from the registry but the hook can't read it, the command is blocked rather than let through. Examples are an npm alias such as `lodash-es@npm:lodash` and a pip requirement with markers.
 
 These pass through:
-- Restores: `npm install`, `npm ci`, `pip install -r requirements.txt`, `uv sync`, `poetry install`, `cargo build`.
+- Restores: `npm install`, `npm ci`, `pip install -r requirements.txt`, `uv sync`, `poetry install`, `pipenv install`, `pipenv sync`, `cargo build`.
 - Updates, unless the project turns `hook-updates` on (see below).
 - Local paths and git sources: `cargo add --path`, `--git`.
 - Every other command.
 
-With **`hook-updates`** on, these are blocked too, since they pick new versions without the checks or the cooldown: `npm update`, `pnpm update`/`up`, `yarn upgrade`/`up`, `bun update`, `poetry update`, `cargo update`, and `uv lock`/`uv sync` with `--upgrade` or `--upgrade-package`. The hook suggests the pkgsniff install command for the packages named, so they get checked versions.
+With **`hook-updates`** on, these are blocked too, since they pick new versions without the checks or the cooldown: `npm update`, `pnpm update`/`up`, `yarn upgrade`/`up`, `bun update`, `poetry update`, `pipenv update`/`upgrade`, `cargo update`, and `uv lock`/`uv sync` with `--upgrade` or `--upgrade-package`. The hook suggests the pkgsniff install command for the packages named, so they get checked versions.
 
 **Speed.** A command with no install word in it (`cargo test`, `npm run build`, `git status`) costs about 90 ms on Windows, most of it Node's own startup (~65 ms). One that might install (`npm install axios`) takes about 105–120 ms in all.
 
 ## One-off tools
 
-`npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx` and `pipx` download a package and run it straight away, so a hallucinated or hijacked name runs its code before anything could check it. The hook blocks them and points to the pkgsniff form, which checks the package and then runs the same command at the exact version it checked:
+`npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx` and `pipx` download a package and run it straight away, so a hallucinated or hijacked name runs its code before anything could check it. So do `npm create vite` (also `npm init vite`), `pnpm create`, `yarn create` and `bun create`: each runs the `create-vite` package. The hook blocks them and points to the pkgsniff form, which checks the package and then runs the same command at the exact version it checked:
 
 ```
 pkgsniff blocked this command: it downloads and runs a package without checking it first.
@@ -76,13 +88,18 @@ Run:         pkgsniff npx -y create-vite@latest app
 | `pkgsniff npx create-vite@latest app` | `npx --yes create-vite@6.1.0 app` |
 | `pkgsniff npx -p typescript -p ts-node ts-node x.ts` | both packages checked, each pinned |
 | `pkgsniff pnpm dlx`, `yarn dlx`, `bunx`, `npm exec` | the same tool, pinned |
+| `pkgsniff npm create vite@latest app -- --template react` | `create-vite` checked, then `npm create --yes vite@6.1.0 app -- --template react` |
+| `pkgsniff pnpm create vite`, `yarn create vite` | the same command, pinned (`pnpm create vite@6.1.0`) |
+| `pkgsniff bun create vite app` | `bunx create-vite@6.1.0 app` |
 | `pkgsniff uvx ruff check .` | `uvx --from ruff==0.6.9 ruff check .` |
 | `pkgsniff pipx run black .` | `pipx run --spec black==25.1.0 black .` |
 | `pkgsniff uv tool install ruff`, `pipx install black` | the install, pinned |
 
 pkgsniff's own flags go before the package (`pkgsniff npx --dry-run cowsay`); everything after it belongs to the tool. Flags that would run something other than the package checked are refused: `npx -c`, `--call`, `--registry`, `--userconfig`, and uv's and pipx's index, find-links and editable options.
 
-These pass the hook: a project's own binaries (`npx tsc` with `node_modules/.bin/tsc` present), `npx --no` and `--offline` (which never download), and `npx pkgsniff`. Turn the whole rule off with `pkgsniff checks disable hook-run-tools`.
+For a scoped starter the package is `@scope/create-name` (`npm init @eslint/config` checks `@eslint/create-config`). Yarn 1 can't run a set version of a create package, so there pkgsniff runs it with `npx` and says so.
+
+These pass the hook: a project's own binaries (`npx tsc` with `node_modules/.bin/tsc` present), `npx --no` and `--offline` (which never download), `npx pkgsniff`, a plain `npm init` (it only writes `package.json`), and starters from git or a local folder (`npm init user/repo`), which aren't on the registry. Turn the whole rule off with `pkgsniff checks disable hook-run-tools`.
 
 ## Manifest edits
 
@@ -93,6 +110,7 @@ Agents also add dependencies by editing the manifest directly. The hook runs bef
 | `package.json` | `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies`, including `npm:` aliases |
 | `pyproject.toml` | `[project]` dependencies and optional dependencies, `[dependency-groups]`, uv dev-dependencies, poetry dependencies and groups |
 | `requirements*.txt`, `requirements*.in`, `requirements/*.txt` | each requirement line |
+| `Pipfile` | `[packages]`, `[dev-packages]` and other package categories; a package pinned to a non-PyPI `index` is left out |
 | `Cargo.toml` | `[dependencies]`, dev and build dependencies, `[target.*]` and `[workspace.dependencies]`, renamed crates under their real name |
 | `pom.xml`, Gradle build files, `gradle/libs.versions.toml` | see below |
 
@@ -160,6 +178,34 @@ Start a new Claude Code session after `init` so it loads the hook.
 
 Commit `.pkgsniff.json` along with `.claude/settings.json`, so the hook runs the same checks for everyone.
 
+## The Claude Code plugin
+
+```
+/plugin marketplace add Djain912/pkgsniff
+/plugin install pkgsniff@pkgsniff
+```
+
+The plugin brings the same hook as `init`, for every project, plus the MCP server, a `/pkgsniff:check` skill and a `pkgsniff` command on the Bash tool's PATH. Nothing has to be installed first: at the start of the first session it installs the pkgsniff version it was released with from npm, into its data folder (`~/.claude/plugins/data/`), with install scripts off. It needs Node.js 20.3 or newer.
+
+- The hook and the MCP server are started with `node` and no shell, so they work the same on Windows with or without Git Bash. The `pkgsniff` command works in the Bash tool, and in the PowerShell tool when it isn't sandboxed.
+- If npm can't be reached when it first installs, the hook reports an error and lets the command run; it tries again on the next command.
+- With the plugin and `init`'s hook both on, every command is checked twice. Keep one: the plugin for yourself, or `init` for a team that commits `.claude/settings.json`. To share the plugin with the team, install it with `--scope project`.
+- The checks follow the same settings: `.pkgsniff.json` and your user config.
+
+## The MCP server
+
+`pkgsniff mcp` runs an MCP server on stdin and stdout. It speaks the 2026-07-28 protocol (no `initialize`, the version on every request) and the earlier ones (2024-11-05 to 2025-11-25, which start with `initialize`), and adds no dependencies to pkgsniff.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `check_packages` | `ecosystem` (`npm`, `pypi`, `crates`, `maven`), `packages` (specs such as `zod@^3`, `requests==2.32.3`, `com.google.guava:guava`), optional `projectDir` | The report pkgsniff prints, the exact versions to install, and the same as data (`structuredContent`, the shape of `--json`) |
+| `audit_lockfiles` | optional `paths`, `projectDir` | Locked packages found in OSV.dev's known-malware list |
+| `list_checks` | optional `projectDir` | The checks, on or off, and where each setting comes from |
+
+`projectDir` is the project whose `.pkgsniff.json` and private names apply; by default, the folder the client starts the server in. Nothing is installed, and the tools can't turn checks off. A blocked package is a normal result (`isError` false); wrong arguments or a registry that doesn't answer come back with `isError` true and a message the agent can act on.
+
+Set-up for each client is in the [README](../README.md#mcp-server).
+
 ## Limitations
 
 What pkgsniff and its hook don't cover yet:
@@ -172,15 +218,15 @@ What pkgsniff and its hook don't cover yet:
   - `pip.conf` and `PIP_INDEX_URL`;
   - `[[tool.uv.index]]` and poetry sources;
   - `.cargo/config.toml` source replacement.
-- **Python version.** The wheel check uses the active virtualenv, else `.venv`, else `python` on PATH. A poetry environment kept outside the project, or a Python that uv manages, can differ. If no Python answers, every wheel counts as installable.
+- **Python version.** The wheel check uses the active virtualenv, else `.venv`, else `python` on PATH. A poetry or pipenv environment kept outside the project, or a Python that uv manages, can differ. If no Python answers, every wheel counts as installable.
 - **All-new ranges.** If every version matching a range is under 72 hours old (`pkg@^5` when the only 5.x came out yesterday), that version is installed with a warning rather than blocked.
 - **Slow Maven Central.** The Java edit check can make up to three 10-second requests to Maven Central in a row. If that runs past Claude Code's 30-second hook timeout, the edit goes through.
 - **Other download tools.** The hook doesn't catch `cargo binstall`, `pip download` or `pip wheel`.
 - **Hidden installs.** The hook reads commands the way an agent normally writes them. Installs hidden in `$(...)`, `eval` or scripts get past it. So do manifest changes made by shell commands (`sed`, `echo >>`, a script) instead of the Edit and Write tools.
-- **Other agents.** Cursor and Codex get the rules but no enforcing hook.
+- **Other agents.** Cursor, Codex and other MCP clients get the rules and the MCP server, but no enforcing hook: the agent decides whether to check. The GitHub Action checks what a pull request adds, whoever wrote it.
 - **Java:**
   - Gradle plugins (`plugins { id(...) }`, from the Gradle Plugin Portal) aren't checked.
   - Repositories other than Maven Central and Google's (JitPack, company repositories) aren't checked; list private groups in `PKGSNIFF_MAVEN_PRIVATE_GROUPS`.
   - Dependencies declared inside a `<plugin>` aren't read.
 - **Rust:** only crates.io is supported, not other registries, git or path dependencies. `cargo install` builds with whatever versions of the tool's dependencies Cargo picks, unless you pass `--locked`.
-- **Not supported:** conda, pipenv, NuGet and Go modules.
+- **Not supported:** conda, NuGet and Go modules.

@@ -42,7 +42,7 @@
         "url": "https://djain912.github.io/pkgsniff/checks/",
         "mainEntityOfPage": "https://djain912.github.io/pkgsniff/checks/",
         "datePublished": "2026-12-11",
-        "dateModified": "2026-12-11",
+        "dateModified": "2026-12-12",
         "inLanguage": "en",
         "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
         "keywords": "pkgsniff checks, package age check, npm cooldown, minimum release age, install scripts, typosquatting detection, hijacked package release, OSV.dev malware, dependency confusion",
@@ -178,7 +178,7 @@
         </section>
         <section class="card check-entry" id="name-similarity">
           <h3><code>name-similarity</code> <span class="pill on">on</span></h3>
-          <p>Typosquats and lookalikes of popular names: <code>expresss</code> for <code>express</code>, <code>rnoment</code> for <code>moment</code>, <code>lodash-utils</code> for <code>lodash</code>, and dropped scopes. Names are compared with a hand-picked list and, for packages with few downloads, the 10,000 most used npm packages (5,000 on PyPI, 3,000 on crates.io).</p>
+          <p>Typosquats and lookalikes of popular names: <code>expresss</code> for <code>express</code>, <code>rnoment</code> for <code>moment</code>, <code>lodash-utils</code> for <code>lodash</code>, and dropped scopes. Names are compared with a hand-picked list and, for packages with few downloads, the 10,000 most used npm packages (5,000 on PyPI, 3,000 on crates.io). On PyPI it also catches import names installed by mistake: <code>cv2</code> for <code>opencv-python</code>, <code>sklearn</code> for <code>scikit-learn</code>, <code>jwt</code> for <code>pyjwt</code>. A different project under such a name is blocked (only warned with <code>--relaxed</code>); a placeholder that just installs the right project, like <code>bs4</code>, passes; and a standard-library module such as <code>sqlite3</code> gets "comes with Python".</p>
         </section>
         <section class="card check-entry" id="deprecation">
           <h3><code>deprecation</code> <span class="pill on">on</span></h3>
@@ -243,7 +243,7 @@
         <p>Only matter to the <a href="../claude-code/">Claude Code hook</a>.</p>
         <section class="card check-entry" id="hook-run-tools">
           <h3><code>hook-run-tools</code> <span class="pill on">on</span></h3>
-          <p><code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> must go through pkgsniff.</p>
+          <p><code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> must go through pkgsniff, and so must <code>npm create</code> (or <code>npm init &lt;name&gt;</code>), <code>pnpm create</code>, <code>yarn create</code> and <code>bun create</code>, which run a <code>create-*</code> package.</p>
         </section>
         <section class="card check-entry" id="hook-manifest-edits">
           <h3><code>hook-manifest-edits</code> <span class="pill on">on</span></h3>
@@ -273,7 +273,7 @@
 <span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 11 December 2026 · pkgsniff 0.2.2</p>
+        <p class="doc-meta">Updated 12 December 2026 · pkgsniff 0.2.3</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">

@@ -75,10 +75,10 @@
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "Security tool",
         "operatingSystem": "Windows, macOS, Linux",
-        "softwareVersion": "0.2.2",
+        "softwareVersion": "0.2.3",
         "softwareRequirements": "Node.js 20.3 or newer",
         "datePublished": "2026-12-07",
-        "dateModified": "2026-12-11",
+        "dateModified": "2026-12-12",
         "releaseNotes": "https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md",
         "softwareHelp": {
           "@type": "CreativeWork",
@@ -138,7 +138,7 @@
         "@type": "VideoObject",
         "@id": "https://djain912.github.io/pkgsniff/#video",
         "name": "pkgsniff in 25 seconds",
-        "description": "pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 21 checks and the Claude Code hook.",
+        "description": "pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, cv2 (a Python import name; the package is opencv-python), a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 21 checks and the Claude Code hook.",
         "thumbnailUrl": [
           "https://djain912.github.io/pkgsniff/assets/poster.jpg",
           "https://djain912.github.io/pkgsniff/assets/og-image.jpg"
@@ -176,7 +176,7 @@
           "@id": "https://djain912.github.io/pkgsniff/#video"
         },
         "datePublished": "2026-12-11",
-        "dateModified": "2026-12-11",
+        "dateModified": "2026-12-12",
         "mainEntity": [
           {
             "@type": "Question",
@@ -199,7 +199,7 @@
             "name": "Which AI coding agents does pkgsniff work with?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "pkgsniff init writes rules for Claude Code (CLAUDE.md), Codex and other agents that read AGENTS.md, and Cursor (.cursor/rules). In Claude Code it also adds a hook that blocks install commands that skip pkgsniff, so the rule is enforced, not just requested. Any agent that runs shell commands can call pkgsniff."
+              "text": "pkgsniff init writes rules for Claude Code (CLAUDE.md), Codex and other agents that read AGENTS.md, and Cursor (.cursor/rules). In Claude Code it also adds a hook that blocks install commands that skip pkgsniff, so the rule is enforced, not just requested; the Claude Code plugin sets the hook up for every project in one install. Cursor, VS Code, Windsurf, Claude Desktop and other MCP clients can use pkgsniff's MCP server (pkgsniff mcp), and the GitHub Action checks what each pull request adds. Any agent that runs shell commands can call pkgsniff."
             }
           },
           {
@@ -207,7 +207,7 @@
             "name": "Which package managers are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too."
+              "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too, and so are starters run with npm create, pnpm create, yarn create and bun create."
             }
           },
           {
@@ -286,7 +286,7 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div>
-          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Open-source CLI · <span data-version>v0.2.2</span> on npm</p>
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Open-source CLI · <span data-version>v0.2.3</span> on npm</p>
           <h1>Sniff out <em>bad packages</em> before your AI agent installs them.</h1>
           <p class="lede">AI coding agents sometimes ask for packages that don't exist, and attackers register those names with malware inside. <strong>pkgsniff checks every package against its registry first</strong>, blocks the ones that shouldn't be installed, and installs the <strong>exact version it checked</strong>.</p>
           <div class="copybox">
@@ -540,7 +540,7 @@
         <div class="section-head reveal">
           <p class="kicker">Built for AI agents</p>
           <h2 id="agents-title">One command, and your agent <em>can't skip it</em>.</h2>
-          <p><code>pkgsniff init</code> tells the agents in your project to install through pkgsniff. In Claude Code, a hook enforces it.</p>
+          <p><code>pkgsniff init</code> tells the agents in your project to install through pkgsniff. In Claude Code, a hook enforces it, or the plugin does it for every project. Other agents get an MCP server, and pull requests a GitHub Action.</p>
         </div>
         <div class="agents">
           <div class="agent-points">
@@ -552,17 +552,31 @@
               </div>
             </div>
             <div class="card agent-point reveal">
+              <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg></span>
+              <div>
+                <h3>Claude Code plugin</h3>
+                <p>One install for every project: <code>/plugin install pkgsniff@pkgsniff</code> adds the hook, an MCP server and a <code>/pkgsniff:check</code> skill.</p>
+              </div>
+            </div>
+            <div class="card agent-point reveal">
               <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span>
               <div>
-                <h3>Cursor, Codex and others: rules</h3>
-                <p>The same rules go into <code>AGENTS.md</code> and <code>.cursor/rules</code>, naming your project's own package manager.</p>
+                <h3>Cursor, VS Code and others: MCP</h3>
+                <p><code>pkgsniff mcp</code> gives any MCP client a <code>check_packages</code> tool, and the same rules go into <code>AGENTS.md</code> and <code>.cursor/rules</code>.</p>
+              </div>
+            </div>
+            <div class="card agent-point reveal">
+              <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="m13 3-3 3 3 3"/></svg></span>
+              <div>
+                <h3>Pull requests: GitHub Action</h3>
+                <p><code>uses: Djain912/pkgsniff</code> checks the dependencies each pull request adds, and marks a blocked package on the line that added it.</p>
               </div>
             </div>
             <div class="card agent-point reveal">
               <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5-5m-5 5 5 5M5 12h9a5 5 0 0 1 5 5v1"/></svg></span>
               <div>
                 <h3>One-off tools too</h3>
-                <p><code>npx</code>, <code>pnpm dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> run a package the moment they download it. The hook sends them through pkgsniff, which runs them at the version it checked.</p>
+                <p><code>npx</code>, <code>npm create</code>, <code>pnpm dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> run a package the moment they download it. The hook sends them through pkgsniff, which runs them at the version it checked.</p>
               </div>
             </div>
             <div class="card agent-point reveal">
@@ -660,8 +674,8 @@ lodahs@^4.17.21
           <h2 id="video-title">The whole idea in <em>25 seconds</em>.</h2>
         </div>
         <div class="video-frame reveal">
-          <video controls playsinline preload="none" poster="assets/poster.jpg?v=2" width="1920" height="1080" aria-label="pkgsniff in 25 seconds: a sniffer dog checks each package an AI agent asks for and blocks the bad ones.">
-            <source src="media/pkgsniff-demo.mp4?v=2" type="video/mp4">
+          <video controls playsinline preload="none" poster="assets/poster.jpg?v=3" width="1920" height="1080" aria-label="pkgsniff in 25 seconds: a sniffer dog checks each package an AI agent asks for and blocks the bad ones.">
+            <source src="media/pkgsniff-demo.mp4?v=3" type="video/mp4">
             <a href="media/pkgsniff-demo.mp4">Watch the video (MP4)</a>
           </video>
         </div>
@@ -762,11 +776,11 @@ lodahs@^4.17.21
           </details>
           <details>
             <summary>Which AI coding agents does pkgsniff work with?</summary>
-            <div class="a"><p><code>pkgsniff init</code> writes rules for Claude Code (<code>CLAUDE.md</code>), Codex and other agents that read <code>AGENTS.md</code>, and Cursor (<code>.cursor/rules</code>). In Claude Code it also adds a hook that blocks install commands that skip pkgsniff, so the rule is enforced, not just requested. Any agent that runs shell commands can call pkgsniff.</p></div>
+            <div class="a"><p><code>pkgsniff init</code> writes rules for Claude Code (<code>CLAUDE.md</code>), Codex and other agents that read <code>AGENTS.md</code>, and Cursor (<code>.cursor/rules</code>). In Claude Code it also adds a hook that blocks install commands that skip pkgsniff, so the rule is enforced, not just requested; the Claude Code plugin sets the hook up for every project in one install. Cursor, VS Code, Windsurf, Claude Desktop and other MCP clients can use pkgsniff's MCP server (<code>pkgsniff mcp</code>), and the GitHub Action checks what each pull request adds. Any agent that runs shell commands can call pkgsniff.</p></div>
           </details>
           <details>
             <summary>Which package managers are supported?</summary>
-            <div class="a"><p>npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with <code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> are checked too.</p></div>
+            <div class="a"><p>npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with <code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> are checked too, and so are starters run with <code>npm create</code>, <code>pnpm create</code>, <code>yarn create</code> and <code>bun create</code>.</p></div>
           </details>
           <details>
             <summary>How fast is pkgsniff?</summary>
@@ -796,7 +810,7 @@ lodahs@^4.17.21
             <div>
               <p class="kicker">Get started</p>
               <h2 id="start-title">Two commands. Then <em>install as usual</em>.</h2>
-              <p class="sub">Free and open source, for Windows, macOS and Linux. Needs Node.js 20.3 or newer. Latest release: <span data-version>v0.2.2</span>.</p>
+              <p class="sub">Free and open source, for Windows, macOS and Linux. Needs Node.js 20.3 or newer. Latest release: <span data-version>v0.2.3</span>.</p>
               <div class="hero-cta">
                 <a class="btn btn-ghost" href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">View on npm</a>
                 <a class="btn btn-ghost" href="https://github.com/Djain912/pkgsniff#readme" target="_blank" rel="noopener">Read the docs</a>

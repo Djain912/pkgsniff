@@ -220,6 +220,16 @@ describe.concurrent('PyPI', () => {
     expect(r.get('requests').findings.find((f) => f.check === 'dependencies')!.message).toMatch(/^Checked \d+ direct dependencies: none blocked\.$/);
   });
 
+  it('pipenv: a Pipfile project installs the checked version through pipenv', async () => {
+    const dir = project({ Pipfile: '[packages]\n' });
+    const r = await cli(['install', 'six', '--dry-run'], { cwd: dir });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/Would run: pipenv install six==\d+\.\d+\.\d+/);
+    const bad = await cli(['pipenv', 'install', 'reqeusts', '--dry-run'], { cwd: dir });
+    expect(bad.code).toBe(1);
+    expect(bad.out).toContain('Did you mean "requests"?');
+  });
+
   it('vulnerabilities: even for a project with hundreds of advisories (OSV.dev is slow there)', async () => {
     const r = await check('pip', ['django==3.2'], ['--enable', 'vulnerabilities']);
     expect(r.tags('django==3.2')).toContain('vulnerabilities:block');
@@ -276,6 +286,22 @@ describe.concurrent('the hook', () => {
     expect(bad.err).toContain('lodahs');
     expect((await hook(edit('"lodash": "^4.17.21"'))).code).toBe(0);
     expect((await hook(edit('"lodahs": "^1.0.0"'), { PKGSNIFF_DISABLE: 'hook-manifest-edits' })).code).toBe(0);
+  });
+
+  it('pipenv: raw installs are stopped, and Pipfile edits are checked', async () => {
+    expect((await hook(bash('pipenv install requests'))).code).toBe(2);
+    expect((await hook(bash('pipenv update idna'))).code).toBe(2);
+    expect((await hook(bash('pipenv install'))).code).toBe(0);
+    const dir = project({ Pipfile: '[packages]\nrequests = "*"\n' });
+    const edit = (added: string) => ({
+      tool_name: 'Edit',
+      cwd: dir,
+      tool_input: { file_path: join(dir, 'Pipfile'), old_string: 'requests = "*"', new_string: `requests = "*"\n${added}` },
+    });
+    const bad = await hook(edit('reqeusts = "*"'));
+    expect(bad.code).toBe(2);
+    expect(bad.err).toContain('reqeusts');
+    expect((await hook(edit('httpx = "*"'))).code).toBe(0);
   });
 });
 

@@ -77,6 +77,7 @@ function pythonClient(dirs: string[]): Client {
   for (const dir of dirs) {
     if (has(dir, 'uv.lock')) return 'uv';
     if (has(dir, 'poetry.lock')) return 'poetry';
+    if (has(dir, 'Pipfile.lock') || has(dir, 'Pipfile')) return 'pipenv';
     const pyproject = readText(path.join(dir, 'pyproject.toml'));
     if (/^\[tool\.poetry\]/m.test(pyproject)) return 'poetry';
     if (/^\[tool\.uv\]/m.test(pyproject)) return 'uv';

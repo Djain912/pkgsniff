@@ -2,6 +2,7 @@ import { DEFAULT_CHECKS } from './check-list.js';
 import { ago, count, DAY_MS, HOUR_MS } from './format.js';
 import { crateKey } from './adapters/crate-spec.js';
 import { normalizePypiName } from './adapters/pypi.js';
+import { importHintText, importNameHint } from './import-names.js';
 import { findLookalikeDetailed, findMavenLookalike, suggestMavenName, suggestName, type Lookalike } from './similarity.js';
 import type { CheckId, Finding, PackageFacts, Policy, Severity, Verdict } from './types.js';
 
@@ -37,6 +38,11 @@ const registryLabel = (f: PackageFacts): string => f.registryName ?? hostOf(f.re
 
 /** Check 1: the package exists and has an installable version. Always on. */
 function checkExistence(f: PackageFacts, popular: ReadonlySet<string>, extended?: ReadonlySet<string>): Finding[] {
+  // "cv2", "sqlite3": what you import, not what you install.
+  const hint = f.ecosystem === 'pypi' ? importNameHint(f.name) : undefined;
+  if (!f.exists && hint) {
+    return [{ check: 'existence', severity: 'block', message: `Not found on ${registryLabel(f)}.${importHintText(hint)}` }];
+  }
   if (!f.exists) {
     const guess =
       f.ecosystem === 'maven'
@@ -56,7 +62,7 @@ function checkExistence(f: PackageFacts, popular: ReadonlySet<string>, extended?
     ];
   }
   if (f.unresolvable) {
-    return [{ check: 'existence', severity: 'block', message: `Cannot be installed: ${f.unresolvable}.` }];
+    return [{ check: 'existence', severity: 'block', message: `Cannot be installed: ${f.unresolvable}.${hint ? importHintText(hint) : ''}` }];
   }
   if (f.removedForSecurity) {
     const host = registryLabel(f);
@@ -393,18 +399,58 @@ function checkSizeJump(f: PackageFacts): Finding[] {
 /** Signs of a hijacked release that mean little alone but a lot together. */
 const TAKEOVER_SIGNS: ReadonlySet<string> = new Set(['new-install-script', 'provenance', 'new-publisher', 'dormant']);
 /**
+ * A PyPI name that is what you import, not what you install: "pip install sklearn" for
+ * scikit-learn. Only for packages asked for by name; a package's own dependencies are the
+ * author's choice.
+ */
+function checkImportName(f: PackageFacts, policy: Policy): Finding[] {
+  if (f.ecosystem !== 'pypi' || f.firstParty) return [];
+  const hint = importNameHint(f.name);
+  if (hint === undefined) return [];
+  if (hint.kind === 'stdlib') {
+    return [
+      {
+        check: 'name-similarity',
+        severity: 'warn',
+        message:
+          `${hint.importName} comes with Python (it is in the standard library), so you probably don't need to install it. ` +
+          `The ${f.name} project on PyPI is a backport or a different library.` +
+          (hint.note ? ` ${hint.note}` : ''),
+      },
+    ];
+  }
+  // A placeholder that installs the right project ("bs4" -> beautifulsoup4) is fine.
+  if (f.release?.dependencies?.[normalizePypiName(hint.target)] !== undefined) return [];
+  return [
+    {
+      check: 'name-similarity',
+      severity: policy.relaxed ? 'warn' : 'block',
+      message: `"import ${hint.importName}" comes from ${hint.target}, and this ${f.name} is a different project. Did you mean "${hint.target}"?`,
+    },
+  ];
+}
+
+/**
  * The signs about the release itself. A new publisher after a long silence, with neither of
  * these, is also how new maintainers revive a package (create-ecdh 4.0.5, cors 2.8.6), so that
  * pair only warns.
  */
 const STRONG_TAKEOVER_SIGNS: ReadonlySet<string> = new Set(['new-install-script', 'provenance']);
 
-const CHECKS_IN_ORDER: Array<[CheckId, (f: PackageFacts, policy: Policy, now: Date, popular: ReadonlySet<string>, extended?: ReadonlySet<string>) => Finding[]]> = [
+type CheckRun = (f: PackageFacts, policy: Policy, now: Date, popular: ReadonlySet<string>, extended: ReadonlySet<string> | undefined, direct: boolean) => Finding[];
+
+const CHECKS_IN_ORDER: Array<[CheckId, CheckRun]> = [
   ['age', (f, p, n) => checkAge(f, p, n)],
   ['cooldown', (f, p, n) => checkCooldown(f, p, n)],
   ['popularity', (f, p) => checkPopularity(f, p)],
   ['install-scripts', (f, p, n) => checkInstallScripts(f, p, n)],
-  ['name-similarity', (f, p, n, pop, ext) => checkNameSimilarity(f, p, n, pop, ext)],
+  [
+    'name-similarity',
+    (f, p, n, pop, ext, direct) => {
+      const imported = direct ? checkImportName(f, p) : [];
+      return imported.length > 0 ? imported : checkNameSimilarity(f, p, n, pop, ext);
+    },
+  ],
   ['deprecation', (f) => checkDeprecation(f)],
   ['new-install-script', (f, p) => checkNewInstallScript(f, p)],
   ['provenance', (f) => checkProvenance(f)],
@@ -424,11 +470,13 @@ export function evaluate(
   now: Date,
   popular: ReadonlySet<string>,
   extended?: ReadonlySet<string>,
+  /** False for a package's dependencies, which the user didn't name. */
+  direct = true,
 ): Finding[] {
   const existence = checkExistence(facts, popular, extended);
   if (existence.length > 0) return existence;
   const findings: Finding[] = [];
-  for (const [id, run] of CHECKS_IN_ORDER) if (policy.checks.has(id)) findings.push(...run(facts, policy, now, popular, extended));
+  for (const [id, run] of CHECKS_IN_ORDER) if (policy.checks.has(id)) findings.push(...run(facts, policy, now, popular, extended, direct));
 
   const signs = findings.filter((f) => TAKEOVER_SIGNS.has(f.check));
   if (signs.length >= 2 && !signs.every((s) => s.severity === 'block')) {

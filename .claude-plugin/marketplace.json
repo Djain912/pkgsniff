@@ -1,0 +1,17 @@
+{
+  "name": "pkgsniff",
+  "owner": {
+    "name": "Djain912",
+    "url": "https://github.com/Djain912"
+  },
+  "description": "pkgsniff for Claude Code: check packages before your agent installs them.",
+  "plugins": [
+    {
+      "name": "pkgsniff",
+      "source": "./plugins/pkgsniff",
+      "description": "Blocks package installs that skip the checks, checks dependencies added to manifests, and gives Claude a check_packages tool. npm, PyPI, crates.io and Maven.",
+      "category": "security",
+      "tags": ["security", "supply-chain", "npm", "pypi", "slopsquatting"]
+    }
+  ]
+}

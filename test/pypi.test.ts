@@ -16,6 +16,7 @@ import {
 import { MemoryCache } from '../src/cache.js';
 import { DEFAULT_CHECKS } from '../src/check-list.js';
 import { evaluate } from '../src/checks.js';
+import { importNameHint } from '../src/import-names.js';
 import { checkPackages } from '../src/guard.js';
 import { UsageError } from '../src/types.js';
 import { ctx, daysAgo, hoursAgo, mockFetch, NOW, policy, type Route } from './helpers.js';
@@ -356,6 +357,8 @@ describe('PyPI adapter', () => {
     expect(one(a, [], 'uv-pip')).toEqual({ command: 'uv', args: ['pip', 'install', 'a==1'] });
     expect(one(a, [], 'poetry')).toEqual({ command: 'poetry', args: ['add', 'a==1'] });
     expect(one([], [], 'poetry')).toEqual({ command: 'poetry', args: ['install'] });
+    expect(one(a, ['--dev'], 'pipenv')).toEqual({ command: 'pipenv', args: ['install', '--dev', 'a==1'] });
+    expect(one([], [], 'pipenv')).toEqual({ command: 'pipenv', args: ['install'] });
   });
 });
 
@@ -528,5 +531,100 @@ describe('PyPI release history', () => {
       const result = await checkPackages(pypi, [parsePypiSpec('app')], ctx(f));
       expect(result.verdict).toBe('pass');
     });
+  });
+});
+
+// --- import names: "pip install cv2", "pip install sqlite3" --------------------------------------
+
+describe('PyPI import names', () => {
+  const pypi = createPypiAdapter(WIN);
+  const PYPI_JSON = 'https://pypi.org/pypi';
+  const project = (name: string, files: FileSpec[], weekly = 500_000): Record<string, Route> => ({
+    [`${SIMPLE}/${name}/`]: { status: 200, body: simpleIndex(name, files) },
+    [`${STATS}/${name}/recent`]: { status: 200, body: { data: { last_week: weekly } } },
+  });
+  const requires = (name: string, version: string, deps: string[]): Record<string, Route> => ({
+    [`${PYPI_JSON}/${name}/${version}/json`]: { status: 200, body: { info: { requires_dist: deps } } },
+  });
+  const old: FileSpec[] = [{ v: '1.0', at: daysAgo(3_000) }];
+  const check = async (spec: string, routes: Record<string, Route>, overrides: Parameters<typeof ctx>[1] = {}) =>
+    (await checkPackages(pypi, [parsePypiSpec(spec)], ctx(mockFetch(routes), overrides))).reports[0]!;
+  const nameFindings = (report: { findings: Array<{ check: string; severity: string; message: string }> }) =>
+    report.findings.filter((f) => f.check === 'name-similarity');
+
+  it('knows import names whatever their spelling', () => {
+    expect(importNameHint('PIL')).toEqual({ kind: 'package', importName: 'PIL', target: 'pillow' });
+    expect(importNameHint('pil')).toEqual(importNameHint('Pil'));
+    expect(importNameHint('speech-recognition')).toMatchObject({ target: 'speechrecognition' });
+    expect(importNameHint('sqlite3')).toEqual({ kind: 'stdlib', importName: 'sqlite3', note: undefined });
+    expect(importNameHint('tkinter')).toMatchObject({ kind: 'stdlib', note: expect.stringContaining('python3-tk') });
+    // Gone from the standard library in Python 3.13, so not "comes with Python".
+    expect(importNameHint('telnetlib')).toBeUndefined();
+    expect(importNameHint('requests')).toBeUndefined();
+    expect(importNameHint('opencv-python')).toBeUndefined();
+  });
+
+  it('names the package to install for an import name that is not on PyPI', async () => {
+    expect((await check('cv2', {})).findings).toEqual([
+      { check: 'existence', severity: 'block', message: 'Not found on pypi.org. Did you mean "opencv-python"? You import cv2 from it.' },
+    ]);
+    expect((await check('sqlite3', {})).findings[0]!.message).toBe(
+      'Not found on pypi.org. sqlite3 comes with Python (it is in the standard library), so there is nothing to install.',
+    );
+  });
+
+  it('adds it when the name has no releases', async () => {
+    const report = await check('PIL', { [`${SIMPLE}/pil/`]: { status: 200, body: simpleIndex('PIL', []) } });
+    expect(report.verdict).toBe('block');
+    expect(report.findings[0]!.message).toBe('Cannot be installed: it has no releases. Did you mean "pillow"? You import PIL from it.');
+  });
+
+  it('blocks a different project under an import name, and only warns with --relaxed', async () => {
+    const routes = { ...project('jwt', old, 700_000), ...requires('jwt', '1.0', ['cryptography>=3.1']) };
+    const report = await check('jwt', routes);
+    expect(report.verdict).toBe('block');
+    expect(nameFindings(report)).toEqual([
+      { check: 'name-similarity', severity: 'block', message: '"import jwt" comes from pyjwt, and this jwt is a different project. Did you mean "pyjwt"?' },
+    ]);
+    const relaxed = await check('jwt', routes, { policy: policy({ relaxed: true }) });
+    expect(relaxed.verdict).toBe('warn');
+    expect(nameFindings(relaxed)[0]!.severity).toBe('warn');
+  });
+
+  it('lets a placeholder through when it installs the real project', async () => {
+    const report = await check('bs4', { ...project('bs4', old, 4_000_000), ...requires('bs4', '1.0', ['beautifulsoup4']) });
+    expect(report.verdict).toBe('pass');
+    expect(nameFindings(report)).toEqual([]);
+  });
+
+  it('blocks a placeholder whose dependencies cannot be read', async () => {
+    expect(nameFindings(await check('bs4', project('bs4', old, 4_000_000)))[0]?.severity).toBe('block');
+  });
+
+  it('only warns about a standard-library name that is on PyPI', async () => {
+    const report = await check('asyncio', project('asyncio', old, 1_500_000));
+    expect(report.verdict).toBe('warn');
+    expect(nameFindings(report)[0]!.message).toBe(
+      "asyncio comes with Python (it is in the standard library), so you probably don't need to install it. " +
+        'The asyncio project on PyPI is a backport or a different library.',
+    );
+  });
+
+  it('is part of name-similarity: off with it', async () => {
+    const checks = new Set([...DEFAULT_CHECKS].filter((c) => c !== 'name-similarity'));
+    const report = await check('jwt', project('jwt', old, 700_000), { policy: policy({ checks }) });
+    expect(report.verdict).toBe('pass');
+  });
+
+  it("leaves a package's own dependencies alone", async () => {
+    const routes = {
+      ...project('app', [{ v: '1.0', at: daysAgo(900) }, { v: '2.0', at: daysAgo(100) }]),
+      ...requires('app', '2.0', ['jwt>=1', 'typing>=3']),
+      ...requires('app', '1.0', []),
+      ...project('jwt', old, 700_000),
+      ...project('typing', [{ v: '3.10.0.0', at: daysAgo(3_000) }], 1_000_000),
+    };
+    const report = await check('app', routes);
+    expect(report.verdict).toBe('pass');
   });
 });

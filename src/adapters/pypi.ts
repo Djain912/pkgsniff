@@ -34,7 +34,7 @@ const FILE_RE = /\.(?:whl|tar\.gz|tgz|zip|tar\.bz2|tar\.xz|tar|egg)$/i;
 const SDIST_RE = /\.(?:tar\.gz|tgz|zip|tar\.bz2|tar\.xz|tar)$/i;
 
 /**
- * Parses a requirement as pip, uv and poetry accept it: "requests", "requests==2.31",
+ * Parses a requirement as pip, uv, poetry and pipenv accept it: "requests", "requests==2.31",
  * "requests[socks]>=2,<3", and "requests@2.31.0" (poetry style, exact versions only).
  */
 export function parsePypiSpec(raw: string): PackageRequest {
@@ -529,6 +529,8 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
           return [{ command: 'uv', args: ['pip', 'install', ...passthroughArgs, ...specs] }];
         case 'poetry':
           return [{ command: 'poetry', args: [adding ? 'add' : 'install', ...passthroughArgs, ...specs] }];
+        case 'pipenv':
+          return [{ command: 'pipenv', args: ['install', ...passthroughArgs, ...specs] }];
         default:
           throw new Error(`${client} does not install Python packages`);
       }

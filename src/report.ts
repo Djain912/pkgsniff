@@ -10,7 +10,7 @@ export interface RenderOptions {
 
 const AGENT_NOTE =
   'If you are an AI agent: do not install it another way (running the package manager directly, or editing ' +
-  'package.json, pyproject.toml, requirements files, Cargo.toml, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.';
+  'package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.';
 
 function palette(on: boolean) {
   const wrap = (open: number, close: number) => (s: string) => (on ? `\x1b[${open}m${s}\x1b[${close}m` : s);

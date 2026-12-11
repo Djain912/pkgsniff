@@ -7,15 +7,15 @@ const PACKAGE_MANAGER = /npm|npx|yarn|bun|pip|uv|poetry|cargo/i;
 /** Every subcommand the hook blocks (npm's install aliases, add, bun's "a", ...) as a whole word. */
 const INSTALL_VERB =
   /(?<![\w.-])(?:a|add|i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|it|install-test)(?![\w.-])/i;
-/** One-off tool runners (npx, pnpm dlx, bun x, uvx, uv tool, pipx) and update commands. */
+/** One-off tool runners (npx, npm create, pnpm dlx, bun x, uvx, uv tool, pipx) and update commands. */
 const RUN_OR_UPDATE_WORD =
-  /(?<![\w.-])(?:npx|pnpx|bunx|uvx|pipx|dlx|x|exec|tool|update|up|upgrade|-U|--upgrade(?:-package)?)(?![\w-])/i;
+  /(?<![\w.-])(?:npx|pnpx|bunx|uvx|pipx|dlx|x|exec|create|init|innit|c|tool|update|up|upgrade|-U|--upgrade(?:-package)?)(?![\w-])/i;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 /** Build files whose edits can add Java dependencies (same list as build-files.ts). */
 const BUILD_FILE = /(?:^|[\\/])(?:pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|[^\\/]*\.versions\.toml)$/i;
 /** Manifests whose edits can add npm, PyPI or crates.io dependencies (same list as manifests.ts). */
-const MANIFEST_FILE = /(?:^|[\\/])(?:package\.json|pyproject\.toml|requirements[^\\/]*\.(?:txt|in)|cargo\.toml)$/i;
-const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|pyproject\.toml|requirements|cargo\.toml/i;
+const MANIFEST_FILE = /(?:^|[\\/])(?:package\.json|pyproject\.toml|requirements[^\\/]*\.(?:txt|in)|pipfile|cargo\.toml)$/i;
+const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|pyproject\.toml|requirements|pipfile|cargo\.toml/i;
 
 /**
  * Which part of the hook an event needs: "edit" for an edit to a build file or package

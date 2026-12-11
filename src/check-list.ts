@@ -26,7 +26,7 @@ export const CHECKS: readonly CheckInfo[] = [
   { id: 'cooldown', group: 'registry', defaultOn: true, summary: 'Hold back versions less than 72 hours old; install the newest older one' },
   { id: 'popularity', group: 'registry', defaultOn: true, summary: 'Warn about packages with under 1,000 weekly downloads' },
   { id: 'install-scripts', group: 'registry', defaultOn: true, summary: 'Code that runs at install time (npm scripts, source builds, build scripts)' },
-  { id: 'name-similarity', group: 'registry', defaultOn: true, summary: 'Names that imitate a popular package (typos, look-alike letters, added words)' },
+  { id: 'name-similarity', group: 'registry', defaultOn: true, summary: 'Names that imitate a popular package, and PyPI import names (cv2, sklearn)' },
   { id: 'deprecation', group: 'registry', defaultOn: true, summary: 'Deprecated, archived or yanked releases' },
   // Signs that a release of an existing package was hijacked. All from data the lookup already has.
   { id: 'new-install-script', group: 'takeover', defaultOn: true, summary: 'This version runs install code and the version before it did not' },
@@ -44,8 +44,8 @@ export const CHECKS: readonly CheckInfo[] = [
   // Your own names.
   { id: 'private-names', group: 'private', defaultOn: true, summary: 'Your private package names must not exist publicly (dependency confusion); scopes .npmrc sends elsewhere are skipped' },
   // What the Claude Code hook stops.
-  { id: 'hook-run-tools', group: 'hook', defaultOn: true, summary: 'Hook: npx, pnpm dlx, yarn dlx, bunx, uvx and pipx must go through pkgsniff' },
-  { id: 'hook-manifest-edits', group: 'hook', defaultOn: true, summary: 'Hook: check dependencies an edit adds to package.json, pyproject.toml, requirements or Cargo.toml', cost: '~90 ms per manifest edit' },
+  { id: 'hook-run-tools', group: 'hook', defaultOn: true, summary: 'Hook: npx, npm create, pnpm dlx, yarn dlx, bunx, uvx and pipx must go through pkgsniff' },
+  { id: 'hook-manifest-edits', group: 'hook', defaultOn: true, summary: 'Hook: check dependencies an edit adds to package.json, pyproject.toml, requirements, Pipfile or Cargo.toml', cost: '~90 ms per manifest edit' },
   { id: 'hook-updates', group: 'hook', defaultOn: false, summary: 'Hook: npm update, poetry update, cargo update and similar must go through pkgsniff' },
 ];
 

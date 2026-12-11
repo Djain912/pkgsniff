@@ -1,0 +1,30 @@
+{
+  "description": "pkgsniff: installs that skip the checks are blocked, and dependencies an edit adds are checked first.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/pkgsniff.mjs", "--plugin-setup"],
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/pkgsniff.mjs", "hook", "claude"],
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

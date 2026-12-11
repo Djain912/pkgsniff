@@ -1,0 +1,3 @@
+#!/bin/sh
+# The "pkgsniff" command on the Bash tool's PATH: runs the version this plugin pins.
+exec node "$(dirname "$0")/../scripts/pkgsniff.mjs" "$@"

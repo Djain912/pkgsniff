@@ -21,13 +21,13 @@ export function hookTools(clients: Client[], manifestEdits = true): string[] {
 const LANGUAGE: Record<Ecosystem, string> = { npm: 'JavaScript', pypi: 'Python', crates: 'Rust', maven: 'Java' };
 const MANAGERS: Record<Ecosystem, string[]> = {
   npm: ['npm', 'pnpm', 'yarn', 'bun'],
-  pypi: ['pip', 'uv', 'poetry'],
+  pypi: ['pip', 'uv', 'poetry', 'pipenv'],
   crates: ['cargo'],
   maven: [],
 };
 const MANIFESTS: Record<Ecosystem, string[]> = {
   npm: ['package.json'],
-  pypi: ['pyproject.toml', 'requirements files'],
+  pypi: ['pyproject.toml', 'requirements files', 'Pipfile'],
   crates: ['Cargo.toml'],
   maven: [],
 };
@@ -39,6 +39,7 @@ const DEV_EXAMPLE: Partial<Record<Client, string>> = {
   bun: '--dev vitest',
   uv: '--dev pytest',
   poetry: '--group dev pytest',
+  pipenv: '--dev pytest',
   cargo: '--dev insta',
 };
 const BUILD_FILE: Partial<Record<Client, string>> = { maven: 'pom.xml', gradle: 'build.gradle(.kts) or the version catalog' };
@@ -77,7 +78,7 @@ export function rulesBody(clients: Client[]): string {
     }
     if (ecosystems.includes('npm')) {
       bullets.push(
-        'Run one-off tools with `pkgsniff npx <package> [args]` instead of `npx <package>` (likewise `pkgsniff pnpm dlx`, `pkgsniff yarn dlx`, `pkgsniff bunx`). It checks the package, then runs it at the version checked.',
+        'Run one-off tools with `pkgsniff npx <package> [args]` instead of `npx <package>` (likewise `pkgsniff pnpm dlx`, `pkgsniff yarn dlx`, `pkgsniff bunx`), and start projects with `pkgsniff npm create <name>` instead of `npm create <name>` or `npm init <name>` (likewise `pkgsniff pnpm create`, `pkgsniff yarn create`, `pkgsniff bun create`). It checks the package, then runs it at the version checked.',
       );
     }
     if (ecosystems.includes('pypi')) {

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pkgsniff": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/pkgsniff.mjs", "mcp"]
+    }
+  }
+}

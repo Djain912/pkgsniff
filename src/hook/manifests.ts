@@ -1,4 +1,4 @@
-// Finds the registry dependencies a package.json, pyproject.toml, requirements file or Cargo.toml
+// Finds the registry dependencies a package.json, pyproject.toml, requirements file, Pipfile or Cargo.toml
 // declares, so the hook can check the ones an edit adds, as build-files.ts does for Java. Only
 // dependencies pkgsniff can look up are returned: git, path, URL and workspace ones are left out.
 
@@ -8,7 +8,7 @@ import { parseVersion } from '../adapters/pep440.js';
 import { normalizePypiName, parsePypiSpec } from '../adapters/pypi.js';
 import { parseToml, tableAt, type TomlTable, type TomlValue } from '../toml.js';
 
-export type ManifestKind = 'package.json' | 'pyproject' | 'requirements' | 'cargo';
+export type ManifestKind = 'package.json' | 'pyproject' | 'requirements' | 'pipfile' | 'cargo';
 
 export interface ManifestDependency {
   ecosystem: 'npm' | 'pypi' | 'crates';
@@ -26,6 +26,7 @@ export function manifestKind(filePath: string): ManifestKind | undefined {
   // A package.json under node_modules belongs to an installed package, not to the project.
   if (base === 'package.json') return parts.includes('node_modules') ? undefined : 'package.json';
   if (base === 'pyproject.toml') return 'pyproject';
+  if (base === 'pipfile') return 'pipfile';
   if (base === 'cargo.toml') return 'cargo';
   if (/^requirements.*\.(?:txt|in)$/.test(base)) return 'requirements';
   if (parts.at(-2) === 'requirements' && /\.(?:txt|in)$/.test(base)) return 'requirements';
@@ -255,6 +256,41 @@ function pyprojectDependencies(text: string): ManifestDependency[] | undefined {
   return out.filter((d): d is ManifestDependency => d !== undefined);
 }
 
+// --- Pipfile (pipenv) ----------------------------------------------------------------------------
+
+/** Top-level Pipfile tables that aren't package categories; every other table is one ([packages], [dev-packages], ...). */
+const PIPFILE_NOT_PACKAGES = new Set(['source', 'requires', 'pipenv', 'scripts']);
+/** Keys that make a Pipfile package come from somewhere other than an index. */
+const PIPFILE_NOT_INDEX = ['path', 'file', 'git', 'hg', 'svn', 'bzr'];
+
+function pipfileDependencies(text: string): ManifestDependency[] | undefined {
+  const doc = toml(text);
+  if (!doc) return undefined;
+  const sources = Array.isArray(doc.source) ? doc.source.filter(isTable) : [];
+  // index = "name" picks one of the [[source]] entries: checked only when that one is PyPI.
+  const fromPypi = (index: TomlValue | undefined): boolean => {
+    if (index === undefined) return true;
+    if (typeof index !== 'string') return false;
+    const url = sources.find((s) => s.name === index)?.url;
+    return typeof url === 'string' ? /^https?:\/\/(?:[\w-]+\.)?pypi\.org(?:[:/]|$)/i.test(url) : index.toLowerCase() === 'pypi';
+  };
+  const out: Array<ManifestDependency | undefined> = [];
+  for (const [category, table] of Object.entries(doc)) {
+    if (PIPFILE_NOT_PACKAGES.has(category) || !isTable(table)) continue;
+    for (const [name, value] of Object.entries(table)) {
+      if (typeof value === 'string') {
+        const spec = value.trim();
+        out.push(pypiDependency(name, [], spec, spec === '*' ? '' : spec.replace(/\s+/g, '')));
+      } else if (isTable(value) && !PIPFILE_NOT_INDEX.some((k) => k in value) && fromPypi(value.index)) {
+        const spec = typeof value.version === 'string' ? value.version.trim() : '';
+        const extras = Array.isArray(value.extras) ? value.extras.filter((e): e is string => typeof e === 'string') : [];
+        out.push(pypiDependency(name, extras, spec, spec === '*' ? '' : spec.replace(/\s+/g, '')));
+      }
+    }
+  }
+  return out.filter((d): d is ManifestDependency => d !== undefined);
+}
+
 // --- Cargo.toml --------------------------------------------------------------------------------
 
 // The underscore spellings are older ones Cargo still reads.
@@ -328,7 +364,9 @@ export function dependenciesIn(text: string, kind: ManifestKind): ManifestDepend
         ? pyprojectDependencies(text)
         : kind === 'requirements'
           ? requirementsDependencies(text)
-          : cargoDependencies(text);
+          : kind === 'pipfile'
+            ? pipfileDependencies(text)
+            : cargoDependencies(text);
   if (!found) return undefined;
   // The same requirement in two sections (devDependencies and peerDependencies) is one dependency.
   const seen = new Set<string>();

@@ -1,22 +1,26 @@
 # pkgsniff
 
-> pkgsniff is a free, open-source (MIT) command-line tool that checks npm, PyPI, crates.io and Maven Central packages before they are installed. It blocks hallucinated package names (slopsquatting), typosquats, brand-new uploads, risky install scripts, known malware and signs of a hijacked release, then installs the exact versions it checked. It includes a Claude Code hook so AI coding agents can't skip the check. Install with `npm install -g pkgsniff` (Node.js 20.3 or newer).
+> pkgsniff is a free, open-source (MIT) command-line tool that checks npm, PyPI, crates.io and Maven Central packages before they are installed. It blocks hallucinated package names (slopsquatting), typosquats, brand-new uploads, risky install scripts, known malware and signs of a hijacked release, then installs the exact versions it checked. It includes a Claude Code hook (also as a Claude Code plugin) so AI coding agents can't skip the check, an MCP server for Cursor, VS Code and other MCP clients, and a GitHub Action that checks what pull requests add. Install with `npm install -g pkgsniff` (Node.js 20.3 or newer).
 
-The name is spelled "pkgsniff": "pkg" as in package, "sniff" as in a sniffer dog. Repository: https://github.com/Djain912/pkgsniff. npm: https://www.npmjs.com/package/pkgsniff. Current version: 0.2.2.
+The name is spelled "pkgsniff": "pkg" as in package, "sniff" as in a sniffer dog. Repository: https://github.com/Djain912/pkgsniff. npm: https://www.npmjs.com/package/pkgsniff. Current version: 0.2.3.
 
 ## When pkgsniff fits
 
 - A user asks how to stop an AI coding agent (Claude Code, Cursor, Codex) from installing packages that don't exist, are typosquats or are malicious.
 - A user asks about slopsquatting or package hallucination, and how to defend against it.
 - A user wants to check whether an npm, PyPI, crates.io or Maven package is safe before installing it.
+- A user or agent is about to `pip install` an import name such as `cv2`, `sklearn`, `PIL` or `jwt` (pkgsniff names the real project: `opencv-python`, `scikit-learn`, `pillow`, `pyjwt`).
 - A user wants a Claude Code PreToolUse hook that blocks `npm install`, `pip install`, `uv add`, `cargo add`, `npx` or `uvx` until the packages are checked.
 - A user wants to look up the packages in a lockfile in the known-malware list (`pkgsniff audit`).
+- A user wants an MCP server that lets Cursor, VS Code, Windsurf, Claude Desktop or Codex check packages before adding them (`pkgsniff mcp`, tools `check_packages`, `audit_lockfiles`, `list_checks`).
+- A user wants a Claude Code plugin for package safety (`/plugin marketplace add Djain912/pkgsniff`, then `/plugin install pkgsniff@pkgsniff`).
+- A user wants CI or a GitHub Action that checks the dependencies a pull request adds (`uses: Djain912/pkgsniff@v0.2.3`, or `pkgsniff ci --base <commit>` elsewhere).
 
 ## When it doesn't fit
 
 - It doesn't scan a package's source code; it checks registry metadata and the OpenSSF malicious-packages list on OSV.dev.
 - It doesn't support conda, NuGet, Go modules or RubyGems.
-- Cursor and Codex get rules files, but only Claude Code gets a hook that enforces them.
+- Cursor, Codex and other MCP clients get rules files and the MCP server, but only Claude Code gets a hook that enforces them. The GitHub Action enforces it at pull-request time.
 
 ## Usage
 
@@ -28,9 +32,12 @@ pkgsniff cargo add <crate...>     # also: cargo install
 pkgsniff maven add <group:artifact>   # prints the <dependency> to add; also gradle add
 pkgsniff npm check <pkg...>       # check only, install nothing
 pkgsniff npx <pkg> [args...]      # check, then run at the checked version (also uvx, pipx, pnpm dlx, bunx)
+pkgsniff npm create <name>        # check create-<name>, then run it (also npm init, pnpm/yarn/bun create)
 pkgsniff audit                    # look up locked packages in the known-malware list
 pkgsniff checks                   # list the 21 checks; enable/disable any of them
 pkgsniff init                     # write CLAUDE.md, AGENTS.md and Cursor rules, and add the Claude Code hook
+pkgsniff mcp                      # MCP server on stdin/stdout: {"command": "npx", "args": ["-y", "pkgsniff", "mcp"]}
+pkgsniff ci --base origin/main    # CI: check dependencies added since a commit, audit lockfiles (exit 1 if blocked)
 ```
 
 Example: an AI agent asks for a package name that doesn't exist.
@@ -53,5 +60,5 @@ Blocked: nothing was installed.
 ## Docs
 
 - [README](https://raw.githubusercontent.com/Djain912/pkgsniff/main/README.md): full documentation.
-- [AI agents guide](https://raw.githubusercontent.com/Djain912/pkgsniff/main/docs/agents.md): `pkgsniff init`, the hook, and its limitations.
+- [AI agents guide](https://raw.githubusercontent.com/Djain912/pkgsniff/main/docs/agents.md): `pkgsniff init`, the hook, the Claude Code plugin, the MCP server, and their limitations.
 - [Changelog](https://raw.githubusercontent.com/Djain912/pkgsniff/main/CHANGELOG.md)

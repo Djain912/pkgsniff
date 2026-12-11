@@ -1,4 +1,5 @@
 import { combineVerdicts, evaluate, verdictOf, wantsExtendedNames } from './checks.js';
+import { importNameHint } from './import-names.js';
 import { osvFindings, osvWanted, startOsv, type OsvResult } from './osv.js';
 import { matchesPrivateName, privateScopeOf } from './private-names.js';
 import {
@@ -100,6 +101,20 @@ async function privateReport(
   };
 }
 
+/**
+ * "pip install bs4" installs a placeholder that depends on beautifulsoup4, which is fine; telling
+ * it from a different project under an import name needs its dependencies. PyPI's come with a
+ * separate request, made only for these few names.
+ */
+async function loadImportNameDependencies(adapter: EcosystemAdapter, facts: PackageFacts, ctx: LookupContext): Promise<void> {
+  if (facts.ecosystem !== 'pypi' || !facts.exists || facts.version === undefined || ctx.nested) return;
+  if (!ctx.policy.checks.has('name-similarity') || facts.release?.dependencies !== undefined) return;
+  if (importNameHint(facts.name)?.kind !== 'package') return;
+  const deps = await adapter.dependenciesOf?.(facts, facts.version, ctx);
+  if (deps === undefined) return;
+  facts.release = { ...(facts.release ?? { version: facts.version }), dependencies: deps };
+}
+
 async function checkOne(
   adapter: EcosystemAdapter,
   request: PackageRequest,
@@ -120,7 +135,8 @@ async function checkOne(
       verdict: 'block',
     };
   }
-  const findings = evaluate(facts, ctx.policy, ctx.now, adapter.popularNames, await extendedFor(adapter, facts, ctx.policy));
+  await loadImportNameDependencies(adapter, facts, ctx);
+  const findings = evaluate(facts, ctx.policy, ctx.now, adapter.popularNames, await extendedFor(adapter, facts, ctx.policy), !ctx.nested);
   // The known-malware answer and the dependency checks are awaited together, not one after the other.
   const known = async (): Promise<Finding[]> => {
     if (!facts.exists || facts.version === undefined || !osvWanted(ctx.policy)) return [];
