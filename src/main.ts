@@ -1,17 +1,13 @@
 import { HELP, parseArgs, splitArgs, type ParsedArgs } from './args.js';
 import { defaultCacheDir, FileCache } from './cache.js';
-import { DEFAULT_POLICY } from './checks.js';
 import { detectProjects } from './detect.js';
 import { checkPackages } from './guard.js';
-import { httpGet } from './http.js';
 import type { ChangeAction } from './init/init.js';
 import { formatCommand, runCommand } from './install.js';
 import { renderReport, toJson } from './report.js';
-import { CLIENTS, ecosystemOf, UsageError, type Client, type Command, type Ecosystem, type EcosystemAdapter, type LookupContext } from './types.js';
+import { adapterFor, configFor, lookupContext, policyFor } from './setup.js';
+import { CLIENTS, ecosystemOf, UsageError, type Client, type Command } from './types.js';
 import { VERSION } from './version.js';
-
-const REQUEST_TIMEOUT_MS = 10_000;
-const REGISTRY_ENV: Partial<Record<Ecosystem, string>> = { npm: 'PKGSNIFF_NPM_REGISTRY', pypi: 'PKGSNIFF_PYPI_INDEX' };
 
 const out = (text: string) => process.stdout.write(`${text}\n`);
 const err = (text: string) => process.stderr.write(`${text}\n`);
@@ -21,30 +17,7 @@ const usage = (client: Client) =>
 /** "cargo add a@=1, then cargo add --quiet a@1". */
 const describe = (cmds: Command[]): string => cmds.map(formatCommand).join(', then ');
 
-/** Loads only the adapter the command needs: each pulls in its own parsers and libraries. */
-async function adapterFor(client: Client, cwd: string, passthrough: string[]): Promise<EcosystemAdapter> {
-  const ecosystem = ecosystemOf(client);
-  if (ecosystem === 'npm') return (await import('./adapters/npm.js')).npmAdapter;
-  if (ecosystem === 'maven') return (await import('./adapters/maven.js')).createMavenAdapter(cwd);
-  if (ecosystem === 'crates') {
-    const { installedRust, projectRustVersion } = await import('./rust.js');
-    const { createCratesAdapter } = await import('./adapters/crates.js');
-    const mode = client === 'cargo-install' ? 'install' : 'add';
-    // Like Cargo: versions are picked for the project's rust-version (cargo add), else the installed rustc.
-    const ignore = passthrough.includes('--ignore-rust-version');
-    const declared = mode === 'add' && !ignore ? projectRustVersion(cwd) : undefined;
-    let rust: Promise<string | undefined> | undefined;
-    const rustVersion = (ctx: LookupContext) =>
-      (rust ??= ignore ? Promise.resolve(undefined) : declared ? Promise.resolve(declared) : installedRust(ctx.cache, ctx.now));
-    return createCratesAdapter({ mode, rustVersion });
-  }
-  // Python starts while the adapter loads.
-  const { findPython, pythonVersion } = await import('./python.js');
-  const python = findPython(cwd);
-  const version = pythonVersion(python);
-  const { createPypiAdapter } = await import('./adapters/pypi.js');
-  return createPypiAdapter({ python, pythonVersion: version, platform: process.platform, arch: process.arch });
-}
+const useColor = () => process.stdout.isTTY === true && !process.env.NO_COLOR && process.env.TERM !== 'dumb';
 
 /** The package manager to use: named on the command line, or the project's only one. */
 function chooseClient(named: Client | undefined, cwd: string): Client {
@@ -71,7 +44,13 @@ async function runInit(parsed: Extract<ParsedArgs, { command: 'init' }>): Promis
   const cwd = process.cwd();
   const projects = detectProjects(cwd);
   const clients: Client[] = projects.length > 0 ? projects.map((p) => p.client) : ['npm', 'pip'];
-  const changes = planInit(cwd, { targets: parsed.targets, hook: parsed.hook, clients });
+  let manifestEdits = true;
+  try {
+    manifestEdits = configFor(cwd, parsed.options).checks.has('hook-manifest-edits');
+  } catch {
+    // a broken config file is reported by the commands that use it
+  }
+  const changes = planInit(cwd, { targets: parsed.targets, hook: parsed.hook, clients, manifestEdits });
   const dry = parsed.options.dryRun;
   if (!dry) applyInit(cwd, changes);
 
@@ -118,6 +97,12 @@ export async function main(argv: string[]): Promise<number> {
       else out(`pkgsniff: removed ${cache.clear()} cached entries from ${cache.dir}`);
       return 0;
     }
+    case 'checks':
+      return (await import('./checks-command.js')).runChecksCommand(parsed, process.cwd(), { out, color: useColor() });
+    case 'audit':
+      return (await import('./audit/audit.js')).runAudit(parsed, process.cwd(), { out, err, color: useColor() });
+    case 'run':
+      return runTool(parsed);
   }
 
   const { options } = parsed;
@@ -125,6 +110,7 @@ export async function main(argv: string[]): Promise<number> {
   const client = chooseClient(parsed.client, cwd);
   const ecosystem = ecosystemOf(client);
   const { specs, passthrough, registry } = splitArgs(parsed.command, client, parsed.args);
+  const config = configFor(cwd, options);
   const adapter = await adapterFor(client, cwd, passthrough);
   const requests = specs.map((spec) => adapter.parseSpec(spec));
   // With --json, stdout carries only the JSON report.
@@ -152,21 +138,13 @@ export async function main(argv: string[]): Promise<number> {
     return runCommands(cmds, options.json);
   }
 
-  const now = new Date();
-  const result = await checkPackages(adapter, requests, {
-    now,
-    policy: { ...DEFAULT_POLICY, strict: options.strict, relaxed: options.relaxed },
-    fetch: httpGet,
-    registry: registry ?? (REGISTRY_ENV[ecosystem] ? process.env[REGISTRY_ENV[ecosystem]] : undefined),
-    timeoutMs: REQUEST_TIMEOUT_MS,
-    cache: options.noCache ? undefined : new FileCache(defaultCacheDir()),
-  });
+  const ctx = lookupContext(ecosystem, policyFor(options, config), { cwd, registry, noCache: options.noCache });
+  const result = await checkPackages(adapter, requests, ctx);
 
   if (options.json) {
     out(JSON.stringify(toJson(result), null, 2));
   } else {
-    const color = process.stdout.isTTY === true && !process.env.NO_COLOR && process.env.TERM !== 'dumb';
-    out(renderReport(result, { color, now, mode: parsed.command }));
+    out(renderReport(result, { color: useColor(), now: ctx.now, mode: parsed.command }));
   }
 
   if (result.verdict === 'block') return 1;
@@ -186,6 +164,38 @@ ${adapter.instructions(items, passthrough, client)}`);
   }
   say(`Running: ${describe(cmds)}\n`);
   return runCommands(cmds, options.json);
+}
+
+/** pkgsniff npx / uvx / pipx ...: check the tool's package, then run it at the version checked. */
+async function runTool(parsed: Extract<ParsedArgs, { command: 'run' }>): Promise<number> {
+  const { options } = parsed;
+  const cwd = process.cwd();
+  const { planRun } = await import('./run-tools.js');
+  const plan = planRun(parsed.tool, parsed.args, cwd);
+  const say = options.json ? err : out;
+  if (plan.local) {
+    say(`pkgsniff: running the project's own ${plan.local.bin}; it was checked when it was installed.`);
+    if (options.dryRun) {
+      say(`Would run: ${formatCommand(plan.local.command)}`);
+      return 0;
+    }
+    return runCommands([plan.local.command], options.json);
+  }
+  const config = configFor(cwd, options);
+  const adapter = await adapterFor(plan.client, cwd);
+  const requests = plan.specs.map((spec) => adapter.parseSpec(spec));
+  const ctx = lookupContext(adapter.ecosystem, policyFor(options, config), { cwd, noCache: options.noCache });
+  const result = await checkPackages(adapter, requests, ctx);
+  if (options.json) out(JSON.stringify(toJson(result), null, 2));
+  else out(renderReport(result, { color: useColor(), now: ctx.now, mode: 'install' }));
+  if (result.verdict === 'block') return 1;
+  const cmd = plan.build(result.reports.map((r) => r.installSpec!));
+  if (options.dryRun) {
+    say(`Would run: ${formatCommand(cmd)}`);
+    return 0;
+  }
+  say(`Running: ${formatCommand(cmd)}\n`);
+  return runCommands([cmd], options.json);
 }
 
 /** Runs the commands in order, stopping at the first that fails. */

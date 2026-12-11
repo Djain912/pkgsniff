@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { loadSoon, prerelease, rcompare, satisfies, valid } from '../semver.js';
+import { loadSoon, lt, prerelease, rcompare, satisfies, valid } from '../semver.js';
 import { CRATES_MOST_DOWNLOADED_NAMES, CRATES_POPULAR_NAMES } from '../data/crates-popular.js';
 import { cargoRange, crateKey, parseCrateSpec, type CargoMode } from './crate-spec.js';
 import { parseToml, tableAt, type TomlTable } from '../toml.js';
@@ -13,8 +13,10 @@ import {
   type LookupContext,
   type PackageFacts,
   type PackageRequest,
+  type ReleaseFacts,
 } from '../types.js';
 import {
+  cooldownOf,
   errorText,
   fetchCount,
   fetchDoc,
@@ -47,6 +49,11 @@ const utf8 = new TextDecoder();
 export const CRATES_POPULAR: ReadonlySet<string> = new Set(CRATES_POPULAR_NAMES.map(crateKey));
 /** crates.io's download-count API takes about a second; for these its answer is never in doubt. */
 export const CRATES_MOST_DOWNLOADED: ReadonlySet<string> = new Set(CRATES_MOST_DOWNLOADED_NAMES.map(crateKey));
+
+let extendedKeys: Promise<ReadonlySet<string>> | undefined;
+/** The long list of widely used crates, compared the way crates.io does (case and - vs _ ignored). */
+const cratesExtendedKeys = (): Promise<ReadonlySet<string>> =>
+  (extendedKeys ??= import('../data/crates-extended.js').then((m) => new Set([...m.cratesExtended()].map(crateKey))));
 const MOST_DOWNLOADED_NOTE = 'one of the 400 most downloaded crates';
 
 /** Where a crate's file lives in the sparse index: se/rd/serde, 3/s/syn, 2/cc. */
@@ -65,6 +72,8 @@ export interface CrateRelease {
   rustVersion?: string;
   /** sha256 of the .crate file; Cargo checks downloads against it, and so does pkgsniff. */
   cksum?: string;
+  /** crates.io dependencies it builds with (normal and build, not dev): real crate name -> requirement. */
+  deps?: Record<string, string>;
 }
 
 export interface CrateIndex {
@@ -73,7 +82,19 @@ export interface CrateIndex {
   releases: Record<string, CrateRelease>;
 }
 
-/** The index file is one JSON line per version; dependency and feature lists are dropped. */
+/** crates.io dependencies of one index entry; renamed ones under their real name, other registries left out. */
+function depsOf(entry: Record<string, unknown>): Record<string, string> | undefined {
+  if (!Array.isArray(entry.deps)) return undefined;
+  const out: Record<string, string> = {};
+  for (const d of entry.deps as Array<Record<string, unknown>>) {
+    if (d?.kind === 'dev' || (typeof d?.registry === 'string' && d.registry !== '')) continue;
+    const name = typeof d?.package === 'string' ? d.package : d?.name;
+    if (typeof name === 'string' && typeof d?.req === 'string') out[name] = d.req;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** The index file is one JSON line per version; feature lists are dropped, dependencies kept for the dependency checks. */
 export function slimCrateIndex(text: string): CrateIndex {
   let name = '';
   const releases: Record<string, CrateRelease> = {};
@@ -87,6 +108,8 @@ export function slimCrateIndex(text: string): CrateIndex {
     if (e.yanked === true) r.yanked = true;
     if (typeof e.rust_version === 'string') r.rustVersion = e.rust_version;
     if (typeof e.cksum === 'string') r.cksum = e.cksum;
+    const deps = depsOf(e);
+    if (deps) r.deps = deps;
     releases[e.vers] = r;
   }
   if (name === '') throw new Error('index file without a crate name');
@@ -157,6 +180,8 @@ export interface BuildInfo {
   /** Native library it links (package.links). */
   links?: string;
   procMacro: boolean;
+  /** Size of the .crate archive in bytes. */
+  size?: number;
   /** A Cargo.toml in the archive could not be read; treated as running a build script. */
   unreadable?: boolean;
 }
@@ -382,6 +407,52 @@ function scriptsOf(info: BuildInfo): Record<string, string> {
   return out;
 }
 
+/** The release before `version` in version order (a stable one for a stable release). */
+export function previousCrateVersion(index: CrateIndex, version: string): string | undefined {
+  const stable = prerelease(version) === null;
+  return Object.keys(index.releases)
+    .filter((v) => lt(v, version) && (!stable || prerelease(v) === null))
+    .sort(rcompare)[0];
+}
+
+/** What the takeover and dependency checks compare, from the index alone. */
+export function crateHistory(
+  index: CrateIndex,
+  version: string,
+  build?: BuildInfo,
+): Pick<PackageFacts, 'release' | 'previous' | 'lastReleaseBefore' | 'releaseCount'> {
+  const describe = (v: string): ReleaseFacts => {
+    const r: ReleaseFacts = { version: v };
+    const t = index.releases[v]?.pubtime;
+    if (t) r.publishedAt = new Date(t);
+    r.dependencies = index.releases[v]?.deps ?? {};
+    return r;
+  };
+  const out: ReturnType<typeof crateHistory> = { release: describe(version), releaseCount: Object.keys(index.releases).length };
+  if (build?.size !== undefined) out.release!.size = build.size;
+  const before = previousCrateVersion(index, version);
+  if (before !== undefined) out.previous = describe(before);
+  const at = out.release!.publishedAt?.getTime();
+  if (at !== undefined) {
+    let last: number | undefined;
+    for (const [v, r] of Object.entries(index.releases)) {
+      const t = r.pubtime ? Date.parse(r.pubtime) : Number.NaN;
+      if (v !== version && t < at && (last === undefined || t > last)) last = t;
+    }
+    if (last !== undefined) out.lastReleaseBefore = new Date(last);
+  }
+  return out;
+}
+
+/** A dependency as the index lists it (a Cargo requirement). */
+export function crateDependencyRequest(name: string, requirement: string): PackageRequest | undefined {
+  try {
+    return parseCrateSpec(requirement.trim() === '' || requirement.trim() === '*' ? name : `${name}@${requirement}`, 'add');
+  } catch {
+    return undefined;
+  }
+}
+
 function earliestPublish(index: CrateIndex): Date | undefined {
   let min = Number.POSITIVE_INFINITY;
   for (const r of Object.values(index.releases)) {
@@ -459,24 +530,31 @@ export function createCratesAdapter(env: CratesEnv): EcosystemAdapter {
     const hit = ctx.cache?.get<BuildInfo>(key);
     if (hit) return { info: hit.value, cached: true };
     const archive = await downloadCrate(ctx, index.name, version, index.releases[version]?.cksum);
-    const info = await inspectCrate(archive, index.name, version);
+    const info = { ...(await inspectCrate(archive, index.name, version)), size: archive.byteLength };
     ctx.cache?.set(key, info, ctx.now);
     return { info, cached: false };
   }
 
   async function lookup(req: PackageRequest, ctx: LookupContext): Promise<PackageFacts> {
-    const cooldownMs = ctx.policy.versionCooldownHours * HOUR;
+    const cooldownMs = cooldownOf(ctx.policy);
     const rust = env.rustVersion(ctx);
     loadSoon(); // needed to pick the version; loads while the index answers
     const docKey = `crates:index:${crateKey(req.name)}`;
     const cached = ctx.cache?.get<DocEntry<CrateIndex>>(docKey)?.value;
     const knownName = cached?.status === 'found' ? cached.doc.name : undefined;
 
+    // The takeover checks compare with the version before; its archive is read at the same time.
+    const comparing =
+      !ctx.nested && (ctx.policy.checks.has('new-install-script') || ctx.policy.checks.has('size-jump'));
     // Picking the version and reading its archive start as soon as the index is in,
     // alongside the slower download-count request.
     const examine = async (index: CrateIndex) => {
       const res = resolveCrateVersion(index, req.range, env.mode, ctx.now, cooldownMs, await rust);
-      return { res, build: res.version === undefined ? undefined : await buildInfo(ctx, index, res.version) };
+      if (res.version === undefined) return { res };
+      const before = comparing ? previousCrateVersion(index, res.version) : undefined;
+      // A failure to read the older archive only means there is nothing to compare with.
+      const earlier = before === undefined ? undefined : buildInfo(ctx, index, before).catch(() => undefined);
+      return { res, build: await buildInfo(ctx, index, res.version), before, earlier: await earlier };
     };
     let examined: ReturnType<typeof examine> | undefined;
     const mostDownloaded = CRATES_MOST_DOWNLOADED.has(crateKey(req.name));
@@ -516,7 +594,7 @@ export function createCratesAdapter(env: CratesEnv): EcosystemAdapter {
     if (mostDownloaded) facts.knownPopular = MOST_DOWNLOADED_NOTE;
 
     facts.createdAt = earliestPublish(index);
-    const { res, build } = await (examined ?? examine(index));
+    const { res, build, before, earlier } = await (examined ?? examine(index));
     if (res.version === undefined) {
       facts.unresolvable = res.reason;
       return facts;
@@ -529,6 +607,13 @@ export function createCratesAdapter(env: CratesEnv): EcosystemAdapter {
       facts.installScripts = scriptsOf(build.info);
       if (!build.cached) facts.fromCache = false;
     }
+    Object.assign(facts, crateHistory(index, res.version, build?.info));
+    if (before !== undefined && facts.previous) {
+      if (earlier) {
+        facts.previous.installScripts = scriptsOf(earlier.info);
+        if (earlier.info.size !== undefined) facts.previous.size = earlier.info.size;
+      }
+    }
     return facts;
   }
 
@@ -537,6 +622,8 @@ export function createCratesAdapter(env: CratesEnv): EcosystemAdapter {
     popularNames: CRATES_POPULAR,
     parseSpec: (raw) => parseCrateSpec(raw, env.mode),
     lookup,
+    extendedNames: cratesExtendedKeys,
+    dependencyRequest: crateDependencyRequest,
     pinnedSpec(_request, facts) {
       if (facts.version === undefined) throw new Error(`No resolved version for ${facts.name}`);
       // cargo install takes a bare version as exact; cargo add needs "=".

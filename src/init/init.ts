@@ -20,6 +20,8 @@ export interface InitSettings {
   hook: HookPlacement;
   /** Package managers the rules should name, e.g. ["pnpm", "uv"]. */
   clients: Client[];
+  /** Watch file edits to package manifests too (the hook-manifest-edits check). Default true. */
+  manifestEdits?: boolean;
 }
 
 /** Windows PowerShell 5.1's ">" writes UTF-16LE with a byte order mark; such files are kept in UTF-16LE. */
@@ -84,7 +86,7 @@ function covers(matcher: unknown, tools: string[]): boolean {
  * Adds the PreToolUse hook to a Claude Code settings file for `tools`, keeping everything
  * else in it. An pkgsniff hook that is already there gets any tools it is missing.
  */
-export function mergeHook(existing: string | undefined, tools: string[] = hookTools([])): HookResult {
+export function mergeHook(existing: string | undefined, tools: string[] = hookTools([], false)): HookResult {
   const manual = 'add the hook by hand (see the README)';
   let settings: Json = {};
   if (existing !== undefined && existing.trim() !== '') {
@@ -148,7 +150,7 @@ export function planInit(cwd: string, settings: InitSettings): FileChange[] {
   if (settings.hook !== 'none') {
     const file = settings.hook === 'local' ? '.claude/settings.local.json' : '.claude/settings.json';
     const existing = read(cwd, file);
-    const result = mergeHook(existing, hookTools(settings.clients));
+    const result = mergeHook(existing, hookTools(settings.clients, settings.manifestEdits ?? true));
     const note =
       result.note ??
       (settings.hook === 'local' ? 'hook for you only; keep this file out of git' : 'hook blocks installs that skip pkgsniff');

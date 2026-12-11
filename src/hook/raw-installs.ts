@@ -1,11 +1,14 @@
 import { parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parsePypiSpec } from '../adapters/pypi.js';
-import { VALUE_FLAGS } from '../args.js';
+import { runToolAt, VALUE_FLAGS } from '../args.js';
+import { planRun } from '../run-tools.js';
 import { CLIENTS, ecosystemOf, type Client, type PackageRequest } from '../types.js';
 
-/** A package install in a shell command that bypasses pkgsniff. */
+/** A package install, one-off tool run or update in a shell command that bypasses pkgsniff. */
 export interface RawInstall {
+  /** install: adds packages; run: downloads and runs a tool (npx, uvx); update: moves dependencies to newer versions. */
+  kind: 'install' | 'run' | 'update';
   client: Client;
   /** The offending part of the command, re-joined. */
   segment: string;
@@ -13,6 +16,24 @@ export interface RawInstall {
   /** The pkgsniff command to run instead. */
   suggestion: string;
 }
+
+export interface RawInstallOptions {
+  /** Folder the command runs in, to see whether npx would use a binary the project already has. */
+  cwd?: string;
+  /** Flag npx, pnpm dlx, yarn dlx, bunx, uvx, uv tool and pipx (hook-run-tools; default true). */
+  runTools?: boolean;
+  /** Flag npm update, poetry update, cargo update and similar (hook-updates; default false). */
+  updates?: boolean;
+}
+
+/** Update subcommands per package manager. */
+const UPDATE_COMMANDS: Partial<Record<Client, ReadonlySet<string>>> = {
+  npm: new Set(['update', 'up', 'upgrade', 'udpate']),
+  pnpm: new Set(['update', 'up', 'upgrade']),
+  yarn: new Set(['upgrade', 'up', 'upgrade-interactive']),
+  bun: new Set(['update']),
+  poetry: new Set(['update']),
+};
 
 /** Subcommands that add packages, per package manager. */
 const ADD_COMMANDS: Record<Client, ReadonlySet<string>> = {
@@ -241,15 +262,107 @@ function runnerCommand(words: string[]): string[] | undefined {
   return undefined;
 }
 
-function analyze(words: string[]): RawInstall | undefined {
+/** npx, pnpm dlx, uvx, pipx...: downloads a package and runs it straight away. */
+function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | undefined {
+  const run = runToolAt([programName(words[0]!), ...words.slice(1, 3)]);
+  if (!run) return undefined;
+  const args = words.slice(run.length);
+  const npmFamily = run.tool === 'npx' || run.tool === 'bunx' || run.tool === 'pnpm-dlx' || run.tool === 'yarn-dlx';
+  // npx --no (--no-install) only ever runs what is already installed.
+  if (npmFamily && args.some((a) => a === '--no' || a === '--no-install' || a === '--offline')) return undefined;
+  let packages: string[] = [];
+  try {
+    const plan = planRun(run.tool, args, opts.cwd ?? process.cwd());
+    if (plan.local) return undefined; // the project's own copy, checked when it was installed
+    // "npx pkgsniff npm install x": pkgsniff itself, which then checks x.
+    if (plan.specs.length === 1 && /^pkgsniff(?:@|$)/.test(plan.specs[0]!)) return undefined;
+    packages = plan.specs;
+  } catch {
+    // Unusual flags (-c, a registry): still not checked, so still blocked; pkgsniff explains what it supports.
+  }
+  const segment = words.join(' ');
+  return {
+    kind: 'run',
+    client: npmFamily ? 'npm' : 'pip',
+    segment,
+    packages,
+    suggestion: ['pkgsniff', ...words.slice(0, run.length).map(programName), ...args].map(shellWord).join(' '),
+  };
+}
+
+/** Values of a flag that can repeat ("-P a -P b", "--upgrade-package=a"). */
+function flagValues(flags: string[], names: string[]): string[] {
+  const out: string[] = [];
+  for (let k = 0; k < flags.length; k++) {
+    const f = flags[k]!;
+    const eq = f.indexOf('=');
+    const name = eq === -1 ? f : f.slice(0, eq);
+    if (!names.includes(name)) continue;
+    const value = eq === -1 ? flags[k + 1] : f.slice(eq + 1);
+    if (value !== undefined && !value.startsWith('-')) out.push(value);
+  }
+  return out;
+}
+
+/** npm update, poetry update, uv lock --upgrade, cargo update...: new versions, unchecked. */
+function analyzeUpdate(words: string[]): RawInstall | undefined {
+  const program = programName(words[0]!);
+  const rest = words.slice(1);
+  let client: Client | undefined;
+  let packages: string[] = [];
+  if (program === 'cargo') {
+    const args = rest[0]?.startsWith('+') ? rest.slice(1) : rest;
+    const { flags, positional } = splitWords(args, new Set([...VALUE_FLAGS.cargo, '--precise']));
+    if (positional[0] !== 'update') return undefined;
+    client = 'cargo';
+    packages = [...positional.slice(1), ...flagValues(flags, ['-p', '--package'])];
+  } else if (program === 'uv') {
+    const { flags, positional } = splitWords(rest, VALUE_FLAGS.uv);
+    if (positional[0] !== 'lock' && positional[0] !== 'sync') return undefined;
+    const named = flagValues(flags, ['-P', '--upgrade-package']);
+    if (named.length === 0 && !flags.some((f) => f === '-U' || f === '--upgrade')) return undefined;
+    client = 'uv';
+    packages = named;
+  } else {
+    const found = identify(words[0]!, rest);
+    if (!found) return undefined;
+    const updates = UPDATE_COMMANDS[found.client];
+    const { positional } = splitWords(found.rest, VALUE_FLAGS[found.client]);
+    if (!updates || !updates.has(positional[0] ?? '')) return undefined;
+    client = found.client;
+    packages = positional.slice(1);
+  }
+  const { display, addVerb } = CLIENTS[client];
+  const pm = ['pkgsniff', ...display.split(' '), addVerb];
+  return {
+    kind: 'update',
+    client,
+    segment: words.join(' '),
+    packages,
+    suggestion:
+      packages.length > 0
+        ? [...pm, ...packages].map(shellWord).join(' ')
+        : `${pm.join(' ')} <package>   (for each dependency to update; pkgsniff picks the newest version that passes)`,
+  };
+}
+
+function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | undefined {
   let i = 0;
   while (i < words.length && (WRAPPERS.has(words[i]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!))) i++;
   const program = words[i];
   if (program === undefined) return undefined;
   const inner = runnerCommand(words.slice(i));
   if (inner) {
-    const found = analyze(inner);
+    const found = analyze(inner, opts);
     return found && { ...found, segment: words.slice(i).join(' ') };
+  }
+  if (opts.runTools !== false) {
+    const run = analyzeRun(words.slice(i), opts);
+    if (run) return run;
+  }
+  if (opts.updates) {
+    const update = analyzeUpdate(words.slice(i));
+    if (update) return update;
   }
   const found = identify(program, words.slice(i + 1));
   if (!found) return undefined;
@@ -279,6 +392,7 @@ function analyze(words: string[]): RawInstall | undefined {
 
   const { display, addVerb } = CLIENTS[client];
   return {
+    kind: 'install',
     client,
     segment: words.slice(i).join(' '),
     packages,
@@ -286,9 +400,9 @@ function analyze(words: string[]): RawInstall | undefined {
   };
 }
 
-/** Every package install in `command` that doesn't go through pkgsniff. */
-export function findRawInstalls(command: string): RawInstall[] {
+/** Every package install (and tool run, and update when asked) in `command` that doesn't go through pkgsniff. */
+export function findRawInstalls(command: string, opts: RawInstallOptions = {}): RawInstall[] {
   return splitCommands(command)
-    .map(analyze)
+    .map((words) => analyze(words, opts))
     .filter((x): x is RawInstall => x !== undefined);
 }

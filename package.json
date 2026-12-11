@@ -1,6 +1,6 @@
 {
   "name": "pkgsniff",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Checks packages before AI coding agents install them: blocks hallucinated, brand-new, lookalike and install-script packages on npm, PyPI, crates.io and Maven Central.",
   "type": "module",
   "bin": {
@@ -17,6 +17,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:live": "npm run build && vitest run --config vitest.live.config.ts",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "keywords": [

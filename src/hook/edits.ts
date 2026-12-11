@@ -5,9 +5,11 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { GuardResult } from '../guard.js';
-import type { PackageRequest } from '../types.js';
+import type { CheckId, Client, PackageRequest } from '../types.js';
 import { addedArtifacts, artifactsIn, buildFileKind, type BuildFileKind, type Declared } from './build-files.js';
 import type { HookOutcome } from './claude.js';
+import { hookChecks } from './hook-config.js';
+import { addedDependencies, manifestKind, type ManifestDependency } from './manifests.js';
 
 interface TextEdit {
   old_string?: unknown;
@@ -101,25 +103,126 @@ const defaultDeps: EditHookDeps = {
   read: (file) => readFileSync(file, 'utf8'),
   // Loaded only when an edit adds an artifact: most build-file edits don't, and they stay fast.
   async check(requests, cwd) {
-    const [{ createMavenAdapter }, { defaultCacheDir, FileCache }, { DEFAULT_POLICY }, { checkPackages }, { httpGet }] = await Promise.all([
+    const [{ createMavenAdapter }, { configFor, lookupContext, policyFor }, { checkPackages }] = await Promise.all([
       import('../adapters/maven.js'),
-      import('../cache.js'),
-      import('../checks.js'),
+      import('../setup.js'),
       import('../guard.js'),
-      import('../http.js'),
     ]);
-    return checkPackages(createMavenAdapter(cwd), requests, {
-      now: new Date(),
-      policy: DEFAULT_POLICY,
-      fetch: httpGet,
-      timeoutMs: 10_000,
-      cache: new FileCache(defaultCacheDir()),
-    });
+    let policy;
+    try {
+      policy = policyFor({ strict: false, relaxed: false }, configFor(cwd, { enable: [], disable: [], deep: false }));
+    } catch {
+      policy = (await import('../checks.js')).DEFAULT_POLICY;
+    }
+    return checkPackages(createMavenAdapter(cwd), requests, lookupContext('maven', policy, { cwd }));
   },
   privateGroups: privateGroups(),
 };
 
+/** The text of a manifest before and after an Edit, MultiEdit or Write; after is undefined when the edit doesn't apply. */
+function replay(event: EditEvent, read: (file: string) => string): { before: string; after?: string } {
+  const input = event.tool_input ?? {};
+  let before = '';
+  try {
+    before = lf(read(input.file_path as string));
+  } catch {
+    // a new file
+  }
+  if (event.tool_name === 'Write') return typeof input.content === 'string' ? { before, after: lf(input.content) } : { before };
+  const edits: TextEdit[] = event.tool_name === 'MultiEdit' && Array.isArray(input.edits) ? (input.edits as TextEdit[]) : [input];
+  let after: string | undefined = before;
+  for (const edit of edits) after = after === undefined ? undefined : apply(after, edit);
+  return after === undefined ? { before } : { before, after };
+}
+
+/** Dependencies an edit adds to package.json, pyproject.toml, requirements*.txt or Cargo.toml. */
+export function dependenciesAdded(event: EditEvent, read: (file: string) => string): ManifestDependency[] {
+  const file = event.tool_input?.file_path;
+  if (typeof file !== 'string') return [];
+  const kind = manifestKind(file);
+  if (!kind) return [];
+  const { before, after } = replay(event, read);
+  // An edit whose old text isn't in the file fails in Claude Code itself, so nothing is added.
+  return after === undefined ? [] : addedDependencies(before, after, kind);
+}
+
+const CHECK_CLIENT: Record<ManifestDependency['ecosystem'], Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo' };
+
+export interface ManifestHookDeps {
+  read(file: string): string;
+  checks(cwd: string): ReadonlySet<CheckId>;
+  check(client: Client, raws: string[], cwd: string): Promise<GuardResult>;
+}
+
+const manifestDeps: ManifestHookDeps = {
+  read: (file) => readFileSync(file, 'utf8'),
+  checks: hookChecks,
+  // Loaded only when an edit adds a dependency.
+  async check(client, raws, cwd) {
+    const [{ adapterFor, configFor, lookupContext, policyFor }, { checkPackages }] = await Promise.all([
+      import('../setup.js'),
+      import('../guard.js'),
+    ]);
+    let policy;
+    try {
+      policy = policyFor({ strict: false, relaxed: false }, configFor(cwd, { enable: [], disable: [], deep: false }));
+    } catch {
+      policy = (await import('../checks.js')).DEFAULT_POLICY;
+    }
+    // The package manager will install the newest matching version, however new: check that one.
+    const checks = new Set(policy.checks);
+    checks.delete('cooldown');
+    const adapter = await adapterFor(client, cwd);
+    const requests: PackageRequest[] = [];
+    for (const raw of raws) {
+      try {
+        requests.push(adapter.parseSpec(raw));
+      } catch {
+        // a spec pkgsniff can't read is left to the package manager
+      }
+    }
+    return checkPackages(adapter, requests, lookupContext(adapter.ecosystem, { ...policy, checks }, { cwd }));
+  },
+};
+
+/** The hook for edits to package manifests: dependencies the edit adds are checked first. */
+export async function decideManifestEdit(event: EditEvent, deps: ManifestHookDeps = manifestDeps): Promise<HookOutcome> {
+  const file = event.tool_input?.file_path as string;
+  const cwd = typeof event.cwd === 'string' ? event.cwd : path.dirname(file);
+  if (!deps.checks(cwd).has('hook-manifest-edits')) return { exitCode: 0, stderr: '' };
+  const added = dependenciesAdded(event, deps.read);
+  if (added.length === 0) return { exitCode: 0, stderr: '' };
+
+  const byEcosystem = new Map<ManifestDependency['ecosystem'], ManifestDependency[]>();
+  for (const d of added) byEcosystem.set(d.ecosystem, [...(byEcosystem.get(d.ecosystem) ?? []), d]);
+  const results = await Promise.all(
+    [...byEcosystem].map(async ([ecosystem, list]) => ({ ecosystem, result: await deps.check(CHECK_CLIENT[ecosystem], list.map((d) => d.raw), cwd) })),
+  );
+  const blocked = results.flatMap(({ ecosystem, result }) =>
+    result.reports.filter((r) => r.verdict === 'block').map((r) => ({ ecosystem, report: r })),
+  );
+  if (blocked.length === 0) return { exitCode: 0, stderr: '' };
+
+  const lines = [
+    `pkgsniff blocked this edit to ${path.basename(file)}: it adds ${blocked.length === 1 ? 'a dependency that fails' : 'dependencies that fail'} the checks.`,
+    '',
+  ];
+  for (const { report } of blocked) {
+    lines.push(report.request.raw);
+    for (const f of report.findings.filter((x) => x.severity === 'block')) lines.push(`  x ${f.message}`);
+    lines.push('');
+  }
+  const client = CHECK_CLIENT[blocked[0]!.ecosystem];
+  lines.push(
+    "Choose a well-known alternative you are sure exists, or ask the user; don't add it another way. " +
+      `"pkgsniff ${client} check <package>" checks a package without installing it.`,
+  );
+  return { exitCode: 2, stderr: lines.join('\n') };
+}
+
 export async function decideEdit(event: EditEvent, deps: EditHookDeps = defaultDeps): Promise<HookOutcome> {
+  const target = event.tool_input?.file_path;
+  if (typeof target === 'string' && !buildFileKind(target) && manifestKind(target)) return decideManifestEdit(event);
   const added = artifactsAdded(event, deps.read, deps.privateGroups);
   if (added.length === 0) return { exitCode: 0, stderr: '' };
   const file = event.tool_input?.file_path as string;

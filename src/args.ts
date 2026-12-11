@@ -6,7 +6,16 @@ export interface Options {
   json: boolean;
   dryRun: boolean;
   noCache: boolean;
+  /** Checks turned on or off for this run (--enable a,b / --disable c). */
+  enable: string[];
+  disable: string[];
+  /** Check every direct dependency too. */
+  deep: boolean;
 }
+
+/** One-off tools run through pkgsniff: checked, then run at the version checked. */
+export const RUN_TOOLS = ['npx', 'bunx', 'pnpm-dlx', 'yarn-dlx', 'uvx', 'uv-tool-install', 'pipx-run', 'pipx-install'] as const;
+export type RunTool = (typeof RUN_TOOLS)[number];
 
 export const INIT_TARGETS = ['claude', 'agents', 'cursor'] as const;
 export type InitTarget = (typeof INIT_TARGETS)[number];
@@ -28,7 +37,10 @@ export type ParsedArgs =
     }
   | { command: 'init'; targets: InitTarget[]; hook: HookPlacement; options: Options }
   | { command: 'hook'; agent: 'claude' }
-  | { command: 'cache'; action: 'clear' | 'dir' };
+  | { command: 'cache'; action: 'clear' | 'dir' }
+  | { command: 'checks'; action: 'list' | 'enable' | 'disable' | 'reset'; ids: string[]; global: boolean; options: Options }
+  | { command: 'audit'; paths: string[]; options: Options }
+  | { command: 'run'; tool: RunTool; args: string[]; options: Options };
 
 export const HELP = `pkgsniff: check packages before they are installed
 
@@ -43,6 +55,12 @@ Usage
   pkgsniff npm check <pkg...>             Check only; nothing is installed (pip check, cargo check, ...)
   pkgsniff install <pkg...>               Package manager detected from the project's files
   pkgsniff check <pkg...>
+  pkgsniff npx <pkg> [args]               Check, then run a one-off tool at the version checked
+                                          (also bunx, pnpm dlx, yarn dlx, uvx, uv tool install, pipx run|install)
+  pkgsniff audit [lockfile|folder...]     Look up every locked package in the known-malware database
+  pkgsniff checks                         List the checks, which are on, and why
+  pkgsniff checks enable|disable <id...>  Turn checks on or off for this project (--global: for you)
+  pkgsniff checks reset [id...]           Back to the defaults
   pkgsniff init                           Set up AI agents in this project to install through pkgsniff
   pkgsniff cache clear | dir              Empty the registry cache, or show where it is
 
@@ -55,6 +73,9 @@ Options (not forwarded to the package manager)
   --json       Print the report as JSON on stdout (the package manager's output goes to stderr)
   --dry-run    Check and show the install command without running it
   --no-cache   Ask the registry instead of using answers saved in the last 24 hours
+  --enable <ids>   Turn checks on for this run (comma-separated; "all" for every one)
+  --disable <ids>  Turn checks off for this run
+  --deep       Check every direct dependency of the packages too
   -h, --help   Show this help
   -v, --version
 
@@ -64,9 +85,14 @@ init options
   --local-hook    Put the hook in .claude/settings.local.json (just you) instead of .claude/settings.json
   --dry-run       Show what would change without writing
 
-Checks
-  exists on the registry, package age (30+ days), new-version cooldown (72 hours),
-  weekly downloads, install-time code (scripts, source builds, build scripts, proc macros), lookalike names
+Checks (run "pkgsniff checks" for the full list)
+  On by default: exists on the registry, package age (30+ days), new-version cooldown (72 hours),
+  weekly downloads, install-time code, lookalike names, deprecation, known malware (OSV.dev),
+  hijacked-release signs (new install script, lost provenance, new publisher, dormant package,
+  huge version numbers), dependencies a version adds, private names.
+  Off by default: known vulnerabilities, size jumps, all dependencies (--deep), hook rule for updates.
+  Settings: .pkgsniff.json in the project, or your user config, e.g.
+    {"checks": {"vulnerabilities": true, "popularity": false}, "privateNames": ["@acme/*"]}
 
 Exit codes
   0  allowed (and installed, unless --dry-run or check)
@@ -79,9 +105,11 @@ Environment
   PKGSNIFF_PYPI_INDEX     Python index to check against (default https://pypi.org/simple; needs JSON, PEP 691)
   PKGSNIFF_MAVEN_PRIVATE_GROUPS  Java groups from a private repository, not checked (e.g. com.acme,org.acme)
   PKGSNIFF_CACHE_DIR      where to keep the cache (default: your user cache folder)
+  PKGSNIFF_ENABLE, PKGSNIFF_DISABLE  checks to turn on or off (comma-separated)
+  PKGSNIFF_CONFIG         user config file (default %APPDATA%\\pkgsniff\\config.json or ~/.config/pkgsniff/config.json)
   NO_COLOR                 disable colours`;
 
-const OWN_FLAGS: Record<string, keyof Options> = {
+const OWN_FLAGS: Record<string, 'strict' | 'relaxed' | 'json' | 'dryRun' | 'noCache'> = {
   '--strict': 'strict',
   '--relaxed': 'relaxed',
   '--json': 'json',
@@ -267,13 +295,109 @@ function parseInit(args: string[], options: Options): ParsedArgs {
   return { command: 'init', targets, hook, options };
 }
 
+export const defaultOptions = (): Options => ({
+  strict: false,
+  relaxed: false,
+  json: false,
+  dryRun: false,
+  noCache: false,
+  enable: [],
+  disable: [],
+  deep: false,
+});
+
+/**
+ * Reads one of pkgsniff's own flags at argv[i] into `options`. Returns how many arguments it
+ * took (0: not one of them).
+ */
+export function readOwnFlag(argv: string[], i: number, options: Options): number {
+  const arg = argv[i]!;
+  const own = OWN_FLAGS[arg];
+  if (own) {
+    options[own] = true;
+    return 1;
+  }
+  if (arg === '--deep') {
+    options.deep = true;
+    return 1;
+  }
+  const m = /^--(enable|disable)(?:=(.*))?$/.exec(arg);
+  if (!m) return 0;
+  const value = m[2] ?? argv[i + 1];
+  if (value === undefined || value === '' || (m[2] === undefined && value.startsWith('-'))) {
+    throw new UsageError(`--${m[1]} needs a list of checks, e.g. --${m[1]} vulnerabilities,size-jump`);
+  }
+  options[m[1] as 'enable' | 'disable'].push(value);
+  return m[2] === undefined ? 2 : 1;
+}
+
+/** "npx", "pnpm dlx", "uv tool run", ... at the start of `words`: the tool and how many words name it. */
+export function runToolAt(words: string[]): { tool: RunTool; length: number } | undefined {
+  const [a, b, c] = words;
+  if (a === 'npx') return { tool: 'npx', length: 1 };
+  if (a === 'npm' && (b === 'exec' || b === 'x')) return { tool: 'npx', length: 2 };
+  if (a === 'bunx') return { tool: 'bunx', length: 1 };
+  if (a === 'bun' && b === 'x') return { tool: 'bunx', length: 2 };
+  if (a === 'pnpx') return { tool: 'pnpm-dlx', length: 1 };
+  if (a === 'pnpm' && b === 'dlx') return { tool: 'pnpm-dlx', length: 2 };
+  if (a === 'yarn' && b === 'dlx') return { tool: 'yarn-dlx', length: 2 };
+  if (a === 'uvx') return { tool: 'uvx', length: 1 };
+  if (a === 'uv' && b === 'tool' && (c === 'run' || c === 'install')) return { tool: c === 'run' ? 'uvx' : 'uv-tool-install', length: 3 };
+  if (a === 'pipx' && (b === 'run' || b === 'install')) return { tool: b === 'run' ? 'pipx-run' : 'pipx-install', length: 2 };
+  return undefined;
+}
+
+function parseChecksCommand(rest: string[], options: Options): ParsedArgs {
+  let global = false;
+  const words: string[] = [];
+  for (const arg of rest) {
+    if (arg === '--global' || arg === '-g') global = true;
+    else if (arg.startsWith('-')) throw new UsageError(`Unknown option ${arg} for checks.`);
+    else words.push(arg);
+  }
+  const action = words[0] ?? 'list';
+  if (action !== 'list' && action !== 'enable' && action !== 'disable' && action !== 'reset') {
+    throw new UsageError(`Unknown checks command "${action}". Use: pkgsniff checks [list | enable <id...> | disable <id...> | reset [id...]]`);
+  }
+  const ids = words.slice(1);
+  if ((action === 'enable' || action === 'disable') && ids.length === 0) {
+    throw new UsageError(`Name the checks to ${action}, e.g. pkgsniff checks ${action} vulnerabilities. Run "pkgsniff checks" to see them.`);
+  }
+  if (action === 'list' && ids.length > 0) throw new UsageError('Usage: pkgsniff checks');
+  return { command: 'checks', action, ids, global, options };
+}
+
 export function parseArgs(argv: string[]): ParsedArgs {
-  const options: Options = { strict: false, relaxed: false, json: false, dryRun: false, noCache: false };
-  const rest: string[] = [];
-  for (const arg of argv) {
-    const own = OWN_FLAGS[arg];
-    if (own) options[own] = true;
-    else rest.push(arg);
+  const options = defaultOptions();
+  // pkgsniff's own flags can go anywhere, except after the package of a one-off tool: from
+  // there on everything belongs to the tool ("pkgsniff npx eslint --json" is eslint's --json).
+  const positional: string[] = [];
+  let i = 0;
+  while (i < argv.length && positional.length === 0) {
+    const took = readOwnFlag(argv, i, options);
+    if (took === 0) positional.push(argv[i++]!);
+    else i += took;
+  }
+  const runTool = runToolAt([...positional, ...argv.slice(i, i + 2)]);
+  if (runTool) {
+    // pkgsniff's flags may also come between the tool and its package ("pkgsniff npx --dry-run cowsay").
+    // uv has its own --no-cache, which is left to uv.
+    const toolArgs: string[] = [];
+    let k = i + runTool.length - 1;
+    for (; k < argv.length && argv[k]!.startsWith('-'); ) {
+      const uvOwn = argv[k] === '--no-cache' && (runTool.tool === 'uvx' || runTool.tool === 'uv-tool-install');
+      const took = uvOwn ? 0 : readOwnFlag(argv, k, options);
+      if (took === 0) toolArgs.push(argv[k++]!);
+      else k += took;
+    }
+    if (options.strict && options.relaxed) throw new UsageError('Use either --strict or --relaxed, not both.');
+    return { command: 'run', tool: runTool.tool, args: [...toolArgs, ...argv.slice(k)], options };
+  }
+  const rest: string[] = [...positional];
+  while (i < argv.length) {
+    const took = readOwnFlag(argv, i, options);
+    if (took === 0) rest.push(argv[i++]!);
+    else i += took;
   }
   if (options.strict && options.relaxed) throw new UsageError('Use either --strict or --relaxed, not both.');
 
@@ -288,24 +412,30 @@ export function parseArgs(argv: string[]): ParsedArgs {
     }
     return { command: 'cache', action };
   }
+  if (first === 'checks') return parseChecksCommand(rest.slice(1), options);
+  if (first === 'audit') {
+    const unknown = rest.slice(1).find((a) => a.startsWith('-'));
+    if (unknown) throw new UsageError(`Unknown option ${unknown} for audit.`);
+    return { command: 'audit', paths: rest.slice(1), options };
+  }
   if (first === 'hook') {
     if (rest[1] !== 'claude') throw new UsageError('Usage: pkgsniff hook claude (reads a Claude Code hook event on stdin).');
     return { command: 'hook', agent: 'claude' };
   }
 
   let client: Client | undefined;
-  let i = 0;
+  let at = 0;
   if (first === 'uv' && rest[1] === 'pip') {
     client = 'uv-pip';
-    i = 2;
+    at = 2;
   } else if (isClient(first) && !COMPOUND_CLIENTS.has(first)) {
     client = first;
-    i = 1;
+    at = 1;
   } else if (first === 'mvn') {
     client = 'maven';
-    i = 1;
+    at = 1;
   }
-  const action = rest[i];
+  const action = rest[at];
   // cargo add adds a dependency; cargo install builds and installs a tool.
   if (client === 'cargo' && (action === 'install' || action === 'i')) client = 'cargo-install';
   if (action === undefined) {
@@ -314,9 +444,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
   }
   const command = INSTALL_ACTIONS.has(action) ? 'install' : action === 'check' ? 'check' : undefined;
   if (command === undefined) {
-    throw new UsageError(`Unknown command "${action}". pkgsniff handles install, check and init.`);
+    throw new UsageError(`Unknown command "${action}". pkgsniff handles install, check, audit, checks and init.`);
   }
-  const args = rest.slice(i + 1);
+  const args = rest.slice(at + 1);
   if (command === 'check' && !args.some((a) => !a.startsWith('-'))) {
     throw new UsageError('Name at least one package to check.');
   }

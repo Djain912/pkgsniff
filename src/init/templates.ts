@@ -11,9 +11,11 @@ export const HOOK_MATCHER = 'Bash|PowerShell';
 export const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit'];
 
 /** The tools the hook needs to see for these package managers. */
-export function hookTools(clients: Client[]): string[] {
+export function hookTools(clients: Client[], manifestEdits = true): string[] {
   const tools = HOOK_MATCHER.split('|');
-  return clients.some((c) => CLIENTS[c].ecosystem === 'maven') ? [...tools, ...EDIT_TOOLS] : tools;
+  // File edits: Java build files always (the only way to add a Java dependency); package
+  // manifests unless the hook-manifest-edits check is off.
+  return manifestEdits || clients.some((c) => CLIENTS[c].ecosystem === 'maven') ? [...tools, ...EDIT_TOOLS] : tools;
 }
 
 const LANGUAGE: Record<Ecosystem, string> = { npm: 'JavaScript', pypi: 'Python', crates: 'Rust', maven: 'Java' };
@@ -73,6 +75,14 @@ export function rulesBody(clients: Client[]): string {
     if (ecosystems.includes('crates')) {
       bullets.push('Install Rust command-line tools with `pkgsniff cargo install <crate>` instead of `cargo install <crate>`.');
     }
+    if (ecosystems.includes('npm')) {
+      bullets.push(
+        'Run one-off tools with `pkgsniff npx <package> [args]` instead of `npx <package>` (likewise `pkgsniff pnpm dlx`, `pkgsniff yarn dlx`, `pkgsniff bunx`). It checks the package, then runs it at the version checked.',
+      );
+    }
+    if (ecosystems.includes('pypi')) {
+      bullets.push('Run Python tools with `pkgsniff uvx <package> [args]` or `pkgsniff pipx run <package>` instead of `uvx` or `pipx` directly.');
+    }
     bullets.push(`Don't add dependencies by editing ${either(ecosystems.flatMap((e) => MANIFESTS[e]))} by hand.`);
   }
 
@@ -93,15 +103,15 @@ export function rulesBody(clients: Client[]): string {
   bullets.push(
     `To check a package without installing it: ${either(clients.map((c) => command(c, `check ${checkArg(c)}`)))}.`,
     "If pkgsniff blocks a package, don't install it another way. Choose a well-known alternative you are sure exists, or ask the user.",
-    "Don't add `--relaxed` (or drop checks some other way) to get past a block. Only use it when the user asks for it.",
+    "Don't add `--relaxed` or `--disable`, or turn checks off in `.pkgsniff.json`, to get past a block. Only do that when the user asks for it.",
     'If pkgsniff prints a warning, tell the user about it in your reply.',
-    'Call `pkgsniff` directly. Don\'t run it through npx, pipx or uvx: a package with that name on another registry may not be this tool. If the command is missing, ask the user to install it.',
+    'Call `pkgsniff` itself, not `npx pkgsniff`, `uvx pkgsniff` or `pipx run pkgsniff`: a package with that name on another registry may not be this tool. If the command is missing, ask the user to install it.',
     `Installing what is already listed (${either(clients.map((c) => `\`${CLIENTS[c].restore}\``))}) is fine.`,
   );
 
   return `## Installing packages: use pkgsniff
 
-This project checks every new dependency with pkgsniff before it is installed. pkgsniff blocks package names that don't exist (often hallucinated), packages less than 30 days old, lookalikes of popular package names, and little-known packages that run code when they are installed or built.
+This project checks every new dependency with pkgsniff before it is installed. pkgsniff blocks package names that don't exist (often hallucinated), packages less than 30 days old, lookalikes of popular package names, known malware, releases that look hijacked, and little-known packages that run code when they are installed or built.
 
 ${bullets.map((b) => `- ${b}`).join('\n')}`;
 }

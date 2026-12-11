@@ -1,7 +1,17 @@
 import { PYPI_POPULAR } from '../data/pypi-popular.js';
-import { UsageError, type EcosystemAdapter, type LookupContext, type PackageFacts, type PackageRequest } from '../types.js';
-import { filterVersions, parseSpecifiers, parseVersion, satisfies, sortNewestFirst, versionKey } from './pep440.js';
-import { fetchCount, fetchDoc, freshDoc, loadWithCache, pickWithCooldown, type Resolution } from './shared.js';
+import { UsageError, type EcosystemAdapter, type LookupContext, type PackageFacts, type PackageRequest, type ReleaseFacts } from '../types.js';
+import {
+  compareVersions,
+  filterVersions,
+  isPrerelease,
+  parseSpecifiers,
+  parseVersion,
+  satisfies,
+  sortNewestFirst,
+  versionKey,
+  type Pep440Version,
+} from './pep440.js';
+import { cooldownOf, fetchCount, fetchDoc, freshDoc, loadWithCache, pickWithCooldown, type Resolution } from './shared.js';
 
 export const PYPI_INDEX = 'https://pypi.org/simple';
 const STATS_API = 'https://pypistats.org/api/packages';
@@ -14,7 +24,6 @@ export const TOP_PYPI = 'https://hugovk.dev/top-pypi-packages/top-pypi-packages.
 const TOP_PYPI_KEY = 'pypi:top-projects';
 /** PEP 691: the simple index as JSON, with upload times (PEP 700) and project status (PEP 792). */
 const SIMPLE_JSON = 'application/vnd.pypi.simple.v1+json';
-const HOUR = 3_600_000;
 
 /** PEP 503: case and runs of - _ . don't matter. */
 export const normalizePypiName = (name: string): string => name.toLowerCase().replace(/[-_.]+/g, '-');
@@ -69,6 +78,10 @@ export interface PypiRelease {
   requiresPython?: string;
   /** Set when every file was yanked: the reason, or "". */
   yanked?: string;
+  /** Some file has a PEP 740 attestation (built and signed by a CI pipeline). */
+  attested?: true;
+  /** Size of its largest file, in bytes. */
+  size?: number;
 }
 
 export interface PypiProject {
@@ -76,6 +89,8 @@ export interface PypiProject {
   /** PEP 792: active, archived, quarantined or deprecated. */
   status?: string;
   statusReason?: string;
+  /** The index reports attestations at all (PyPI does; mirrors may not), so a missing one means something. */
+  attestations?: true;
   releases: Record<string, PypiRelease>;
 }
 
@@ -84,6 +99,8 @@ interface SimpleFile {
   'upload-time'?: string;
   'requires-python'?: string | null;
   yanked?: boolean | string;
+  provenance?: string | null;
+  size?: number;
 }
 
 interface SimpleIndex {
@@ -131,6 +148,8 @@ export function slimSimpleIndex(raw: unknown): PypiProject {
     if (release.requiresPython === undefined && typeof requires === 'string' && requires.trim() !== '') {
       release.requiresPython = requires.trim();
     }
+    if (typeof file.provenance === 'string' && file.provenance !== '') release.attested = true;
+    if (typeof file.size === 'number' && file.size > (release.size ?? 0)) release.size = file.size;
     const c = counts.get(version) ?? { files: 0, yanked: 0, reason: '' };
     c.files++;
     if (file.yanked) {
@@ -142,6 +161,7 @@ export function slimSimpleIndex(raw: unknown): PypiProject {
   for (const [version, c] of counts) if (c.yanked === c.files) releases[version]!.yanked = c.reason;
 
   const project: PypiProject = { name: doc.name ?? '', releases };
+  if ((doc.files ?? []).some((f) => 'provenance' in f)) project.attestations = true;
   const status = doc['project-status'];
   if (status?.status) project.status = status.status;
   if (status?.reason) project.statusReason = status.reason;
@@ -314,6 +334,79 @@ export function resolvePypiVersion(
   return pickWithCooldown(sortNewestFirst(matching), uploadedAt, now, cooldownMs);
 }
 
+/** The release before `version` in version order (a final release is compared with the final one before it). */
+export function previousPypiVersion(project: PypiProject, version: string): string | undefined {
+  const current = parseVersion(version);
+  if (!current) return undefined;
+  const final = !isPrerelease(current);
+  let best: { text: string; v: Pep440Version } | undefined;
+  for (const text of Object.keys(project.releases)) {
+    const v = parseVersion(text);
+    if (!v || compareVersions(v, current) >= 0 || (final && isPrerelease(v))) continue;
+    if (best === undefined || compareVersions(v, best.v) > 0) best = { text, v };
+  }
+  return best?.text;
+}
+
+/** What the takeover checks compare, from the index alone. */
+export function pypiHistory(
+  project: PypiProject,
+  version: string,
+  hasWheel: (release: PypiRelease) => boolean,
+): Pick<PackageFacts, 'release' | 'previous' | 'lastReleaseBefore' | 'releaseCount'> {
+  const describe = (v: string): ReleaseFacts => {
+    const r = project.releases[v]!;
+    const out: ReleaseFacts = { version: v };
+    if (r.uploadedAt) out.publishedAt = new Date(r.uploadedAt);
+    if (project.attestations) out.provenance = r.attested === true;
+    if (r.size !== undefined) out.size = r.size;
+    out.installScripts = hasWheel(r) ? {} : { 'source build': 'no wheel for this machine' };
+    return out;
+  };
+  const out: ReturnType<typeof pypiHistory> = { release: describe(version), releaseCount: Object.keys(project.releases).length };
+  const before = previousPypiVersion(project, version);
+  if (before !== undefined) out.previous = describe(before);
+  const at = out.release!.publishedAt?.getTime();
+  if (at !== undefined) {
+    let last: number | undefined;
+    for (const [v, r] of Object.entries(project.releases)) {
+      const t = r.uploadedAt ? Date.parse(r.uploadedAt) : Number.NaN;
+      if (v !== version && t < at && (last === undefined || t > last)) last = t;
+    }
+    if (last !== undefined) out.lastReleaseBefore = new Date(last);
+  }
+  return out;
+}
+
+/**
+ * Requires-Dist lines as name -> specifier. Dependencies only installed with an extra
+ * ("; extra == 'socks'") are left out: installing the package alone doesn't pull them in.
+ */
+export function parseRequiresDist(lines: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!Array.isArray(lines)) return out;
+  for (const line of lines) {
+    if (typeof line !== 'string') continue;
+    const [requirement = '', marker = ''] = line.split(';');
+    if (/\bextra\s*==/.test(marker)) continue;
+    const m = /^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$/.exec(requirement);
+    if (!m || /^@/.test(m[2]!.trim())) continue; // a direct URL reference
+    out[normalizePypiName(m[1]!)] = m[2]!.trim().replace(/^\((.*)\)$/, '$1').trim();
+  }
+  return out;
+}
+
+/** A dependency as Requires-Dist lists it. */
+export function pypiDependencyRequest(name: string, requirement: string): PackageRequest | undefined {
+  try {
+    return parsePypiSpec(`${name}${requirement}`);
+  } catch {
+    return undefined;
+  }
+}
+
+const PYPI_JSON = 'https://pypi.org/pypi';
+
 function earliestUpload(project: PypiProject): Date | undefined {
   let min = Number.POSITIVE_INFINITY;
   for (const r of Object.values(project.releases)) {
@@ -327,7 +420,7 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
   async function lookup(req: PackageRequest, ctx: LookupContext): Promise<PackageFacts> {
     const index = (ctx.registry ?? PYPI_INDEX).replace(/\/+$/, '');
     const name = normalizePypiName(req.name);
-    const cooldownMs = ctx.policy.versionCooldownHours * HOUR;
+    const cooldownMs = cooldownOf(ctx.policy);
     // Only awaited once a release has to be picked, so starting Python overlaps the requests.
     const envReady = Promise.resolve(adapterEnv.pythonVersion).then((pythonVersion): PythonEnv => ({ ...adapterEnv, pythonVersion }));
     const resolve = async (p: PypiProject) => resolvePypiVersion(p, req.range, ctx.now, cooldownMs, await envReady);
@@ -355,6 +448,10 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
     };
     const project = loaded.doc;
     if (project === null) return facts;
+    // pypistats.org rate-limits; a well-known name shouldn't look obscure when it does.
+    if (index === PYPI_INDEX && facts.weeklyDownloads === null && PYPI_POPULAR.has(name)) {
+      facts.knownPopular = 'download count unavailable; on the list of popular PyPI projects';
+    }
 
     facts.createdAt = earliestUpload(project);
     if (project.status === 'quarantined') {
@@ -381,7 +478,30 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
         'source build': `no wheel for ${env.platform}/${env.arch}${pythonNote(env)}, so its setup.py or build backend runs`,
       };
     }
+    Object.assign(facts, pypiHistory(project, res.version, (r) => r.wheels.some((w) => wheelSupported(w, env))));
     return facts;
+  }
+
+  /** Requires-Dist from pypi.org's JSON API; published releases never change, so it's cached for good. */
+  async function dependenciesOf(facts: PackageFacts, version: string, ctx: LookupContext): Promise<Record<string, string> | undefined> {
+    if (facts.registry !== PYPI_INDEX) return undefined; // other indexes have no JSON API
+    const name = normalizePypiName(facts.name);
+    const key = `pypi:requires:${name}@${version}`;
+    const hit = ctx.cache?.get<Record<string, string>>(key);
+    if (hit) return hit.value;
+    try {
+      const result = await fetchDoc(
+        ctx,
+        `${PYPI_JSON}/${name}/${encodeURIComponent(version)}/json`,
+        { name: `${name} ${version}`, accept: 'application/json' },
+        (raw) => parseRequiresDist((raw as { info?: { requires_dist?: unknown } }).info?.requires_dist),
+      );
+      if (result.status !== 'found') return undefined;
+      ctx.cache?.set(key, result.doc, ctx.now);
+      return result.doc;
+    } catch {
+      return undefined;
+    }
   }
 
   return {
@@ -389,6 +509,9 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
     popularNames: PYPI_POPULAR,
     parseSpec: parsePypiSpec,
     lookup,
+    dependenciesOf,
+    dependencyRequest: pypiDependencyRequest,
+    extendedNames: async () => (await import('../data/pypi-extended.js')).pypiExtended(),
     pinnedSpec(request, facts) {
       if (facts.version === undefined) throw new Error(`No resolved version for ${facts.name}`);
       const extras = request.extras?.length ? `[${request.extras.join(',')}]` : '';

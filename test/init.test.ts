@@ -16,7 +16,10 @@ describe('rules text', () => {
     expect(rulesBody(['npm'])).toContain('for example `pkgsniff npm install zod` or `pkgsniff npm install -D vitest`');
     expect(rulesBody(['pnpm'])).toContain('`pkgsniff pnpm add <package...>`');
     expect(rulesBody(['pnpm'])).toContain('Never install packages by name with npm, pnpm, yarn or bun directly');
-    expect(rulesBody(['npm'])).toContain("Don't run it through npx");
+    expect(rulesBody(['npm'])).toContain('not `npx pkgsniff`');
+    expect(rulesBody(['npm'])).toContain('`pkgsniff npx <package> [args]` instead of `npx <package>`');
+    expect(rulesBody(['uv'])).toContain('`pkgsniff uvx <package> [args]`');
+    expect(rulesBody(['cargo'])).not.toContain('pkgsniff npx');
     expect(rulesBody(['npm'])).toContain("Don't add `--relaxed`");
   });
 
@@ -85,8 +88,10 @@ describe('upsertSection', () => {
 });
 
 describe('mergeHook', () => {
-  it('watches file edits too in Java projects', () => {
-    expect(hookTools(['npm'])).toEqual(['Bash', 'PowerShell']);
+  it('watches file edits too (package manifests, and Java build files always)', () => {
+    expect(hookTools(['npm'])).toEqual(['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit']);
+    expect(hookTools(['npm'], false)).toEqual(['Bash', 'PowerShell']);
+    expect(hookTools(['maven'], false)).toEqual(['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit']);
     expect(hookTools(['npm', 'maven'])).toEqual(['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit']);
     const created = JSON.parse(mergeHook(undefined, hookTools(['gradle'])).content!);
     expect(created.hooks.PreToolUse[0].matcher).toBe('Bash|PowerShell|Edit|Write|MultiEdit');

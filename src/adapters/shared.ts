@@ -1,8 +1,11 @@
 import type { HttpResponse } from '../http.js';
-import { RegistryError, type LookupContext } from '../types.js';
+import { RegistryError, type LookupContext, type Policy } from '../types.js';
 import { USER_AGENT } from '../version.js';
 
 const HOUR = 3_600_000;
+
+/** The version cooldown in milliseconds; 0 when the cooldown check is turned off. */
+export const cooldownOf = (policy: Policy): number => (policy.checks.has('cooldown') ? policy.versionCooldownHours * HOUR : 0);
 /** How long cached answers are used without asking the registry. */
 export const DOC_TTL_MS = 24 * HOUR;
 /** Short, so a package published moments ago (by you) shows up soon. */
@@ -10,6 +13,8 @@ export const MISSING_TTL_MS = HOUR;
 export const DOWNLOADS_TTL_MS = 24 * HOUR;
 /** "Couldn't get the count" is remembered briefly, so a slow or rate-limited stats API isn't asked on every run. */
 export const DOWNLOADS_UNKNOWN_TTL_MS = 10 * 60_000;
+/** When the stats API fails, a count up to this old is used instead (weekly downloads change slowly). */
+export const DOWNLOADS_FALLBACK_MS = 30 * 24 * HOUR;
 /** Download counts are a hint: don't let a slow stats API hold up the check. */
 const DOWNLOADS_TIMEOUT_MS = 3_000;
 
@@ -171,7 +176,8 @@ export interface Loaded<T> {
  * - a cached copy that can't answer the request (newer version) is refetched;
  * - the downloads request runs alongside, and is cancelled if the package is missing.
  * Download counts are only cached for packages that exist; an unknown count is remembered
- * for 10 minutes. Registry errors are never cached.
+ * for 10 minutes, unless a count under 30 days old is cached, which is used instead.
+ * Registry errors are never cached.
  */
 export async function loadWithCache<T>(ctx: LookupContext, opts: LoadOptions<T>): Promise<Loaded<T>> {
   const hit = ctx.cache?.get<DocEntry<T>>(opts.key);
@@ -200,6 +206,10 @@ export async function loadWithCache<T>(ctx: LookupContext, opts: LoadOptions<T>)
   } else if (downloadsHit && downloadsHit.value === null && isFresh(downloadsHit.storedAt, ctx.now, DOWNLOADS_UNKNOWN_TTL_MS)) {
     cachedDownloads = null;
   }
+  const fallback =
+    downloadsHit && typeof downloadsHit.value === 'number' && isFresh(downloadsHit.storedAt, ctx.now, DOWNLOADS_FALLBACK_MS)
+      ? downloadsHit.value
+      : undefined;
   const downloads: Promise<number | null> =
     !opts.downloads || cachedDownloads !== undefined
       ? Promise.resolve(cachedDownloads ?? null)
@@ -223,9 +233,11 @@ export async function loadWithCache<T>(ctx: LookupContext, opts: LoadOptions<T>)
   }
   opts.onDoc?.(doc);
 
-  const weeklyDownloads = await downloads;
+  let weeklyDownloads = await downloads;
   if (opts.downloads && cachedDownloads === undefined) {
-    ctx.cache?.set(opts.downloads.key, weeklyDownloads, ctx.now);
+    // An older count beats none; it stays cached as it was, so the next run asks again.
+    if (weeklyDownloads === null && fallback !== undefined) weeklyDownloads = fallback;
+    else ctx.cache?.set(opts.downloads.key, weeklyDownloads, ctx.now);
   }
   return { doc, fromCache, weeklyDownloads };
 }

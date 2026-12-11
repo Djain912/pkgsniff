@@ -52,13 +52,13 @@ describe('age', () => {
   it('notes when a fresh version was held back', () => {
     const r = run(facts({ skippedNewer: { version: '1.1.0', publishedAt: new Date(hoursAgo(5)) } }));
     expect(r.verdict).toBe('pass');
-    expect(r.checks).toEqual(['age:info']);
+    expect(r.checks).toEqual(['cooldown:info']);
   });
 
   it('warns when the version itself is inside the cooldown (exact pin)', () => {
     const r = run(facts({ versionPublishedAt: new Date(hoursAgo(10)) }));
     expect(r.verdict).toBe('warn');
-    expect(r.checks).toContain('age:warn');
+    expect(r.checks).toContain('cooldown:warn');
   });
 
   it('warns when the creation date is missing on a widely used package', () => {

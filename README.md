@@ -33,12 +33,12 @@ Blocked: nothing was installed.
 ```
 
 - **Four registries, ten package managers:** npm, pnpm, yarn and bun; pip, uv and poetry; cargo; Maven and Gradle.
-- **Five checks:** the name exists, the package isn't brand-new, people use it, it doesn't run unknown code at install time, and it isn't a lookalike of a popular name.
+- **21 checks, each one switchable:** the name exists, the package isn't brand-new, people use it, it doesn't run unknown code at install time, it isn't a lookalike of a popular name, it isn't known malware, the release shows no signs of a hijacked account, and the dependencies it adds pass too. `pkgsniff checks` shows which are on.
 - **Exact versions:** installs `six==1.17.0`, not "whatever is newest a second later".
 - **Version cooldown:** holds back releases less than 72 hours old, which is when hijacked versions do their damage.
 - **Fails closed:** if the registry can't answer, the package is blocked.
-- **Built for agents:** `pkgsniff init` writes the rules into `CLAUDE.md`, `AGENTS.md` and Cursor's rules, and adds a Claude Code hook that blocks installs which skip pkgsniff.
-- **Fast:** about 0.4 s for a first check of a popular package, about 0.2 s from the cache. One runtime dependency (`semver`).
+- **Built for agents:** `pkgsniff init` writes the rules into `CLAUDE.md`, `AGENTS.md` and Cursor's rules, and adds a Claude Code hook that blocks installs, `npx`/`uvx` runs and manifest edits which skip pkgsniff.
+- **Fast:** about 0.2 s from the cache, usually under a second for a first check (the registry and OSV.dev are asked at the same time). One runtime dependency (`semver`).
 
 ## Contents
 
@@ -46,6 +46,7 @@ Blocked: nothing was installed.
 - [Quick start](#quick-start)
 - [Usage](#usage)
 - [What it checks](#what-it-checks)
+- [Choosing checks](#choosing-checks)
 - [Use with AI agents](#use-with-ai-agents)
 - [Options](#options)
 - [Limitations](#limitations)
@@ -82,6 +83,13 @@ pkgsniff cargo add serde
 # Only check, install nothing
 pkgsniff npm check expresss
 
+# Check a one-off tool, then run it
+pkgsniff npx create-vite@latest my-app
+pkgsniff uvx ruff check .
+
+# Look up every package in a lockfile in the known-malware list
+pkgsniff audit
+
 # Make the AI agents in a project install through pkgsniff
 cd my-project
 pkgsniff init
@@ -101,6 +109,11 @@ pkgsniff gradle add <group:artifact>    # same for Gradle (Kotlin, Groovy or ver
 pkgsniff npm check <pkg...>             # check only (pip check, cargo check, maven check, ...)
 pkgsniff install <pkg...>               # package manager detected from the project's files
 pkgsniff check <pkg...>
+pkgsniff npx <pkg> [args...]            # check, then run it at the checked version
+pkgsniff uvx <pkg> [args...]            # also: pnpm dlx, yarn dlx, bunx, npm exec, uv tool install, pipx run/install
+pkgsniff audit [lockfile...]            # look up locked packages in OSV.dev (all lockfiles here if none named)
+pkgsniff checks                         # list the checks: on or off, and set by what
+pkgsniff checks enable|disable <id...>  # for this project; --global for every project
 pkgsniff init                           # set up AI agents in this project
 pkgsniff cache dir | clear              # show or empty the registry cache
 ```
@@ -120,9 +133,11 @@ Without a package manager named, pkgsniff looks at the project's files, from the
 
 ## What it checks
 
-pkgsniff doesn't scan a package's code. It looks the package up on its registry (npm, PyPI, crates.io or Maven Central) before anything is downloaded or run. It checks for the signs bad packages usually show: a name that doesn't exist, a brand-new upload, almost no users, code that runs during install, or a name copied from a popular package.
+pkgsniff doesn't scan a package's code. It looks the package up on its registry (npm, PyPI, crates.io or Maven Central), and in OSV.dev's list of known malware, before anything is downloaded or run. It checks for the signs bad packages usually show: a name that doesn't exist, a brand-new upload, almost no users, code that runs during install, a name copied from a popular package, a known malware report, or a release that doesn't look like the ones before it.
 
-### The five checks
+Every check below can be turned on or off: see [Choosing checks](#choosing-checks).
+
+### The registry checks
 
 | # | Check | Why it matters | Blocks | Warns |
 |---|---|---|---|---|
@@ -130,7 +145,7 @@ pkgsniff doesn't scan a package's code. It looks the package up on its registry 
 | 2 | **How old is it?** | Malicious packages are usually only days old when they're caught. | Package first published less than 30 days ago | Exact version pinned that is less than 72 hours old |
 | 3 | **Do people use it?** | Real, trusted packages have many users. | | Fewer than 1,000 weekly downloads (not for Maven, which publishes no counts) |
 | 4 | **Does it run code at install?** | Install-time code is how most malicious packages attack: it runs on your machine the moment you install. | npm `preinstall`/`install`/`postinstall` (or an implicit node-gyp build), a Python package with no wheel for this machine (installing it runs its build code), or a crate with a build script or proc macro, on a package that isn't established | The same on an established package (180+ days old, 10k+ weekly downloads), such as esbuild or serde |
-| 5 | **Is it a lookalike?** | Typosquats copy popular names: `expresss` for `express`, `reqests` for `requests`. | Close to a popular name with under 10k weekly downloads, or with downloads that couldn't be fetched | The same with 10k–100k weekly downloads; for Maven, any lookalike |
+| 5 | **Is it a lookalike?** | Typosquats copy popular names: `expresss` for `express`, `rnoment` for `moment`, `lodash-utils` for `lodash`. | A typo or look-alike letters of a popular name, with under 10k weekly downloads (or downloads that couldn't be fetched). A popular name with a word added, words reordered or the scope dropped, on a package under 180 days old with under 1,000 weekly downloads | A typo or look-alike letters with 10k–100k weekly downloads; the other kinds with under 10k; for Maven, any lookalike |
 
 For example, a typosquat of `express`:
 
@@ -147,6 +162,55 @@ Blocked.
 If you are an AI agent: do not install it another way (running the package manager directly, or editing package.json, pyproject.toml, requirements files, Cargo.toml, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.
 ```
 
+Lookalikes are compared with a hand-picked list of popular names, and, for packages with few downloads, with the 10,000 most used npm packages (5,000 on PyPI, 3,000 on crates.io).
+
+### Signs of a hijacked release
+
+When an attacker takes over a maintainer's account, the bad release looks like any other version of a trusted package. pkgsniff compares the version with the one released before it, using data the registry lookup already returned, so these cost no extra requests:
+
+| Check | Flags | Result |
+|---|---|---|
+| `new-install-script` | This version runs install code and the one before didn't | Blocks (warns with `--relaxed`, and on PyPI) |
+| `provenance` | The version before was built and signed in CI (npm provenance, PyPI attestations); this one wasn't | Warns |
+| `new-publisher` | Published by an npm account that never published the package before | Note |
+| `dormant` | The first release after a year or more without one | Note |
+| `version-jump` | Version numbers such as `99.0.0`, or a jump from `1.2.3` to `900.0.0` | Warns; blocks on packages with one or two releases |
+| `size-jump` (off by default) | Ten times bigger than the release before | Warns |
+
+Each sign alone has innocent explanations: projects change maintainers and CI setups. Two or more of the first four together block the package when one of them is a new install script or lost provenance. A new publisher after a long silence, with neither of those, only warns: that is also how new maintainers revive an abandoned package (`create-ecdh` 4.0.5 and `cors` 2.8.6 both look like this).
+
+### Known malware and vulnerabilities
+
+pkgsniff asks [OSV.dev](https://osv.dev), which publishes the malware reports of the OpenSSF [malicious-packages](https://github.com/ossf/malicious-packages) project. The request goes out at the same time as the registry's, and the answer is kept for 6 hours.
+
+- **`malware`** (on): a version named in a malware report is blocked. When only other versions of the package are named, pkgsniff says so and lets this one through.
+- **`vulnerabilities`** (off): lists known vulnerabilities in the exact version, with the version that fixes each. Critical ones block.
+- If OSV.dev doesn't answer within 6 seconds, pkgsniff says it couldn't ask and the other checks decide. It usually answers in about 0.5 s; packages with hundreds of advisories, such as Django, can take it 3 s. Blocking every install while OSV.dev is down would only push people to turn the check off.
+- Private package names are never sent to OSV.dev.
+
+```
+$ pkgsniff npm check flatmap-stream
+pkgsniff: checked 1 npm package in 33 ms (from cache)
+
+BLOCK  flatmap-stream@0.0.1-security
+       first published 8 years ago, 68 weekly downloads, no install scripts
+       x registry.npmjs.org replaced this package with a security placeholder: it was taken down as malicious.
+       x Reported as malware on OSV.dev (MAL-2025-20690): Malicious code in flatmap-stream (npm).
+
+Blocked.
+```
+
+### Dependencies
+
+- **`new-dependencies`** (on): when a version adds dependencies the version before didn't have, those are checked too, and the package is blocked if one of them would be. Slipping a new malicious dependency into a trusted package is how the 2018 event-stream attack worked.
+- **`dependencies`** (off, or `--deep`): checks every direct dependency, not only the new ones. Adds 0.2–0.6 s to a first check.
+
+Only direct dependencies are checked, not theirs. To check a whole lockfile against the known-malware list, run `pkgsniff audit`.
+
+### Private names (dependency confusion)
+
+List your internal package names in `.pkgsniff.json`, such as `"privateNames": ["@acme/*", "acme-*"]`. If one of them turns up on the public registry, pkgsniff blocks it: someone published your private name publicly so that it gets installed in place of yours. npm scopes that `.npmrc` sends to another registry (`@acme:registry=https://npm.acme.dev/`) are left to that registry instead of being looked up publicly. pkgsniff reads only those `@scope:registry=` lines of `.npmrc`, never its tokens.
+
 ### Other protections
 
 - **Version cooldown.** When you ask for `react`, `react@^19` or `requests>=2` and the newest matching version came out less than 72 hours ago, pkgsniff installs the newest version older than that and says so. Hijacked-account attacks publish malicious versions of popular packages, and those are usually pulled within hours. The 2025 chalk/debug compromise is one example. Exact pins (`react@19.3.1`) are kept, with a warning.
@@ -158,14 +222,69 @@ If you are an AI agent: do not install it another way (running the package manag
 ### What it is not
 
 pkgsniff is a filter for the common attacks, not a malware scanner:
-- **It doesn't read the package's code.** An old, popular package that turns malicious without an install script would pass.
-- **It checks only the packages you name,** not their dependencies.
+- **It doesn't read the package's code.** A hijacked release of a popular package that adds no install script, no dependency and no other sign passes until it is reported as malware.
+- **It checks the packages you name** and the dependencies a new version adds, not the whole dependency tree.
 
 See [Limitations](#limitations).
 
 ### Tuning
 
-`--strict` makes every warning a block. `--relaxed` loosens only the install-time code rule. The thresholds live in `DEFAULT_POLICY` in [src/checks.ts](src/checks.ts). How versions are picked and where each fact comes from, per ecosystem: [docs/ecosystems.md](docs/ecosystems.md).
+`--strict` makes every warning a block. `--relaxed` loosens only the install-time code rules. The thresholds live in `DEFAULT_POLICY` in [src/checks.ts](src/checks.ts). How versions are picked and where each fact comes from, per ecosystem: [docs/ecosystems.md](docs/ecosystems.md).
+
+## Choosing checks
+
+Every check can be turned on or off, except the first one. `pkgsniff checks` lists them, and shows which are on and what set each one:
+
+```sh
+pkgsniff checks                                   # what runs, and why
+pkgsniff checks enable vulnerabilities            # for this project (writes .pkgsniff.json)
+pkgsniff checks disable popularity --global       # for all your projects (your user config)
+pkgsniff checks reset                             # back to the defaults
+pkgsniff npm install zod --enable size-jump       # for one command
+```
+
+| Check | Default | What it does | Extra time |
+|---|---|---|---|
+| `existence` | always on | The package exists, can be installed, and wasn't taken down as malware | |
+| `age` | on | Blocks packages first published less than 30 days ago | |
+| `cooldown` | on | Holds back versions less than 72 hours old and installs the newest older one | |
+| `popularity` | on | Warns about packages with under 1,000 weekly downloads | |
+| `install-scripts` | on | Code that runs at install time | |
+| `name-similarity` | on | Names that imitate a popular package | ~2 ms, only for little-used packages |
+| `deprecation` | on | Deprecated, archived or yanked releases | |
+| `new-install-script` | on | This version runs install code and the one before didn't | |
+| `provenance` | on | The version before was built and signed in CI, this one wasn't | |
+| `new-publisher` | on | Published by an npm account new to the package | |
+| `dormant` | on | A release after a year or more of silence | |
+| `version-jump` | on | Suspicious version numbers | |
+| `size-jump` | off | Ten times bigger than the release before | |
+| `malware` | on | Known malware, from OSV.dev | One request, sent alongside the registry's; cached 6 h |
+| `vulnerabilities` | off | Known vulnerabilities in the exact version; critical ones block | One more request when the package has any |
+| `new-dependencies` | on | Dependencies a version adds are checked too | One lookup per added dependency |
+| `dependencies` | off | Every direct dependency is checked (`--deep`) | 0.2–0.6 s on a first check |
+| `private-names` | on | Your private names must not exist publicly | |
+| `hook-run-tools` | on | The hook sends `npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx` and `pipx` through pkgsniff | |
+| `hook-manifest-edits` | on | The hook checks dependencies an edit adds to `package.json`, `pyproject.toml`, requirements files or `Cargo.toml` | ~0.1 s per manifest edit |
+| `hook-updates` | off | The hook sends `npm update`, `poetry update`, `cargo update` and similar through pkgsniff | |
+
+The settings are read in this order, each overriding the ones before:
+
+1. The defaults above.
+2. Your user config: `%APPDATA%\pkgsniff\config.json` on Windows, `~/.config/pkgsniff/config.json` elsewhere (or under `$XDG_CONFIG_HOME`), or the file `PKGSNIFF_CONFIG` names.
+3. The project's `.pkgsniff.json`: the nearest one, looking up from the current folder.
+4. `PKGSNIFF_ENABLE` and `PKGSNIFF_DISABLE` (comma-separated).
+5. `--enable`, `--disable` and `--deep`.
+
+A `.pkgsniff.json` looks like this. Commit it, so everyone on the project, and the Claude Code hook, run the same checks:
+
+```json
+{
+  "checks": { "vulnerabilities": true, "popularity": false },
+  "privateNames": ["@acme/*", "acme-*"]
+}
+```
+
+`all` stands for every check: `--disable all` leaves only `existence`.
 
 ## Use with AI agents
 
@@ -176,7 +295,7 @@ Run `pkgsniff init` in a project. It tells agents to install through pkgsniff, a
 | `CLAUDE.md` | Rules for Claude Code |
 | `AGENTS.md` | The same rules for Codex and other agents that read AGENTS.md |
 | `.cursor/rules/pkgsniff.mdc` | The same rules as an always-on Cursor rule |
-| `.claude/settings.json` | A `PreToolUse` hook on Bash and PowerShell (in Java projects also Edit, Write and MultiEdit) |
+| `.claude/settings.json` | A `PreToolUse` hook on Bash, PowerShell, Edit, Write and MultiEdit |
 
 Existing files keep their content: pkgsniff only adds or replaces its own section between `<!-- pkgsniff:start -->` and `<!-- pkgsniff:end -->`, and only adds its hook to `settings.json`. Running `init` again changes nothing unless the project's package managers changed.
 
@@ -189,7 +308,14 @@ Instead of:  npm i -D zod
 Run:         pkgsniff npm install -D zod
 ```
 
-It catches installs inside longer commands (`cd api && uv add httpx`), through runners (`poetry run pip install x`, `uv run ...`, `corepack pnpm add x`) and in PowerShell. Restores such as `npm ci`, `pip install -r requirements.txt` and `uv sync` pass through. In Maven and Gradle projects it also checks edits to `pom.xml`, Gradle build files and version catalogs, and blocks an edit that adds a dependency which fails the checks. It adds about 0.1 s to a shell command.
+It catches installs inside longer commands (`cd api && uv add httpx`), through runners (`poetry run pip install x`, `uv run ...`, `corepack pnpm add x`) and in PowerShell. Restores such as `npm ci`, `pip install -r requirements.txt` and `uv sync` pass through.
+
+It also:
+- blocks tools that download and run a package (`npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `pipx`) unless they go through pkgsniff. A project's own binaries (`npx tsc` with TypeScript installed) and `npx --no` pass.
+- checks edits to `package.json`, `pyproject.toml`, requirements files, `Cargo.toml`, `pom.xml`, Gradle build files and version catalogs, and blocks an edit that adds a dependency which fails the checks.
+- with `hook-updates` on, blocks `npm update`, `poetry update`, `cargo update` and similar, which pick new versions unchecked.
+
+It adds about 0.1 s to a shell command or edit. Which of these it does follows the project's [checks](#choosing-checks).
 
 | `init` option | |
 |---|---|
@@ -209,6 +335,9 @@ Everyone who uses the project needs `pkgsniff` on their PATH for the hook. Start
 | `--json` | JSON report on stdout (the package manager's output moves to stderr) |
 | `--dry-run` | Check and print the install command without running it |
 | `--no-cache` | Ask the registry instead of using saved answers |
+| `--enable <checks>` | Turn checks on for this command (comma-separated, or `all`) |
+| `--disable <checks>` | Turn checks off for this command |
+| `--deep` | Check every direct dependency too (same as `--enable dependencies`) |
 
 | Exit code | Meaning |
 |---|---|
@@ -222,6 +351,8 @@ Everyone who uses the project needs `pkgsniff` on their PATH for the hook. Start
 | `PKGSNIFF_NPM_REGISTRY` | npm registry to check (or `--registry`) |
 | `PKGSNIFF_PYPI_INDEX` | Python index to check, serving PEP 691 JSON (or `--index-url`) |
 | `PKGSNIFF_MAVEN_PRIVATE_GROUPS` | Maven groups from a private repository, not checked (e.g. `com.acme,org.acme`) |
+| `PKGSNIFF_ENABLE`, `PKGSNIFF_DISABLE` | Checks to turn on or off (comma-separated) |
+| `PKGSNIFF_CONFIG` | Path of the user config file |
 | `PKGSNIFF_CACHE_DIR` | Where the cache lives |
 | `NO_COLOR` | Turn off colours |
 
@@ -233,11 +364,11 @@ Registry answers are cached for 24 hours and then revalidated with ETags. See [d
 
 pkgsniff checks the packages you name. It doesn't cover everything:
 
-- **Dependencies** of those packages aren't checked.
-- **Restores and updates** (`npm install`, `npm ci`, `npm update`, `poetry update`, `cargo update`) run unchecked.
-- **Package-manager config isn't read.** The same goes for `.npmrc` (including scoped registries), `pip.conf`/`PIP_INDEX_URL`, uv and poetry sources, and `.cargo/config.toml` source replacement. If those point somewhere else, the install can come from a different source than the one checked.
-- **Run-without-install tools** aren't caught by the hook: `npx`, `pnpm dlx`, `bunx`, `yarn dlx`, `pipx`, `uvx`, `cargo binstall`.
-- **The hook reads commands the way agents normally write them.** Installs hidden in `$(...)`, `eval` or scripts get past it, and so do hand edits to `package.json`, `pyproject.toml`, requirements files or `Cargo.toml`.
+- **Dependencies** are checked one level down, and only the ones a new version adds (all direct ones with `--deep`). Deeper ones aren't.
+- **Restores** (`npm install`, `npm ci`, `uv sync`) run unchecked. `pkgsniff audit` checks a lockfile against the known-malware list first. **Updates** (`npm update`, `cargo update`) are only blocked with `hook-updates` on.
+- **Package-manager config isn't read,** apart from the `@scope:registry=` lines of `.npmrc`. `pip.conf`/`PIP_INDEX_URL`, uv and poetry sources, and `.cargo/config.toml` source replacement aren't. If those point somewhere else, the install can come from a different source than the one checked.
+- **`cargo binstall`, `pip download` and `pip wheel`** aren't caught by the hook.
+- **The hook reads commands the way agents normally write them.** Installs hidden in `$(...)`, `eval` or scripts get past it, and so do manifest changes made with shell commands (`sed`, `echo >>`) rather than the Edit and Write tools.
 - **Cursor and Codex** get the rules but no enforcing hook.
 - **Not supported:** private registries beyond a single configured one, Gradle plugins, JitPack, conda, pipenv, NuGet and Go modules.
 

@@ -1,5 +1,6 @@
 import { DEFAULT_POLICY } from '../src/checks.js';
 import type { Packument } from '../src/adapters/npm.js';
+import type { HttpPost } from '../src/http.js';
 import type { LookupContext, PackageFacts, Policy } from '../src/types.js';
 
 export const NOW = new Date('2026-11-20T12:00:00Z');
@@ -16,6 +17,13 @@ export interface VersionSpec {
   deprecated?: string;
   description?: string;
   gypfile?: boolean;
+  /** npm account that published it (_npmUser.name). */
+  publisher?: string;
+  /** Has npm provenance (dist.attestations). */
+  provenance?: boolean;
+  /** dist.unpackedSize in bytes. */
+  size?: number;
+  dependencies?: Record<string, string>;
 }
 
 /** Builds a minimal registry document. `latest` defaults to the last version given. */
@@ -35,6 +43,11 @@ export function packument(opts: {
       deprecated: spec.deprecated,
       description: spec.description,
       gypfile: spec.gypfile,
+      ...(spec.publisher ? { _npmUser: { name: spec.publisher } } : {}),
+      ...(spec.provenance || spec.size !== undefined
+        ? { dist: { ...(spec.provenance ? { attestations: { url: 'https://registry.npmjs.org/-/npm/v1/attestations/x' } } : {}), ...(spec.size !== undefined ? { unpackedSize: spec.size } : {}) } }
+        : {}),
+      ...(spec.dependencies ? { dependencies: spec.dependencies } : {}),
     };
   }
   const last = opts.versions[opts.versions.length - 1]?.v;
@@ -85,8 +98,38 @@ export function mockFetch(routes: Record<string, Route>): MockFetch {
 export const REG = 'https://registry.npmjs.org';
 export const DL = 'https://api.npmjs.org/downloads/point/last-week';
 
+export type MockPost = HttpPost & { calls: Array<{ url: string; body: unknown }> };
+
+/**
+ * An OSV.dev stand-in: `advisories` maps "name" (any version) or "name@version" to advisories
+ * in OSV's format. Packages not listed have none.
+ */
+export function mockOsv(advisories: Record<string, Array<Record<string, unknown>>> = {}, fail?: Error | 'hang'): MockPost {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
+  const fn = (async (url: string, body: string, init?: { signal?: AbortSignal }) => {
+    const parsed = JSON.parse(body) as { queries?: Array<{ package: { name: string }; version?: string }>; package?: { name: string }; version?: string };
+    calls.push({ url, body: parsed });
+    if (fail === 'hang') {
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)));
+    }
+    if (fail) throw fail;
+    const find = (name: string, version?: string) => (version !== undefined ? advisories[`${name}@${version}`] : undefined) ?? advisories[name] ?? [];
+    if (url.endsWith('/querybatch')) {
+      return json({ results: parsed.queries!.map((q) => {
+        const vulns = find(q.package.name, q.version).map((v) => ({ id: v.id }));
+        return vulns.length > 0 ? { vulns } : {};
+      }) });
+    }
+    const vulns = find(parsed.package!.name, parsed.version);
+    return json(vulns.length > 0 ? { vulns } : {});
+  }) as unknown as MockPost;
+  fn.calls = calls;
+  return fn;
+}
+
 export function ctx(fetchImpl: typeof fetch, overrides: Partial<LookupContext> = {}): LookupContext {
-  return { now: NOW, policy: DEFAULT_POLICY, fetch: fetchImpl, timeoutMs: 1_000, ...overrides };
+  return { now: NOW, policy: DEFAULT_POLICY, fetch: fetchImpl, post: mockOsv(), timeoutMs: 1_000, ...overrides };
 }
 
 /** Facts for an old, popular, script-free package; override what a test cares about. */

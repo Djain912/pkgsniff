@@ -3,19 +3,25 @@
 // harmless; it must never stop one that installs packages (test/hook.test.ts checks every
 // blocked case).
 
-const PACKAGE_MANAGER = /npm|yarn|bun|pip|uv|poetry|cargo/i;
+const PACKAGE_MANAGER = /npm|npx|yarn|bun|pip|uv|poetry|cargo/i;
 /** Every subcommand the hook blocks (npm's install aliases, add, bun's "a", ...) as a whole word. */
 const INSTALL_VERB =
   /(?<![\w.-])(?:a|add|i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|it|install-test)(?![\w.-])/i;
+/** One-off tool runners (npx, pnpm dlx, bun x, uvx, uv tool, pipx) and update commands. */
+const RUN_OR_UPDATE_WORD =
+  /(?<![\w.-])(?:npx|pnpx|bunx|uvx|pipx|dlx|x|exec|tool|update|up|upgrade|-U|--upgrade(?:-package)?)(?![\w-])/i;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 /** Build files whose edits can add Java dependencies (same list as build-files.ts). */
 const BUILD_FILE = /(?:^|[\\/])(?:pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|[^\\/]*\.versions\.toml)$/i;
-const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml/i;
+/** Manifests whose edits can add npm, PyPI or crates.io dependencies (same list as manifests.ts). */
+const MANIFEST_FILE = /(?:^|[\\/])(?:package\.json|pyproject\.toml|requirements[^\\/]*\.(?:txt|in)|cargo\.toml)$/i;
+const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|pyproject\.toml|requirements|cargo\.toml/i;
 
 /**
- * Which part of the hook an event needs: "edit" for an edit to a Java build file, "command"
- * for a shell command that might install packages (or input it can't read), undefined when
- * it clearly can't install anything ("cargo test", "npm run build", "ls", an edit to Main.java).
+ * Which part of the hook an event needs: "edit" for an edit to a build file or package
+ * manifest, "command" for a shell command that might install or run packages (or input it
+ * can't read), undefined when it clearly can't ("cargo test", "npm run build", "ls", an edit
+ * to Main.java).
  */
 export function hookRoute(input: string): 'command' | 'edit' | undefined {
   if (!PACKAGE_MANAGER.test(input) && !MENTIONS_BUILD_FILE.test(input)) return undefined;
@@ -27,10 +33,15 @@ export function hookRoute(input: string): 'command' | 'edit' | undefined {
   }
   const toolInput = event?.tool_input;
   if (typeof event?.tool_name === 'string' && EDIT_TOOLS.has(event.tool_name)) {
-    return typeof toolInput?.file_path === 'string' && BUILD_FILE.test(toolInput.file_path) ? 'edit' : undefined;
+    const file = toolInput?.file_path;
+    return typeof file === 'string' && (BUILD_FILE.test(file) || MANIFEST_FILE.test(file)) ? 'edit' : undefined;
   }
   const command = toolInput?.command;
-  return typeof command === 'string' && PACKAGE_MANAGER.test(command) && INSTALL_VERB.test(command) ? 'command' : undefined;
+  return typeof command === 'string' &&
+    PACKAGE_MANAGER.test(command) &&
+    (INSTALL_VERB.test(command) || RUN_OR_UPDATE_WORD.test(command))
+    ? 'command'
+    : undefined;
 }
 
 /** False when the hook event clearly can't install anything. */

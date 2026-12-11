@@ -236,6 +236,7 @@ describe('what an edit adds', () => {
 describe('decideEdit', () => {
   const result = (verdict: 'pass' | 'block', requests: PackageRequest[]): GuardResult => ({
     ecosystem: 'maven',
+    checks: [],
     verdict,
     elapsedMs: 1,
     mode: 'default',

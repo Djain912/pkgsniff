@@ -25,6 +25,9 @@ export interface HttpInit {
 /** A GET request. fetch itself fits this too (the tests pass a mock of it). */
 export type HttpGet = (url: string, init: HttpInit) => Promise<HttpResponse>;
 
+/** A POST with a JSON body (OSV.dev's query API). */
+export type HttpPost = (url: string, body: string, init: HttpInit) => Promise<HttpResponse>;
+
 const MAX_REDIRECTS = 10;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
@@ -33,7 +36,12 @@ export function httpGet(url: string, init: HttpInit = {}): Promise<HttpResponse>
   return get(new URL(url), init, 0);
 }
 
-function get(url: URL, init: HttpInit, redirects: number): Promise<HttpResponse> {
+/** POST a JSON body. Redirects aren't followed (a POST API doesn't send them). */
+export function httpPost(url: string, body: string, init: HttpInit = {}): Promise<HttpResponse> {
+  return get(new URL(url), init, MAX_REDIRECTS, body);
+}
+
+function get(url: URL, init: HttpInit, redirects: number, body?: string): Promise<HttpResponse> {
   return new Promise((resolve, reject) => {
     const { signal } = init;
     if (signal?.aborted) return reject(signal.reason);
@@ -41,11 +49,16 @@ function get(url: URL, init: HttpInit, redirects: number): Promise<HttpResponse>
     if (!client) return reject(new TypeError(`Unsupported URL: ${url.href}`));
     const fail = (err: unknown) => reject(signal?.aborted ? signal.reason : err);
 
-    const headers = { 'accept-encoding': 'gzip, br', ...init.headers };
-    const req = client.request(url, { method: 'GET', headers, signal }, (res) => {
+    const headers: Record<string, string> = { 'accept-encoding': 'gzip, br', ...init.headers };
+    if (body !== undefined) {
+      headers['content-type'] = 'application/json';
+      headers['content-length'] = String(Buffer.byteLength(body));
+    }
+    const method = body === undefined ? 'GET' : 'POST';
+    const req = client.request(url, { method, headers, signal }, (res) => {
       const status = res.statusCode ?? 0;
       const location = res.headers.location;
-      if (REDIRECTS.has(status) && location) {
+      if (body === undefined && REDIRECTS.has(status) && location) {
         res.resume();
         if (redirects >= MAX_REDIRECTS) return reject(new Error(`too many redirects from ${url.host}`));
         let next: URL;
@@ -60,7 +73,7 @@ function get(url: URL, init: HttpInit, redirects: number): Promise<HttpResponse>
       resolve(toResponse(res, status, signal));
     });
     req.on('error', fail);
-    req.end();
+    req.end(body);
   });
 }
 

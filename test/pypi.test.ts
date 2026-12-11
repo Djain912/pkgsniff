@@ -4,6 +4,8 @@ import {
   createPypiAdapter,
   normalizePypiName,
   parsePypiSpec,
+  parseRequiresDist,
+  previousPypiVersion,
   resolvePypiVersion,
   slimSimpleIndex,
   slimTopProjects,
@@ -12,9 +14,11 @@ import {
   type PythonEnv,
 } from '../src/adapters/pypi.js';
 import { MemoryCache } from '../src/cache.js';
+import { DEFAULT_CHECKS } from '../src/check-list.js';
+import { evaluate } from '../src/checks.js';
 import { checkPackages } from '../src/guard.js';
 import { UsageError } from '../src/types.js';
-import { ctx, daysAgo, hoursAgo, mockFetch, NOW } from './helpers.js';
+import { ctx, daysAgo, hoursAgo, mockFetch, NOW, policy, type Route } from './helpers.js';
 
 const COOLDOWN = 72 * 3_600_000;
 const WIN: PythonEnv = { python: 'python', pythonVersion: '3.12.10', platform: 'win32', arch: 'x64' };
@@ -33,13 +37,22 @@ interface FileSpec {
   sdist?: boolean;
   rp?: string;
   yanked?: string | boolean;
+  /** PEP 740 provenance URL, or null for a file without one (an index that reports them). */
+  provenance?: string | null;
+  size?: number;
 }
 
 /** Builds a PEP 691 simple index answer. */
 function simpleIndex(name: string, files: FileSpec[], status?: { status: string; reason?: string }) {
   const out: Array<Record<string, unknown>> = [];
   for (const f of files) {
-    const common = { 'upload-time': f.at, 'requires-python': f.rp ?? null, yanked: f.yanked ?? false };
+    const common = {
+      'upload-time': f.at,
+      'requires-python': f.rp ?? null,
+      yanked: f.yanked ?? false,
+      ...(f.provenance !== undefined ? { provenance: f.provenance } : {}),
+      ...(f.size !== undefined ? { size: f.size } : {}),
+    };
     if (f.sdist !== false) out.push({ filename: `${name}-${f.v}.tar.gz`, ...common });
     if (f.wheel !== false) out.push({ filename: `${name.replace(/-/g, '_')}-${f.v}-${f.wheel ?? 'py3-none-any'}.whl`, ...common });
   }
@@ -97,7 +110,10 @@ describe('slimSimpleIndex (real requests index)', () => {
       wheels: ['py3-none-any'],
       uploadedAt: '2026-05-14T19:25:26.443000Z',
       requiresPython: '>=3.10',
+      attested: true,
+      size: 142856,
     });
+    expect(requests.attestations).toBe(true);
     expect(requests.releases['2.32.0']?.yanked).toBe('Yanked due to conflicts with CVE-2024-35195 mitigation');
     expect(requests.status).toBe('active');
   });
@@ -374,5 +390,143 @@ describe('checks on PyPI packages', () => {
       'install-scripts:block',
       'name-similarity:block',
     ]);
+  });
+});
+
+// --- release history: what the hijacked-release and dependency checks compare -------------------
+
+describe('PyPI release history', () => {
+  const pypi = createPypiAdapter(WIN);
+  const PYPI_JSON = 'https://pypi.org/pypi';
+  const stats = (name: string, weekly = 5_000_000): Record<string, Route> => ({
+    [`${STATS}/${name}/recent`]: { status: 200, body: { data: { last_week: weekly } } },
+  });
+  const project = (name: string, files: FileSpec[], weekly?: number): Record<string, Route> => ({
+    [`${SIMPLE}/${name}/`]: { status: 200, body: simpleIndex(name, files) },
+    ...stats(name, weekly),
+  });
+  const tags = (findings: Array<{ check: string; severity: string }>) => findings.map((f) => `${f.check}:${f.severity}`);
+
+  it('reads attestations, the release before, and when the last release came out', async () => {
+    const f = mockFetch(
+      project('demo', [
+        { v: '1.0', at: daysAgo(900), provenance: 'https://pypi.org/integrity/demo/1.0/demo-1.0.tar.gz/provenance', size: 50_000 },
+        { v: '2.0rc1', at: daysAgo(600), provenance: null },
+        { v: '1.1', at: daysAgo(120), provenance: null, size: 52_000 },
+      ]),
+    );
+    const facts = await pypi.lookup(parsePypiSpec('demo'), ctx(f));
+    expect(facts.version).toBe('1.1');
+    expect(facts.release).toMatchObject({ version: '1.1', provenance: false, size: 52_000, installScripts: {} });
+    // A final release is compared with the final release before it, not the release candidate.
+    expect(facts.previous).toMatchObject({ version: '1.0', provenance: true, size: 50_000, installScripts: {} });
+    expect(facts.releaseCount).toBe(3);
+    expect(facts.lastReleaseBefore?.toISOString()).toBe(daysAgo(600));
+    expect(tags(evaluate(facts, policy(), NOW, new Set()))).toEqual(['provenance:warn']);
+  });
+
+  it('says nothing about provenance when the index reports no attestations at all', async () => {
+    const f = mockFetch(project('mirrored', [{ v: '1.0', at: daysAgo(900) }, { v: '1.1', at: daysAgo(120) }]));
+    const facts = await pypi.lookup(parsePypiSpec('mirrored'), ctx(f));
+    expect(facts.release?.provenance).toBeUndefined();
+    expect(tags(evaluate(facts, policy(), NOW, new Set()))).toEqual([]);
+  });
+
+  it('warns when this release has no wheel for the machine and the one before had one', async () => {
+    const f = mockFetch(project('wheely', [{ v: '1.0', at: daysAgo(900) }, { v: '1.1', at: daysAgo(120), wheel: 'cp312-cp312-manylinux_2_17_x86_64' }]));
+    const facts = await pypi.lookup(parsePypiSpec('wheely'), ctx(f));
+    expect(Object.keys(facts.installScripts)).toEqual(['source build']);
+    expect(facts.previous?.installScripts).toEqual({});
+    const findings = evaluate(facts, policy(), NOW, new Set());
+    expect(tags(findings)).toEqual(['install-scripts:warn', 'new-install-script:warn']);
+    expect(findings[1]!.message).toBe('1.1 has no wheel for this machine, so its build code would run; 1.0 had one.');
+  });
+
+  it('notes a release after years of silence, and blocks it with another sign', async () => {
+    const f = mockFetch(
+      project('sleepy', [
+        { v: '1.0', at: daysAgo(1500), provenance: 'https://pypi.org/integrity/x' },
+        { v: '1.1', at: daysAgo(5), provenance: null },
+      ]),
+    );
+    const facts = await pypi.lookup(parsePypiSpec('sleepy'), ctx(f));
+    expect(tags(evaluate(facts, policy(), NOW, new Set()))).toEqual(['provenance:warn', 'dormant:info', 'takeover:block']);
+  });
+
+  it('compares a final release with the final one before it, and a pre-release with anything older', () => {
+    const p = slimSimpleIndex(
+      simpleIndex('demo', [
+        { v: '1.0', at: daysAgo(400) },
+        { v: '1.1rc1', at: daysAgo(300) },
+        { v: '1.1', at: daysAgo(200) },
+        { v: '2.0a1', at: daysAgo(100) },
+      ]),
+    );
+    expect(previousPypiVersion(p, '1.1')).toBe('1.0');
+    expect(previousPypiVersion(p, '2.0a1')).toBe('1.1');
+    expect(previousPypiVersion(p, '1.0')).toBeUndefined();
+    expect(previousPypiVersion(p, 'not a version')).toBeUndefined();
+  });
+
+  it('reads Requires-Dist, leaving out extras and direct URLs', () => {
+    expect(
+      parseRequiresDist([
+        'urllib3 (<3,>=1.21.1)',
+        'PySocks!=1.5.7,>=1.5.6; extra == "socks"',
+        'charset_normalizer<4,>=2',
+        'idna',
+        'Typing.Extensions>=4; python_version < "3.11"',
+        'requests[security] >= 2',
+        'foo @ https://example.com/foo.whl',
+        42,
+      ]),
+    ).toEqual({ urllib3: '<3,>=1.21.1', 'charset-normalizer': '<4,>=2', idna: '', 'typing-extensions': '>=4', requests: '>= 2' });
+    expect(parseRequiresDist(undefined)).toEqual({});
+  });
+
+  describe('dependencies from the JSON API', () => {
+    const routes = (): Record<string, Route> => ({
+      ...project('app', [{ v: '1.0', at: daysAgo(900) }, { v: '2.0', at: daysAgo(100) }]),
+      [`${PYPI_JSON}/app/2.0/json`]: { status: 200, body: { info: { requires_dist: ['requests>=2', 'ghost-dep-xyz>=1'] } } },
+      [`${PYPI_JSON}/app/1.0/json`]: { status: 200, body: { info: { requires_dist: ['requests>=2'] } } },
+      ...project('requests', [{ v: '2.32.3', at: daysAgo(400) }]),
+    });
+
+    it('blocks a release that adds a dependency that fails, and leaves old ones alone', async () => {
+      const f = mockFetch(routes());
+      const result = await checkPackages(pypi, [parsePypiSpec('app')], ctx(f));
+      expect(result.verdict).toBe('block');
+      const finding = result.reports[0]!.findings.find((x) => x.check === 'new-dependencies')!;
+      expect(finding.severity).toBe('block');
+      expect(finding.message).toMatch(/^Dependency "ghost-dep-xyz@>=1" \(new in this version\): Not found on pypi\.org/);
+      // requests was there before: not looked up.
+      expect(f.calls).not.toContain(`${SIMPLE}/requests/`);
+    });
+
+    it('checks every dependency with "dependencies" on, and keeps the answers for good', async () => {
+      const cache = new MemoryCache();
+      const checks = new Set([...DEFAULT_CHECKS, 'dependencies' as const]);
+      const first = mockFetch(routes());
+      const result = await checkPackages(pypi, [parsePypiSpec('app')], ctx(first, { cache, policy: policy({ checks }) }));
+      expect(tags(result.reports[0]!.findings)).toEqual(['dependencies:block', 'dependencies:info']);
+      expect(result.reports[0]!.findings[1]!.message).toBe('Checked 2 direct dependencies: 1 blocked.');
+      const again = mockFetch(routes());
+      await checkPackages(pypi, [parsePypiSpec('app')], ctx(again, { cache, policy: policy({ checks }), now: new Date(NOW.getTime() + 30 * 86_400_000) }));
+      expect(again.calls.filter((u) => u.startsWith(PYPI_JSON))).toEqual([]);
+    });
+
+    it('has nothing to compare on another index (no JSON API there)', async () => {
+      const body = simpleIndex('app', [{ v: '1.0', at: daysAgo(900) }, { v: '2.0', at: daysAgo(100) }]);
+      const f = mockFetch({ ['https://idx.example/simple/app/']: { status: 200, body } });
+      const result = await checkPackages(pypi, [parsePypiSpec('app')], ctx(f, { registry: 'https://idx.example/simple' }));
+      expect(result.reports[0]!.findings.filter((x) => x.check.includes('dependencies'))).toEqual([]);
+      expect(f.calls.some((u) => u.startsWith(PYPI_JSON))).toBe(false);
+    });
+
+    it('goes ahead without dependency findings when the JSON API fails', async () => {
+      const f = mockFetch({ ...routes(), [`${PYPI_JSON}/app/2.0/json`]: new Error('ECONNRESET') });
+      const result = await checkPackages(pypi, [parsePypiSpec('app')], ctx(f));
+      expect(result.verdict).toBe('pass');
+    });
   });
 });

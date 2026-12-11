@@ -4,6 +4,40 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+Many more checks, and each one can be turned on or off. `pkgsniff checks` lists them.
+
+### Added
+
+- **Choosing checks.** `pkgsniff checks` shows every check, whether it is on, and what set it. `pkgsniff checks enable|disable|reset <id...>` writes the project's `.pkgsniff.json` (or the user config with `--global`). `--enable`, `--disable`, `PKGSNIFF_ENABLE` and `PKGSNIFF_DISABLE` work for one run. 21 checks: 17 on by default, `size-jump`, `vulnerabilities`, `dependencies` and `hook-updates` off.
+- **Known malware** (`malware`, on): every package is looked up on OSV.dev, at the same time as the registry. A version named in a malware report is blocked. If OSV.dev doesn't answer within 6 seconds, the other checks decide.
+- **Known vulnerabilities** (`vulnerabilities`, off): lists advisories for the exact version, with fixed versions; critical ones block.
+- **Signs of a hijacked release**, compared with the version before: newly added install code (blocks), lost provenance (warns), a new npm publisher and a release after a long silence (notes), suspicious version numbers like `99.0.0` (warns, blocks on packages with one or two releases), and a release 10 times bigger (`size-jump`, off). Two or more of the first four together block when one is new install code or lost provenance; a new publisher after a long silence alone only warns, as new maintainers revive packages that way too.
+- **Dependencies:** dependencies a version adds are checked too (`new-dependencies`, on). `--deep` checks every direct dependency.
+- **Private names:** list your internal names in `.pkgsniff.json` (`privateNames`); one that exists on the public registry is blocked (dependency confusion). npm scopes `.npmrc` sends to another registry are skipped.
+- **Better lookalike detection:** look-alike letters (`rn` for `m`, `0` for `o`), added words (`lodash-utils`), reordered words, dropped npm scopes, and typos of the 10,000 most used npm packages (5,000 PyPI, 3,000 crates). Missing packages get a "did you mean" from the same lists.
+- **One-off tools:** `pkgsniff npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `npm exec`, `uvx`, `uv tool install`, `pipx run` and `pipx install` check the package, then run the same command at the checked version.
+- **`pkgsniff audit`** looks up every package in `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `uv.lock`, `poetry.lock`, `Pipfile.lock`, `requirements*.txt` or `Cargo.lock` on OSV.dev.
+- **The Claude Code hook** now also blocks `npx`, `uvx` and the other one-off tools (`hook-run-tools`), checks the dependencies an edit adds to `package.json`, `pyproject.toml`, requirements files and `Cargo.toml` (`hook-manifest-edits`), and, when turned on, blocks `npm update`, `cargo update` and similar (`hook-updates`). It follows the project's `.pkgsniff.json`.
+
+### Changed
+
+- The 72-hour version cooldown is its own check (`cooldown`), separate from the package age check.
+- `pkgsniff init` registers the hook for Edit, Write and MultiEdit in every project, not only Java ones.
+- The cache format changed; old entries are ignored and refetched once.
+
+### Fixed
+
+- A package on the popular-names list no longer counts as unknown when npm's downloads API or pypistats.org is rate-limited or down. Before, `sqlite3`, `argon2` and `canvas` were blocked for their install scripts when that happened.
+- When the downloads API fails, a count cached in the last 30 days is used instead of "unknown".
+- Checking many packages at once looks up 16 at a time. Checking 150 at once timed out on the big npm registry documents.
+
+### Performance
+
+- A first check takes 0.4–0.55 s longer with the `malware` check on, which is OSV.dev's response time; the answer is kept for 6 hours. Cached checks are as fast as before. `pkgsniff checks disable malware` brings first checks back to 0.1.x speed.
+
+
 ## [0.1.1] - 2026-12-07
 
 ### Added
@@ -25,6 +59,7 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Djain912/pkgsniff/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Djain912/pkgsniff/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Djain912/pkgsniff/releases/tag/v0.1.0

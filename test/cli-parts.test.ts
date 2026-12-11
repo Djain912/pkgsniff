@@ -10,7 +10,7 @@ import { formatCommand, quoteForCmd } from '../src/install.js';
 import { editDistance, findLookalike, suggestName } from '../src/similarity.js';
 import { UsageError } from '../src/types.js';
 
-const NO_OPTIONS = { strict: false, relaxed: false, json: false, dryRun: false, noCache: false };
+const NO_OPTIONS = { strict: false, relaxed: false, json: false, dryRun: false, noCache: false, enable: [], disable: [], deep: false };
 
 describe('parseArgs', () => {
   it('reads the package manager, the command and the remaining arguments', () => {

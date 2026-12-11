@@ -12,7 +12,7 @@ import {
   type PackageRequest,
 } from '../types.js';
 import { compareMavenVersions, isMavenPreRelease } from './maven-version.js';
-import { errorText, fetchDoc, hostOf, loadWithCache, pickWithCooldown, request, type FetchResult, type Resolution } from './shared.js';
+import { cooldownOf, errorText, fetchDoc, hostOf, loadWithCache, pickWithCooldown, request, type FetchResult, type Resolution } from './shared.js';
 
 export const MAVEN_CENTRAL = 'https://repo1.maven.org/maven2';
 /** Google's repository for Android and other Google libraries; only Google publishes to it. */
@@ -164,7 +164,7 @@ function earliest(doc: MavenArtifact): Date | undefined {
 }
 
 async function lookup(req: PackageRequest, ctx: LookupContext): Promise<PackageFacts> {
-  const cooldownMs = ctx.policy.versionCooldownHours * HOUR;
+  const cooldownMs = cooldownOf(ctx.policy);
   const resolve = (doc: MavenArtifact) => resolveMavenVersion(doc, req.range, ctx.now, cooldownMs);
   const { group } = splitCoordinate(req.name);
 

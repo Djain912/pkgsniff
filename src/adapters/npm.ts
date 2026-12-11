@@ -1,13 +1,13 @@
 import { loadSoon, lt, lte, prerelease, rcompare, satisfies, valid, validRange } from '../semver.js';
 import { NPM_POPULAR } from '../data/npm-popular.js';
-import { UsageError, type EcosystemAdapter, type LookupContext, type PackageFacts, type PackageRequest } from '../types.js';
-import { fetchCount, fetchDoc, loadWithCache, pickWithCooldown, type Resolution } from './shared.js';
+import { UsageError, type EcosystemAdapter, type LookupContext, type PackageFacts, type PackageRequest, type ReleaseFacts } from '../types.js';
+import { cooldownOf, fetchCount, fetchDoc, loadWithCache, pickWithCooldown, type Resolution } from './shared.js';
 
 export type { Resolution } from './shared.js';
 
 export const NPM_REGISTRY = 'https://registry.npmjs.org';
+const POPULAR_NOTE = 'download count unavailable; on the list of popular npm packages';
 const DOWNLOADS_API = 'https://api.npmjs.org/downloads/point/last-week';
-const HOUR = 3_600_000;
 
 /** Scripts npm runs when a package is installed from the registry. */
 const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const;
@@ -24,6 +24,16 @@ interface Manifest {
   scripts?: Record<string, unknown>;
   gypfile?: boolean;
   deprecated?: unknown;
+  _npmUser?: { name?: unknown };
+  dist?: { attestations?: unknown; unpackedSize?: unknown };
+  dependencies?: Record<string, unknown>;
+  optionalDependencies?: Record<string, unknown>;
+  peerDependencies?: Record<string, unknown>;
+  // What slimPackument keeps of the above:
+  publisher?: string;
+  provenance?: true;
+  size?: number;
+  deps?: Record<string, string>;
 }
 
 /** The registry's full document for one package (only the fields pkgsniff reads). */
@@ -117,10 +127,20 @@ function toDate(value: unknown): Date | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
+/** Dependencies npm installs with the package: regular, optional and (npm 7+) peer ones. */
+function dependenciesOf(manifest: Manifest): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const group of [manifest.peerDependencies, manifest.optionalDependencies, manifest.dependencies]) {
+    for (const [name, req] of Object.entries(group ?? {})) if (typeof req === 'string') out[name] = req;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /**
- * Keeps only what the checks read: tags, publish times, install scripts, deprecation
- * and the security-placeholder marker. typescript's 16 MB document shrinks to a few
- * hundred KB, which is what makes caching it cheap.
+ * Keeps only what the checks read: tags, publish times, install scripts, deprecation, the
+ * security-placeholder marker, and for the takeover checks the publisher, provenance, size
+ * and dependencies of each version. typescript's 16 MB document shrinks to a few hundred KB,
+ * which is what makes caching it cheap.
  */
 export function slimPackument(doc: Packument): Packument {
   const versions: Record<string, Manifest> = {};
@@ -131,6 +151,11 @@ export function slimPackument(doc: Packument): Packument {
     if (manifest.gypfile === true) slim.gypfile = true;
     if (typeof manifest.deprecated === 'string' && manifest.deprecated !== '') slim.deprecated = manifest.deprecated;
     if (/security holding package/i.test(manifest.description ?? '')) slim.description = 'security holding package';
+    if (typeof manifest._npmUser?.name === 'string') slim.publisher = manifest._npmUser.name;
+    if (manifest.dist?.attestations) slim.provenance = true;
+    if (typeof manifest.dist?.unpackedSize === 'number') slim.size = manifest.dist.unpackedSize;
+    const deps = dependenciesOf(manifest);
+    if (deps) slim.deps = deps;
     versions[version] = slim;
   }
   const time: Record<string, unknown> = {};
@@ -140,9 +165,50 @@ export function slimPackument(doc: Packument): Packument {
   return { name: doc.name, 'dist-tags': doc['dist-tags'] ?? {}, versions, time };
 }
 
+/**
+ * What the takeover checks compare: the release being installed, the one before it in version
+ * order (a stable release is compared with the stable one before it), the latest release
+ * published before it, and whether its publisher published the package before.
+ */
+export function releaseHistory(doc: Packument, version: string): Pick<PackageFacts, 'release' | 'previous' | 'lastReleaseBefore' | 'releaseCount' | 'publisherKnown'> {
+  const versions = doc.versions ?? {};
+  const all = Object.keys(versions).filter((v) => valid(v) !== null);
+  const timeOf = (v: string): Date | undefined => toDate(doc.time?.[v]);
+  const describe = (v: string): ReleaseFacts => {
+    const m = versions[v] ?? {};
+    const r: ReleaseFacts = { version: v, provenance: m.provenance === true, installScripts: installScriptsOf(m) };
+    const at = timeOf(v);
+    if (at) r.publishedAt = at;
+    if (m.publisher) r.publisher = m.publisher;
+    if (m.size !== undefined) r.size = m.size;
+    r.dependencies = m.deps ?? {};
+    return r;
+  };
+  const stable = prerelease(version) === null;
+  const before = all.filter((v) => lt(v, version) && (!stable || prerelease(v) === null)).sort(rcompare);
+  const out: ReturnType<typeof releaseHistory> = { release: describe(version), releaseCount: all.length };
+  if (before[0] !== undefined) out.previous = describe(before[0]);
+
+  const at = timeOf(version)?.getTime();
+  if (at !== undefined) {
+    let last: number | undefined;
+    let known = false;
+    const publisher = versions[version]?.publisher;
+    for (const v of all) {
+      const t = timeOf(v)?.getTime();
+      if (t === undefined || t >= at || v === version) continue;
+      if (last === undefined || t > last) last = t;
+      if (publisher !== undefined && versions[v]?.publisher === publisher) known = true;
+    }
+    if (last !== undefined) out.lastReleaseBefore = new Date(last);
+    if (publisher !== undefined) out.publisherKnown = known;
+  }
+  return out;
+}
+
 async function lookup(req: PackageRequest, ctx: LookupContext): Promise<PackageFacts> {
   const registry = (ctx.registry ?? NPM_REGISTRY).replace(/\/+$/, '');
-  const cooldownMs = ctx.policy.versionCooldownHours * HOUR;
+  const cooldownMs = cooldownOf(ctx.policy);
   const resolve = (doc: Packument) => resolveNpmVersion(doc, req.range, ctx.now, cooldownMs);
   loadSoon(); // needed to pick the version; loads while the registry answers
 
@@ -175,6 +241,8 @@ async function lookup(req: PackageRequest, ctx: LookupContext): Promise<PackageF
   };
   const doc = loaded.doc;
   if (doc === null) return facts;
+  // The downloads API rate-limits bursts; a well-known name shouldn't look obscure when it does.
+  if (registry === NPM_REGISTRY && facts.weeklyDownloads === null && NPM_POPULAR.has(req.name)) facts.knownPopular = POPULAR_NOTE;
 
   facts.createdAt = toDate(doc.time?.created);
   const res = resolve(doc);
@@ -190,7 +258,19 @@ async function lookup(req: PackageRequest, ctx: LookupContext): Promise<PackageF
   if (typeof manifest.deprecated === 'string' && manifest.deprecated !== '') facts.deprecated = manifest.deprecated;
   facts.removedForSecurity =
     res.version === '0.0.1-security' || /security holding package/i.test(manifest.description ?? '');
+  Object.assign(facts, releaseHistory(doc, res.version));
   return facts;
+}
+
+/** A dependency as package.json lists it; undefined for git, URL and local ones. Aliases check the real package. */
+export function npmDependencyRequest(name: string, requirement: string): PackageRequest | undefined {
+  const req = requirement.trim();
+  try {
+    if (req.startsWith('npm:')) return parseNpmSpec(req.slice(4));
+    return parseNpmSpec(req === '' || req === '*' ? name : `${name}@${req}`);
+  } catch {
+    return undefined;
+  }
 }
 
 export const npmAdapter: EcosystemAdapter = {
@@ -198,6 +278,8 @@ export const npmAdapter: EcosystemAdapter = {
   popularNames: NPM_POPULAR,
   parseSpec: parseNpmSpec,
   lookup,
+  extendedNames: async () => (await import('../data/npm-extended.js')).npmExtended(),
+  dependencyRequest: npmDependencyRequest,
   pinnedSpec(request, facts) {
     if (facts.version === undefined) throw new Error(`No resolved version for ${facts.name}`);
     return `${request.name}@${facts.version}`;

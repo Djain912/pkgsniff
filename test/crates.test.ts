@@ -187,7 +187,7 @@ const indexText = (name: string, lines: IndexLine[]) =>
     .join('\n') + '\n';
 
 describe('slimCrateIndex', () => {
-  it('keeps publish times, yanks, Rust versions and checksums', () => {
+  it('keeps publish times, yanks, Rust versions, checksums and dependencies', () => {
     const text = indexText('Demo', [
       { v: '1.0.0', at: daysAgo(10), rust: '1.70', cksum: 'ab'.repeat(32) },
       { v: '1.1.0', at: daysAgo(5), yanked: true },
@@ -196,8 +196,8 @@ describe('slimCrateIndex', () => {
     expect(slimCrateIndex(`${text}\n\n`)).toEqual({
       name: 'Demo',
       releases: {
-        '1.0.0': { pubtime: daysAgo(10), rustVersion: '1.70', cksum: 'ab'.repeat(32) },
-        '1.1.0': { pubtime: daysAgo(5), yanked: true, cksum: '0'.repeat(64) },
+        '1.0.0': { pubtime: daysAgo(10), rustVersion: '1.70', cksum: 'ab'.repeat(32), deps: { dep: '^1' } },
+        '1.1.0': { pubtime: daysAgo(5), yanked: true, cksum: '0'.repeat(64), deps: { dep: '^1' } },
       },
     });
   });
@@ -557,5 +557,96 @@ describe('checks on crates', () => {
   it('says where a missing crate was looked for', () => {
     const [finding] = evaluate(crateFacts({ name: 'reqwset', exists: false }), DEFAULT_POLICY, NOW, CRATES_POPULAR);
     expect(finding!.message).toBe('Not found on crates.io. The name may be hallucinated. Did you mean "reqwest"?');
+  });
+});
+
+// --- release history: what the hijacked-release and dependency checks compare -------------------
+
+describe('crates release history', () => {
+  const plain = (v: string) => tarGz([{ path: `demo-${v}/Cargo.toml`, content: `[package]\nname = "demo"\nversion = "${v}"\n` }]);
+  const withBuild = (v: string) =>
+    tarGz([
+      { path: `demo-${v}/Cargo.toml`, content: `[package]\nname = "demo"\nversion = "${v}"\nbuild = "build.rs"\n` },
+      { path: `demo-${v}/build.rs`, content: 'fn main() { /* downloads something */ }' },
+    ]);
+  const line = (v: string, at: string, archive: Uint8Array, deps: Array<Record<string, unknown>> = []) =>
+    JSON.stringify({ name: 'demo', vers: v, deps, cksum: sha256(archive), features: {}, yanked: false, pubtime: at });
+  const tags = (findings: Array<{ check: string; severity: string }>) => findings.map((f) => `${f.check}:${f.severity}`);
+  const checksWith = (on: string[] = [], off: string[] = []) => {
+    const s = new Set(DEFAULT_POLICY.checks);
+    for (const id of on) s.add(id as never);
+    for (const id of off) s.delete(id as never);
+    return s;
+  };
+
+  const v100 = plain('1.0.0');
+  const v101 = withBuild('1.0.1');
+  const routes = (): Record<string, Route> => ({
+    [`${CRATES_INDEX}/de/mo/demo`]: {
+      status: 200,
+      raw: `${line('1.0.0', daysAgo(900), v100, [{ name: 'serde', req: '^1', kind: 'normal' }])}\n${line('1.0.1', daysAgo(400), v101, [{ name: 'serde', req: '^1', kind: 'normal' }, { name: 'ghost_dep_xyz', req: '^0.1', kind: 'normal' }, { name: 'criterion', req: '^0.5', kind: 'dev' }])}\n`,
+    },
+    [dl('demo', '1.0.0')]: { status: 200, raw: v100 },
+    [dl('demo', '1.0.1')]: { status: 200, raw: v101 },
+    [`${CRATES_API}/demo/downloads`]: stats(50_000),
+  });
+
+  it('reads the version before, its build scripts and size, and when the last release came out', async () => {
+    const facts = await adapter().lookup(parseCrateSpec('demo', 'add'), ctx(mockFetch(routes())));
+    expect(facts.version).toBe('1.0.1');
+    expect(facts.installScripts).toEqual({ 'build script': 'build.rs' });
+    expect(facts.previous).toMatchObject({ version: '1.0.0', installScripts: {}, size: v100.byteLength, dependencies: { serde: '^1' } });
+    // Dev-dependencies aren't built when the crate is used.
+    expect(facts.release).toMatchObject({ version: '1.0.1', size: v101.byteLength, dependencies: { serde: '^1', ghost_dep_xyz: '^0.1' } });
+    expect(facts.releaseCount).toBe(2);
+    expect(facts.lastReleaseBefore?.toISOString()).toBe(daysAgo(900));
+  });
+
+  it('blocks a release that adds a build script the version before did not have', async () => {
+    const result = await checkPackages(adapter(), [parseCrateSpec('demo', 'add')], ctx(mockFetch(routes())));
+    expect(result.verdict).toBe('block');
+    const findings = result.reports[0]!.findings;
+    // Already blocked, so its dependencies aren't looked up.
+    expect(tags(findings)).toEqual(['install-scripts:warn', 'new-install-script:block']);
+    expect(findings[1]!.message).toContain('1.0.1 runs code at build time (build script: build.rs) and 1.0.0 before it didn');
+  });
+
+  it('blocks a release that adds a dependency that does not exist', async () => {
+    const v101plain = plain('1.0.1');
+    const f = mockFetch({
+      ...routes(),
+      [`${CRATES_INDEX}/de/mo/demo`]: {
+        status: 200,
+        raw: `${line('1.0.0', daysAgo(900), v100, [{ name: 'serde', req: '^1' }])}\n${line('1.0.1', daysAgo(400), v101plain, [{ name: 'serde', req: '^1' }, { name: 'ghost_dep_xyz', req: '^0.1' }])}\n`,
+      },
+      [dl('demo', '1.0.1')]: { status: 200, raw: v101plain },
+    });
+    const result = await checkPackages(adapter(), [parseCrateSpec('demo', 'add')], ctx(f));
+    expect(result.verdict).toBe('block');
+    const findings = result.reports[0]!.findings;
+    expect(tags(findings)).toEqual(['new-dependencies:block']);
+    expect(findings[0]!.message).toMatch(/^Dependency "ghost_dep_xyz@\^0\.1" \(new in this version\): Not found on crates\.io/);
+    // serde was there before: not looked up.
+    expect(f.calls.some((u) => u.includes('/se/rd/serde'))).toBe(false);
+  });
+
+  it("doesn't download the version before when nothing compares it", async () => {
+    const f = mockFetch(routes());
+    const off = checksWith([], ['new-install-script', 'new-dependencies']);
+    const result = await checkPackages(adapter(), [parseCrateSpec('demo', 'add')], ctx(f, { policy: { ...DEFAULT_POLICY, checks: off } }));
+    expect(tags(result.reports[0]!.findings)).toEqual(['install-scripts:warn']);
+    expect(f.calls).not.toContain(dl('demo', '1.0.0'));
+    // With size-jump on it is read again, for the size.
+    const sized = mockFetch(routes());
+    await checkPackages(adapter(), [parseCrateSpec('demo', 'add')], ctx(sized, { policy: { ...DEFAULT_POLICY, checks: checksWith(['size-jump'], ['new-install-script']) } }));
+    expect(sized.calls).toContain(dl('demo', '1.0.0'));
+  });
+
+  it('goes ahead without the comparison when the older archive cannot be read', async () => {
+    const f = mockFetch({ ...routes(), [dl('demo', '1.0.0')]: { status: 500 } });
+    const facts = await adapter().lookup(parseCrateSpec('demo', 'add'), ctx(f));
+    expect(facts.previous).toMatchObject({ version: '1.0.0' });
+    expect(facts.previous?.installScripts).toBeUndefined();
+    expect(tags(evaluate(facts, DEFAULT_POLICY, NOW, CRATES_POPULAR))).toEqual(['install-scripts:warn']);
   });
 });

@@ -15,7 +15,7 @@ export interface MetadataCache {
 }
 
 /** Bump when the stored shape changes: old entries are then simply never read. */
-const FORMAT = 'v1';
+const FORMAT = 'v2';
 const ENTRY_FILE = /^[0-9a-f]{40}\.json(?:\.\d+\.tmp)?$/;
 
 /** Platform cache folder: %LOCALAPPDATA%, ~/Library/Caches or $XDG_CACHE_HOME. PKGSNIFF_CACHE_DIR overrides. */

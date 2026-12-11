@@ -22,7 +22,8 @@ npm link          # optional: puts your build of `pkgsniff` on your PATH
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs the tests (vitest). No network: registry answers come from fixtures in `test/fixtures` and `test/helpers.ts` |
+| `npm test` | Runs the tests (vitest). No network: registry answers come from fixtures in `test/fixtures` and `test/helpers.ts`. `test/every-check.test.ts` runs each check on, off and quiet, and fails when a check has no case there |
+| `npm run test:live` | Builds, then runs `test/live` against the real registries and OSV.dev (about 40 s): every check on real packages, the hook, `audit`, and a sweep of popular packages that must not be blocked. Run it after changing a check |
 | `npm run typecheck` | Type-checks `src` and `test` |
 | `npm run build` | Compiles `src` to `dist` |
 | `node dist/cli.js <args>` | Runs your build without linking it |

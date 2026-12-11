@@ -1,0 +1,357 @@
+// Finds the registry dependencies a package.json, pyproject.toml, requirements file or Cargo.toml
+// declares, so the hook can check the ones an edit adds, as build-files.ts does for Java. Only
+// dependencies pkgsniff can look up are returned: git, path, URL and workspace ones are left out.
+
+import { crateKey, parseCrateSpec } from '../adapters/crate-spec.js';
+import { parseNpmSpec } from '../adapters/npm.js';
+import { parseVersion } from '../adapters/pep440.js';
+import { normalizePypiName, parsePypiSpec } from '../adapters/pypi.js';
+import { parseToml, tableAt, type TomlTable, type TomlValue } from '../toml.js';
+
+export type ManifestKind = 'package.json' | 'pyproject' | 'requirements' | 'cargo';
+
+export interface ManifestDependency {
+  ecosystem: 'npm' | 'pypi' | 'crates';
+  /** The registry name (the real name for npm aliases and renamed crates). */
+  name: string;
+  /** The version requirement as written, '' when none. */
+  spec: string;
+  /** A spec pkgsniff's own parser accepts for this ecosystem, e.g. "lodash@^4.17.0", "requests>=2,<3", "serde@1.0". */
+  raw: string;
+}
+
+export function manifestKind(filePath: string): ManifestKind | undefined {
+  const parts = filePath.toLowerCase().split(/[\\/]/);
+  const base = parts.at(-1) ?? '';
+  // A package.json under node_modules belongs to an installed package, not to the project.
+  if (base === 'package.json') return parts.includes('node_modules') ? undefined : 'package.json';
+  if (base === 'pyproject.toml') return 'pyproject';
+  if (base === 'cargo.toml') return 'cargo';
+  if (/^requirements.*\.(?:txt|in)$/.test(base)) return 'requirements';
+  if (parts.at(-2) === 'requirements' && /\.(?:txt|in)$/.test(base)) return 'requirements';
+  return undefined;
+}
+
+/** The first candidate `parse` accepts. */
+function firstAccepted(parse: (raw: string) => unknown, candidates: string[]): string | undefined {
+  for (const raw of candidates) {
+    try {
+      parse(raw);
+      return raw;
+    } catch {
+      // try the next one
+    }
+  }
+  return undefined;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isTable = (v: TomlValue | undefined): v is TomlTable => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function toml(text: string): TomlTable | undefined {
+  try {
+    return parseToml(text);
+  } catch {
+    return undefined;
+  }
+}
+
+// --- package.json ------------------------------------------------------------------------------
+
+const NPM_SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+
+/**
+ * Specs that don't come from the registry: protocols (file:, link:, workspace:, portal:, catalog:,
+ * patch:, git+, git:, github:, gitlab:, bitbucket:, gist:, http(s):, jsr:, ...), local paths,
+ * tarballs and GitHub shorthand (user/repo). Ranges and dist-tags never contain : / or \.
+ */
+const NPM_NOT_REGISTRY = /[:/\\]|^\.\.?$|\.(?:tgz|tar\.gz|tar)$/i;
+
+function npmDependency(key: string, value: unknown): ManifestDependency | undefined {
+  if (typeof value !== 'string') return undefined;
+  let name = key;
+  let spec = value.trim();
+  if (spec.startsWith('npm:')) {
+    // An alias, "x": "npm:real@^1": what gets installed is `real`.
+    const target = spec.slice(4).trim();
+    const at = target.indexOf('@', target.startsWith('@') ? 1 : 0);
+    name = at === -1 ? target : target.slice(0, at);
+    spec = at === -1 ? '' : target.slice(at + 1).trim();
+  }
+  if (NPM_NOT_REGISTRY.test(spec)) return undefined;
+  const any = spec === '' || spec === '*' || spec === 'latest';
+  // A spec npm would reject still names a package worth checking.
+  const raw = firstAccepted(parseNpmSpec, any ? [name] : [`${name}@${spec}`, name]);
+  return raw === undefined ? undefined : { ecosystem: 'npm', name, spec, raw };
+}
+
+function packageJsonDependencies(text: string): ManifestDependency[] | undefined {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return undefined;
+  }
+  if (!isObject(doc)) return undefined;
+  const out: ManifestDependency[] = [];
+  for (const section of NPM_SECTIONS) {
+    const deps = doc[section];
+    if (!isObject(deps)) continue;
+    for (const [key, value] of Object.entries(deps)) {
+      const d = npmDependency(key, value);
+      if (d) out.push(d);
+    }
+  }
+  return out;
+}
+
+// --- Python: PEP 508 strings, requirements files, Poetry ---------------------------------------
+
+const PYPI_FILE = /\.(?:whl|tar\.gz|tgz|zip|tar\.bz2|tar\.xz|tar|egg)$/i;
+const REQUIREMENT = /^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?\s*(.*)$/s;
+
+const extrasOf = (text: string | undefined): string[] =>
+  (text ?? '').split(',').map((e) => e.trim()).filter(Boolean);
+
+/**
+ * A PyPI dependency. `pep440` is the requirement as PEP 440 specifiers ('' for any version),
+ * undefined when it has no equivalent: then the name alone is checked.
+ */
+function pypiDependency(
+  name: string,
+  extras: string[],
+  spec: string,
+  pep440: string | undefined,
+): ManifestDependency | undefined {
+  const base = extras.length > 0 ? `${name}[${extras.join(',')}]` : name;
+  const raw = firstAccepted(parsePypiSpec, [...(pep440 ? [base + pep440] : []), base, name]);
+  return raw === undefined ? undefined : { ecosystem: 'pypi', name, spec, raw };
+}
+
+/** A PEP 508 requirement, e.g. "requests[socks]>=2; python_version>'3.8'". */
+function pep508Dependency(text: string): ManifestDependency | undefined {
+  // Markers only say where it gets installed, not what.
+  const requirement = (text.split(';')[0] ?? '').trim();
+  // name @ url, URLs, paths and archive files don't come from the index.
+  if (/[@:/\\]/.test(requirement) || PYPI_FILE.test(requirement)) return undefined;
+  const m = REQUIREMENT.exec(requirement);
+  if (!m) return undefined;
+  let spec = (m[3] ?? '').trim();
+  if (spec.startsWith('(') && spec.endsWith(')')) spec = spec.slice(1, -1).trim(); // the old "name (>=1.0)" form
+  return pypiDependency(m[1]!, extrasOf(m[2]), spec, spec.replace(/\s+/g, ''));
+}
+
+function requirementsDependencies(text: string): ManifestDependency[] {
+  // A backslash at the end of a line continues it (long --hash lists), except on comment lines, as pip reads them.
+  const lines: string[] = [];
+  let pending = '';
+  for (let line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const comment = /^\s*#/.test(line);
+    if (comment) line = ` ${line}`;
+    if (!comment && line.endsWith('\\')) {
+      pending += line.slice(0, -1);
+      continue;
+    }
+    lines.push(pending + line);
+    pending = '';
+  }
+  if (pending) lines.push(pending);
+
+  const out: ManifestDependency[] = [];
+  for (const line of lines) {
+    const tokens = line.replace(/(?:^|\s)#.*$/, '').trim().split(/\s+/);
+    // Options start at the first token beginning with "-": a whole option line (-r, -e, --index-url, ...)
+    // or per-requirement options after the requirement (--hash=..., --config-settings ...).
+    const options = tokens.findIndex((t) => t.startsWith('-'));
+    const requirement = tokens.slice(0, options === -1 ? undefined : options).join(' ');
+    if (requirement === '') continue;
+    const d = pep508Dependency(requirement);
+    if (d) out.push(d);
+  }
+  return out;
+}
+
+/** The PEP 440 version that ends a caret or tilde range: `index` goes up by one, the parts after it become 0. */
+function bump(release: number[], index: number): string {
+  return release.map((n, i) => (i < index ? n : i === index ? n + 1 : 0)).join('.');
+}
+
+/**
+ * Poetry's version constraints as PEP 440 specifiers: ^1.2.3 is >=1.2.3,<2.0.0, ~1.2.3 is
+ * >=1.2.3,<1.3.0 and a bare 1.2.3 is ==1.2.3. Undefined when there's no equivalent (e.g. "1.2 || 1.4").
+ */
+function poetryToPep440(constraint: string): string | undefined {
+  const text = constraint.trim();
+  if (text === '' || text === '*') return '';
+  if (text.includes('|')) return undefined;
+  const parts: string[] = [];
+  for (const part of text.split(',')) {
+    const p = part.replace(/\s+/g, '');
+    const range = /^(\^|~(?!=))(.+)$/.exec(p);
+    if (range) {
+      const lower = range[2]!;
+      const v = parseVersion(lower);
+      if (!v || v.epoch !== 0) return undefined;
+      const { release } = v;
+      let index: number;
+      if (range[1] === '^') {
+        // The first non-zero part may not change; ^0.0 and ^0 bump the last part given.
+        index = release.findIndex((n) => n !== 0);
+        if (index === -1) index = release.length - 1;
+      } else index = release.length > 1 ? 1 : 0;
+      parts.push(`>=${lower}`, `<${bump(release, index)}`);
+    } else if (/^v?\d/.test(p)) parts.push(`==${p}`);
+    else parts.push(p);
+  }
+  return parts.join(',');
+}
+
+/** Keys that make a Poetry dependency come from somewhere other than PyPI. */
+const POETRY_NOT_PYPI = ['git', 'path', 'url', 'develop'];
+
+const poetryFromPypi = (v: TomlValue): v is TomlTable =>
+  isTable(v) &&
+  !POETRY_NOT_PYPI.some((k) => k in v) &&
+  // A named source is another index, unless it is PyPI itself.
+  (v.source === undefined || (typeof v.source === 'string' && v.source.toLowerCase() === 'pypi'));
+
+function poetryDependency(name: string, value: TomlValue): ManifestDependency | undefined {
+  if (normalizePypiName(name) === 'python') return undefined; // the Python version the project needs
+  if (typeof value === 'string') return pypiDependency(name, [], value.trim(), poetryToPep440(value));
+  if (Array.isArray(value)) {
+    // Several constraints, each for some platform or Python version: check the name.
+    return value.some(poetryFromPypi) ? pypiDependency(name, [], '', '') : undefined;
+  }
+  if (!poetryFromPypi(value)) return undefined;
+  const version = typeof value.version === 'string' ? value.version.trim() : '';
+  const extras = Array.isArray(value.extras) ? value.extras.filter((e): e is string => typeof e === 'string') : [];
+  return pypiDependency(name, extras, version, poetryToPep440(version));
+}
+
+function pyprojectDependencies(text: string): ManifestDependency[] | undefined {
+  const doc = toml(text);
+  if (!doc) return undefined;
+  const out: Array<ManifestDependency | undefined> = [];
+  // Lists of PEP 508 strings; PEP 735's {include-group = "..."} entries only point at another group.
+  const strings = (list: TomlValue | undefined) => {
+    if (Array.isArray(list)) for (const item of list) if (typeof item === 'string') out.push(pep508Dependency(item));
+  };
+
+  const project = tableAt(doc, 'project');
+  strings(project?.dependencies);
+  for (const list of Object.values(tableAt(project, 'optional-dependencies') ?? {})) strings(list);
+  for (const list of Object.values(tableAt(doc, 'dependency-groups') ?? {})) strings(list);
+  const tool = tableAt(doc, 'tool');
+  strings(tableAt(tool, 'uv')?.['dev-dependencies']);
+
+  const poetry = tableAt(tool, 'poetry');
+  const poetryTables = [tableAt(poetry, 'dependencies'), tableAt(poetry, 'dev-dependencies')];
+  for (const group of Object.values(tableAt(poetry, 'group') ?? {})) {
+    if (isTable(group)) poetryTables.push(tableAt(group, 'dependencies'));
+  }
+  for (const table of poetryTables) {
+    for (const [name, value] of Object.entries(table ?? {})) out.push(poetryDependency(name, value));
+  }
+  return out.filter((d): d is ManifestDependency => d !== undefined);
+}
+
+// --- Cargo.toml --------------------------------------------------------------------------------
+
+// The underscore spellings are older ones Cargo still reads.
+const CARGO_SECTIONS = [
+  'dependencies',
+  'dev-dependencies',
+  'build-dependencies',
+  'dev_dependencies',
+  'build_dependencies',
+];
+
+/** Keys that make a dependency come from somewhere other than crates.io, or from [workspace.dependencies]. */
+const CARGO_NOT_CRATES_IO = ['git', 'path', 'registry-index', 'workspace'];
+
+function crateDependency(key: string, value: TomlValue): ManifestDependency | undefined {
+  let name = key;
+  let spec: string;
+  if (typeof value === 'string') spec = value.trim();
+  else if (isTable(value)) {
+    if (CARGO_NOT_CRATES_IO.some((k) => k in value)) return undefined;
+    if (value.registry !== undefined && value.registry !== 'crates-io') return undefined;
+    if (typeof value.package === 'string') name = value.package.trim(); // a renamed crate
+    spec = typeof value.version === 'string' ? value.version.trim() : '';
+  } else return undefined;
+  const any = spec === '' || spec === '*';
+  // A requirement pkgsniff can't read still names a crate worth checking.
+  const raw = firstAccepted((r) => parseCrateSpec(r, 'add'), any ? [name] : [`${name}@${spec}`, name]);
+  return raw === undefined ? undefined : { ecosystem: 'crates', name, spec, raw };
+}
+
+function cargoDependencies(text: string): ManifestDependency[] | undefined {
+  const doc = toml(text);
+  if (!doc) return undefined;
+  const tables: Array<TomlTable | undefined> = [];
+  const sections = (parent: TomlTable | undefined) => {
+    for (const section of CARGO_SECTIONS) tables.push(tableAt(parent, section));
+  };
+  sections(doc);
+  // [target.'cfg(windows)'.dependencies] and [target.x86_64-pc-windows-msvc.dev-dependencies]
+  for (const target of Object.values(tableAt(doc, 'target') ?? {})) if (isTable(target)) sections(target);
+  tables.push(tableAt(tableAt(doc, 'workspace'), 'dependencies'));
+
+  const out: ManifestDependency[] = [];
+  for (const table of tables) {
+    // [dependencies.serde] is the same table as serde = { ... } under [dependencies].
+    for (const [key, value] of Object.entries(table ?? {})) {
+      const d = crateDependency(key, value);
+      if (d) out.push(d);
+    }
+  }
+  return out;
+}
+
+// --- what an edit adds -------------------------------------------------------------------------
+
+/** Names as the registry compares them. */
+function nameKey(d: ManifestDependency): string {
+  if (d.ecosystem === 'pypi') return normalizePypiName(d.name);
+  if (d.ecosystem === 'crates') return crateKey(d.name);
+  return d.name;
+}
+
+const specKey = (spec: string) => spec.replace(/\s+/g, '');
+
+/** Registry dependencies the manifest declares; undefined when the text can't be parsed. */
+export function dependenciesIn(text: string, kind: ManifestKind): ManifestDependency[] | undefined {
+  const found =
+    kind === 'package.json'
+      ? packageJsonDependencies(text)
+      : kind === 'pyproject'
+        ? pyprojectDependencies(text)
+        : kind === 'requirements'
+          ? requirementsDependencies(text)
+          : cargoDependencies(text);
+  if (!found) return undefined;
+  // The same requirement in two sections (devDependencies and peerDependencies) is one dependency.
+  const seen = new Set<string>();
+  return found.filter((d) => {
+    const k = `${nameKey(d)} ${specKey(d.spec)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/**
+ * Dependencies `after` declares that `before` doesn't, or whose spec changed.
+ * Unparseable `before` counts as empty; unparseable `after` gives [].
+ */
+export function addedDependencies(before: string, after: string, kind: ManifestKind): ManifestDependency[] {
+  const now = dependenciesIn(after, kind);
+  if (!now) return [];
+  const old = new Map<string, Set<string>>();
+  for (const d of dependenciesIn(before, kind) ?? []) {
+    const specs = old.get(nameKey(d)) ?? new Set<string>();
+    specs.add(specKey(d.spec));
+    old.set(nameKey(d), specs);
+  }
+  return now.filter((d) => !old.get(nameKey(d))?.has(specKey(d.spec)));
+}

@@ -1,8 +1,9 @@
+import { DEFAULT_CHECKS } from './check-list.js';
 import { ago, count, DAY_MS, HOUR_MS } from './format.js';
 import { crateKey } from './adapters/crate-spec.js';
 import { normalizePypiName } from './adapters/pypi.js';
-import { findLookalike, findMavenLookalike, suggestMavenName, suggestName } from './similarity.js';
-import type { Finding, PackageFacts, Policy, Severity, Verdict } from './types.js';
+import { findLookalikeDetailed, findMavenLookalike, suggestMavenName, suggestName, type Lookalike } from './similarity.js';
+import type { CheckId, Finding, PackageFacts, Policy, Severity, Verdict } from './types.js';
 
 export const DEFAULT_POLICY: Policy = {
   strict: false,
@@ -13,7 +14,17 @@ export const DEFAULT_POLICY: Policy = {
   establishedAgeDays: 180,
   establishedDownloads: 10_000,
   lookalikeTrustedDownloads: 100_000,
+  checks: DEFAULT_CHECKS,
+  privateNames: [],
 };
+
+/** A release after this long without one counts as a dormant package waking up. */
+const DORMANT_DAYS = 365;
+/** ...but only while that release is recent: one that has been out for months has been looked at. */
+const DORMANT_RECENT_DAYS = 90;
+/** size-jump: this many times bigger than the release before, and at least this many bytes more. */
+const SIZE_RATIO = 10;
+const SIZE_MIN_GROWTH = 1_000_000;
 
 const hostOf = (url: string): string => url.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 
@@ -24,10 +35,16 @@ const comparableName = (f: PackageFacts): string =>
 /** "Maven Central", "pypi.org". */
 const registryLabel = (f: PackageFacts): string => f.registryName ?? hostOf(f.registry);
 
-/** Check 1: the package exists and has an installable version. */
-function checkExistence(f: PackageFacts, popular: ReadonlySet<string>): Finding[] {
+/** Check 1: the package exists and has an installable version. Always on. */
+function checkExistence(f: PackageFacts, popular: ReadonlySet<string>, extended?: ReadonlySet<string>): Finding[] {
   if (!f.exists) {
-    const guess = f.ecosystem === 'maven' ? suggestMavenName(f.name, popular) : suggestName(comparableName(f), popular);
+    const guess =
+      f.ecosystem === 'maven'
+        ? suggestMavenName(f.name, popular)
+        : (suggestName(comparableName(f), popular) ??
+          (extended ? suggestName(comparableName(f), extended, true) : undefined) ??
+          // "numpy-py", "env-cross": a known name with a word added or moved.
+          findLookalikeDetailed(comparableName(f), popular, extended, f.ecosystem)?.target);
     return [
       {
         check: 'existence',
@@ -57,7 +74,10 @@ function checkExistence(f: PackageFacts, popular: ReadonlySet<string>): Finding[
   return [];
 }
 
-/** Check 2: the package, and the version being installed, have been public long enough. */
+const isYoung = (f: PackageFacts, policy: Policy, now: Date): boolean =>
+  f.createdAt !== undefined && now.getTime() - f.createdAt.getTime() < policy.minPackageAgeDays * DAY_MS;
+
+/** The package has been public long enough. */
 function checkAge(f: PackageFacts, policy: Policy, now: Date): Finding[] {
   if (!f.createdAt) {
     if (f.firstParty) return [];
@@ -74,7 +94,7 @@ function checkAge(f: PackageFacts, policy: Policy, now: Date): Finding[] {
           },
         ];
   }
-  if (now.getTime() - f.createdAt.getTime() < policy.minPackageAgeDays * DAY_MS) {
+  if (isYoung(f, policy, now)) {
     return [
       {
         check: 'age',
@@ -85,11 +105,18 @@ function checkAge(f: PackageFacts, policy: Policy, now: Date): Finding[] {
       },
     ];
   }
+  return [];
+}
+
+/** The version being installed has been out long enough (newer ones were held back when picking it). */
+function checkCooldown(f: PackageFacts, policy: Policy, now: Date): Finding[] {
+  // A brand-new package is blocked by the age check; saying its version is new too adds nothing.
+  if (policy.checks.has('age') && isYoung(f, policy, now)) return [];
   const cooldown = `${policy.versionCooldownHours} hours`;
   if (f.skippedNewer) {
     return [
       {
-        check: 'age',
+        check: 'cooldown',
         severity: 'info',
         message:
           `${f.skippedNewer.version} came out ${ago(f.skippedNewer.publishedAt, now)}; using ${f.version} instead ` +
@@ -100,7 +127,7 @@ function checkAge(f: PackageFacts, policy: Policy, now: Date): Finding[] {
   if (f.versionPublishedAt && now.getTime() - f.versionPublishedAt.getTime() < policy.versionCooldownHours * HOUR_MS) {
     return [
       {
-        check: 'age',
+        check: 'cooldown',
         severity: 'warn',
         message:
           `Version ${f.version} came out ${ago(f.versionPublishedAt, now)} (less than ${cooldown}). ` +
@@ -111,7 +138,7 @@ function checkAge(f: PackageFacts, policy: Policy, now: Date): Finding[] {
   return [];
 }
 
-/** Check 3: enough people use it. */
+/** Enough people use it. */
 function checkPopularity(f: PackageFacts, policy: Policy): Finding[] {
   if (f.weeklyDownloads === null) {
     // Maven repositories publish no download counts at all, so there is nothing to say per artifact.
@@ -138,15 +165,17 @@ function isEstablished(f: PackageFacts, policy: Policy, now: Date): boolean {
   );
 }
 
-/** Check 4: code that runs on the machine at install time (for crates: when they are built). */
-function checkInstallScripts(f: PackageFacts, policy: Policy, now: Date): Finding[] {
-  const scripts = Object.entries(f.installScripts);
-  if (scripts.length === 0) return [];
-  const crate = f.ecosystem === 'crates';
-  const when = crate ? 'at build time' : 'at install time';
-  const list = scripts
+const scriptList = (scripts: Record<string, string>): string =>
+  Object.entries(scripts)
     .map(([hook, cmd]) => `${hook}: ${cmd.length > 80 ? `${cmd.slice(0, 77)}...` : cmd}`)
     .join('; ');
+
+/** Code that runs on the machine at install time (for crates: when they are built). */
+function checkInstallScripts(f: PackageFacts, policy: Policy, now: Date): Finding[] {
+  if (Object.keys(f.installScripts).length === 0) return [];
+  const crate = f.ecosystem === 'crates';
+  const when = crate ? 'at build time' : 'at install time';
+  const list = scriptList(f.installScripts);
   const finding = (severity: Severity, message: string): Finding[] => [{ check: 'install-scripts', severity, message }];
   const notEstablished =
     `is not an established package (${policy.establishedAgeDays}+ days old with ` +
@@ -174,27 +203,49 @@ function checkInstallScripts(f: PackageFacts, policy: Policy, now: Date): Findin
   return finding('warn', `Runs code ${when} (${list}) and ${notEstablished}. Allowed because of --relaxed.`);
 }
 
-/** Check 5: the name imitates a popular package (typosquatting). */
-function checkNameSimilarity(f: PackageFacts, policy: Policy, popular: ReadonlySet<string>): Finding[] {
+const LOOKALIKE_TEXT: Record<Lookalike['how'], (l: Lookalike) => string> = {
+  typo: (l) => `Name is very close to the popular package "${l.target}".`,
+  'same-letters': (l) => `Name is the popular package "${l.target}" with different separators or capitals.`,
+  'look-alike': (l) => `Name looks like the popular package "${l.target}" written with look-alike characters (rn for m, 1 for l, 0 for o).`,
+  reordered: (l) => `Name is the popular package "${l.target}" with its words reordered.`,
+  'added-word': (l) => `Name is the popular package "${l.target}" with "${l.extra}" added.`,
+  scope: (l) => `Name copies the scoped package "${l.target}" without its scope.`,
+};
+
+/** The name imitates a popular package (typosquatting and combosquatting). */
+function checkNameSimilarity(
+  f: PackageFacts,
+  policy: Policy,
+  now: Date,
+  popular: ReadonlySet<string>,
+  extended: ReadonlySet<string> | undefined,
+): Finding[] {
   if (f.firstParty || f.knownPopular) return [];
-  const target = f.ecosystem === 'maven' ? findMavenLookalike(f.name, popular) : findLookalike(comparableName(f), popular);
-  if (target === undefined) return [];
   const downloads = f.weeklyDownloads;
   if (downloads !== null && downloads >= policy.lookalikeTrustedDownloads) return [];
-  const message = `Name is very close to the popular package "${target}". Typosquats copy popular names; check which one you meant.`;
-  // Maven repositories publish no download counts, so a lookalike there can only be flagged.
-  if (f.ecosystem === 'maven') return [{ check: 'name-similarity', severity: 'warn', message }];
-  if (downloads === null) {
-    // The count couldn't be fetched (or a private registry has none): fail closed.
-    return [
-      {
-        check: 'name-similarity',
-        severity: 'block',
-        message: `${message} Its weekly downloads are unknown, so it can't be told apart from a typosquat.`,
-      },
-    ];
+  let found: Lookalike | undefined;
+  if (f.ecosystem === 'maven') {
+    const target = findMavenLookalike(f.name, popular);
+    found = target === undefined ? undefined : { target, how: 'typo', strong: true };
+  } else {
+    found = findLookalikeDetailed(comparableName(f), popular, extended, f.ecosystem);
   }
-  return [{ check: 'name-similarity', severity: downloads < policy.establishedDownloads ? 'block' : 'warn', message }];
+  if (found === undefined) return [];
+  const message = `${LOOKALIKE_TEXT[found.how](found)} Typosquats copy popular names; check which one you meant.`;
+  const finding = (severity: Severity, extra = ''): Finding[] => [{ check: 'name-similarity', severity, message: message + extra }];
+  // Maven repositories publish no download counts, so a lookalike there can only be flagged.
+  if (f.ecosystem === 'maven') return finding('warn');
+  if (found.strong) {
+    // A near-copy of one of the best-known names.
+    if (downloads === null) return finding('block', " Its weekly downloads are unknown, so it can't be told apart from a typosquat.");
+    return finding(downloads < policy.establishedDownloads ? 'block' : 'warn');
+  }
+  // Looser matches (added words, the longer list): plenty of real packages look like this, so
+  // only little-used ones that are fairly new are blocked; older ones are flagged.
+  if (downloads !== null && downloads >= policy.establishedDownloads) return [];
+  const recent = f.createdAt === undefined || now.getTime() - f.createdAt.getTime() < policy.establishedAgeDays * DAY_MS;
+  if (downloads === null) return finding(recent ? 'block' : 'warn', ' Its weekly downloads are unknown.');
+  return finding(downloads < policy.lowDownloads && recent ? 'block' : 'warn');
 }
 
 function checkDeprecation(f: PackageFacts): Finding[] {
@@ -210,22 +261,203 @@ function checkDeprecation(f: PackageFacts): Finding[] {
   return out;
 }
 
-/** Runs every check. A package that doesn't exist gets only the existence finding. */
+// --- signs of a hijacked release -----------------------------------------------------------
+// Each compares the release being installed with the one before it, using what the registry
+// lookup already returned, so none of them costs a request.
+
+/** This version runs install code and the version before it didn't. */
+function checkNewInstallScript(f: PackageFacts, policy: Policy): Finding[] {
+  const before = f.previous?.installScripts;
+  if (before === undefined || Object.keys(before).length > 0 || Object.keys(f.installScripts).length === 0) return [];
+  if (f.ecosystem === 'pypi') {
+    // Wheels are often uploaded a little after the source release, so this one only warns.
+    return [
+      {
+        check: 'new-install-script',
+        severity: 'warn',
+        message: `${f.version} has no wheel for this machine, so its build code would run; ${f.previous!.version} had one.`,
+      },
+    ];
+  }
+  const when = f.ecosystem === 'crates' ? 'at build time' : 'at install time';
+  return [
+    {
+      check: 'new-install-script',
+      severity: policy.relaxed ? 'warn' : 'block',
+      message:
+        `${f.version} runs code ${when} (${scriptList(f.installScripts)}) and ${f.previous!.version} before it didn't. ` +
+        'Hijacked packages often add an install script in a new release.',
+    },
+  ];
+}
+
+/** The release before was built and signed by CI; this one wasn't. */
+function checkProvenance(f: PackageFacts): Finding[] {
+  if (f.previous?.provenance !== true || f.release?.provenance !== false) return [];
+  const what = f.ecosystem === 'pypi' ? 'PyPI attestations' : 'npm provenance';
+  return [
+    {
+      check: 'provenance',
+      severity: 'warn',
+      message:
+        `${f.version} was published without ${what}, but ${f.previous.version} before it was built and signed by CI. ` +
+        'A release from outside the usual pipeline can mean a stolen token.',
+    },
+  ];
+}
+
+/** npm: published by an account that never published this package before (and not from CI). */
+function checkNewPublisher(f: PackageFacts): Finding[] {
+  const publisher = f.release?.publisher;
+  if (publisher === undefined || f.publisherKnown !== false || f.release?.provenance === true) return [];
+  if ((f.releaseCount ?? 0) < 2) return [];
+  // Alone this is common (new maintainers, new release accounts), so it is a note; with another
+  // sign of a hijacked release it blocks (see evaluate).
+  return [
+    {
+      check: 'new-publisher',
+      severity: 'info',
+      message: `${f.version} was published by "${publisher}", who never published an earlier version of this package.`,
+    },
+  ];
+}
+
+/** A new release after a long silence: abandoned packages get taken over. */
+function checkDormant(f: PackageFacts, now: Date): Finding[] {
+  const published = f.versionPublishedAt;
+  const before = f.lastReleaseBefore;
+  if (!published || !before) return [];
+  const gapDays = (published.getTime() - before.getTime()) / DAY_MS;
+  if (gapDays < DORMANT_DAYS || now.getTime() - published.getTime() > DORMANT_RECENT_DAYS * DAY_MS) return [];
+  const years = Math.floor(gapDays / 365);
+  // Alone a note (projects do come back); with another sign of a hijacked release it blocks.
+  return [
+    {
+      check: 'dormant',
+      severity: 'info',
+      message:
+        `${f.version} came out ${ago(published, now)}, the first release in ${years === 1 ? 'over a year' : `${years} years`}. ` +
+        'Abandoned packages are sometimes taken over by someone new.',
+    },
+  ];
+}
+
+const majorOf = (version: string): number | undefined => {
+  const m = /^v?(\d+)/.exec(version);
+  return m ? Number(m[1]) : undefined;
+};
+
+/** Version numbers like 99.0.0, or a jump from 1.2.3 to 900.0.0: dependency-confusion attacks use them to win. */
+/** Calendar versions: 2024.1.0, 20231013. Not the 99.0.0 of a dependency-confusion attack. */
+function looksLikeDate(major: number): boolean {
+  return (major >= 1990 && major <= 2100) || (major >= 19900101 && major <= 21001231);
+}
+
+function checkVersionJump(f: PackageFacts): Finding[] {
+  // Needs the release history; Maven lookups don't read it.
+  if (f.version === undefined || f.knownPopular || f.releaseCount === undefined) return [];
+  const major = majorOf(f.version);
+  if (major === undefined || major < 50 || looksLikeDate(major)) return [];
+  const previousMajor = f.previous ? majorOf(f.previous.version) : undefined;
+  if (previousMajor !== undefined && major < 10 * Math.max(1, previousMajor)) return [];
+  const few = (f.releaseCount ?? 0) <= 2;
+  const message =
+    previousMajor === undefined
+      ? `${f.version} is the first release, numbered ${major}.x.`
+      : `The version number jumps from ${f.previous!.version} to ${f.version}.`;
+  return [
+    {
+      check: 'version-jump',
+      severity: few ? 'block' : 'warn',
+      message: `${message} Dependency-confusion attacks publish huge version numbers so they win over a private package of the same name.`,
+    },
+  ];
+}
+
+/** A release far bigger than the one before. */
+function checkSizeJump(f: PackageFacts): Finding[] {
+  const now = f.release?.size;
+  const before = f.previous?.size;
+  if (now === undefined || before === undefined || before <= 0) return [];
+  if (now < before * SIZE_RATIO || now - before < SIZE_MIN_GROWTH) return [];
+  const mb = (n: number) => `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)} MB`;
+  return [
+    {
+      check: 'size-jump',
+      severity: 'warn',
+      message: `${f.version} is ${mb(now)}, ${Math.round(now / before)} times the size of ${f.previous!.version} (${mb(before)}).`,
+    },
+  ];
+}
+
+/** Signs of a hijacked release that mean little alone but a lot together. */
+const TAKEOVER_SIGNS: ReadonlySet<string> = new Set(['new-install-script', 'provenance', 'new-publisher', 'dormant']);
+/**
+ * The signs about the release itself. A new publisher after a long silence, with neither of
+ * these, is also how new maintainers revive a package (create-ecdh 4.0.5, cors 2.8.6), so that
+ * pair only warns.
+ */
+const STRONG_TAKEOVER_SIGNS: ReadonlySet<string> = new Set(['new-install-script', 'provenance']);
+
+const CHECKS_IN_ORDER: Array<[CheckId, (f: PackageFacts, policy: Policy, now: Date, popular: ReadonlySet<string>, extended?: ReadonlySet<string>) => Finding[]]> = [
+  ['age', (f, p, n) => checkAge(f, p, n)],
+  ['cooldown', (f, p, n) => checkCooldown(f, p, n)],
+  ['popularity', (f, p) => checkPopularity(f, p)],
+  ['install-scripts', (f, p, n) => checkInstallScripts(f, p, n)],
+  ['name-similarity', (f, p, n, pop, ext) => checkNameSimilarity(f, p, n, pop, ext)],
+  ['deprecation', (f) => checkDeprecation(f)],
+  ['new-install-script', (f, p) => checkNewInstallScript(f, p)],
+  ['provenance', (f) => checkProvenance(f)],
+  ['new-publisher', (f) => checkNewPublisher(f)],
+  ['dormant', (f, _p, n) => checkDormant(f, n)],
+  ['version-jump', (f) => checkVersionJump(f)],
+  ['size-jump', (f) => checkSizeJump(f)],
+];
+
+/**
+ * Runs every enabled check on what the registry said. A package that doesn't exist gets only
+ * the existence finding. `extended` is the long list of popular names, when it was loaded.
+ */
 export function evaluate(
   facts: PackageFacts,
   policy: Policy,
   now: Date,
   popular: ReadonlySet<string>,
+  extended?: ReadonlySet<string>,
 ): Finding[] {
-  const existence = checkExistence(facts, popular);
+  const existence = checkExistence(facts, popular, extended);
   if (existence.length > 0) return existence;
-  return [
-    ...checkAge(facts, policy, now),
-    ...checkPopularity(facts, policy),
-    ...checkInstallScripts(facts, policy, now),
-    ...checkNameSimilarity(facts, policy, popular),
-    ...checkDeprecation(facts),
-  ];
+  const findings: Finding[] = [];
+  for (const [id, run] of CHECKS_IN_ORDER) if (policy.checks.has(id)) findings.push(...run(facts, policy, now, popular, extended));
+
+  const signs = findings.filter((f) => TAKEOVER_SIGNS.has(f.check));
+  if (signs.length >= 2 && !signs.every((s) => s.severity === 'block')) {
+    const list = signs.map((s) => s.check).join(', ');
+    findings.push(
+      signs.some((s) => STRONG_TAKEOVER_SIGNS.has(s.check))
+        ? { check: 'takeover', severity: 'block', message: `${signs.length} signs of a hijacked release together (${list}), so it is blocked.` }
+        : {
+            check: 'takeover',
+            severity: 'warn',
+            message:
+              `A new publisher released this after a long silence (${list}). Abandoned packages get taken over this way, ` +
+              'but new maintainers also revive them like this: check who published it before relying on it.',
+          },
+    );
+  }
+  return findings;
+}
+
+/**
+ * Whether the long list of popular names could change the outcome: the package is missing
+ * (better "did you mean") or is a little-used name that might imitate one.
+ */
+export function wantsExtendedNames(facts: PackageFacts, policy: Policy, popular: ReadonlySet<string>): boolean {
+  if (facts.ecosystem === 'maven') return false;
+  if (!facts.exists) return true;
+  if (!policy.checks.has('name-similarity') || facts.firstParty || facts.knownPopular) return false;
+  if (popular.has(comparableName(facts))) return false;
+  return facts.weeklyDownloads === null || facts.weeklyDownloads < policy.establishedDownloads;
 }
 
 export function verdictOf(findings: Finding[], strict: boolean): Verdict {

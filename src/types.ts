@@ -1,5 +1,5 @@
 import type { MetadataCache } from './cache.js';
-import type { HttpGet } from './http.js';
+import type { HttpGet, HttpPost } from './http.js';
 
 export type Ecosystem = 'npm' | 'pypi' | 'crates' | 'maven';
 
@@ -39,14 +39,32 @@ export const ecosystemOf = (client: Client): Ecosystem => CLIENTS[client].ecosys
 export type Severity = 'info' | 'warn' | 'block';
 export type Verdict = 'pass' | 'warn' | 'block';
 
+/** Every check pkgsniff can run; check-list.ts says what each does and whether it is on by default. */
 export type CheckId =
-  | 'registry'
   | 'existence'
   | 'age'
+  | 'cooldown'
   | 'popularity'
   | 'install-scripts'
   | 'name-similarity'
-  | 'deprecation';
+  | 'deprecation'
+  | 'new-install-script'
+  | 'provenance'
+  | 'new-publisher'
+  | 'dormant'
+  | 'version-jump'
+  | 'size-jump'
+  | 'private-names'
+  | 'malware'
+  | 'vulnerabilities'
+  | 'new-dependencies'
+  | 'dependencies'
+  | 'hook-run-tools'
+  | 'hook-manifest-edits'
+  | 'hook-updates';
+
+/** What a finding is about: a check, the registry being unreachable, or several takeover signs together. */
+export type FindingSource = CheckId | 'registry' | 'takeover';
 
 /** A package argument as the user (or agent) typed it, parsed. */
 export interface PackageRequest {
@@ -101,10 +119,36 @@ export interface PackageFacts {
   removedForSecurity?: boolean;
   /** Answered from the local cache without asking the registry. */
   fromCache?: boolean;
+  /** More about the release being installed, for the takeover signals (what the registry says). */
+  release?: ReleaseFacts;
+  /** The release before it in version order, to compare with. */
+  previous?: ReleaseFacts;
+  /** The most recent release published before this one (any version line), for the dormant check. */
+  lastReleaseBefore?: Date;
+  /** How many releases the package has. */
+  releaseCount?: number;
+  /** npm: whether this release's publisher published an earlier release of the package. */
+  publisherKnown?: boolean;
+}
+
+/** One release, as far as the registry describes it. Fields are missing when the registry doesn't say. */
+export interface ReleaseFacts {
+  version: string;
+  publishedAt?: Date;
+  /** npm account that published it. */
+  publisher?: string;
+  /** Built and signed by a CI pipeline (npm provenance, PyPI attestations). */
+  provenance?: boolean;
+  /** Bytes: unpacked size (npm), largest file (PyPI), archive (crates.io). */
+  size?: number;
+  /** Code that runs at install or build time, as for PackageFacts.installScripts. */
+  installScripts?: Record<string, string>;
+  /** Registry dependencies it declares, name -> requirement, when the registry lists them. */
+  dependencies?: Record<string, string>;
 }
 
 export interface Finding {
-  check: CheckId;
+  check: FindingSource;
   severity: Severity;
   message: string;
 }
@@ -129,6 +173,10 @@ export interface Policy {
   establishedDownloads: number;
   /** Lookalike names with at least this many weekly downloads are trusted. */
   lookalikeTrustedDownloads: number;
+  /** The checks that run (check-list.ts has the defaults; config and flags change them). */
+  checks: ReadonlySet<CheckId>;
+  /** Names that belong to your own private packages ("@acme/*", "acme-*"): they must not exist publicly. */
+  privateNames: readonly string[];
 }
 
 export interface PackageReport {
@@ -151,6 +199,12 @@ export interface LookupContext {
   /** Registry base URL override. */
   registry?: string;
   timeoutMs: number;
+  /** POST requests (OSV.dev); defaults to httpPost. A mock in tests. */
+  post?: HttpPost;
+  /** npm scopes that .npmrc sends to a private registry: those packages don't come from the public one. */
+  privateScopes?: ReadonlyMap<string, string>;
+  /** Set while checking a package's dependencies, so their own dependencies aren't checked in turn. */
+  nested?: boolean;
 }
 
 export interface Command {
@@ -185,6 +239,15 @@ export interface EcosystemAdapter {
    * printed instead of running anything.
    */
   instructions?(items: InstallItem[], passthroughArgs: string[], client: Client): string;
+  /** A much longer list of widely used names, for stricter lookalike matching; loaded only when needed. */
+  extendedNames?(): Promise<ReadonlySet<string>>;
+  /**
+   * Registry dependencies (name -> requirement) of `version`, for registries that don't list
+   * them in the document lookup() reads (PyPI). Undefined when unknown.
+   */
+  dependenciesOf?(facts: PackageFacts, version: string, ctx: LookupContext): Promise<Record<string, string> | undefined>;
+  /** A request for a dependency as the registry lists it, or undefined when it can't be checked (git, URL). */
+  dependencyRequest?(name: string, requirement: string): PackageRequest | undefined;
 }
 
 /** Bad command line input. Exit code 2. */

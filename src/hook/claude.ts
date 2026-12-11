@@ -1,4 +1,6 @@
-import { findRawInstalls } from './raw-installs.js';
+import type { CheckId } from '../types.js';
+import { hookChecks } from './hook-config.js';
+import { findRawInstalls, type RawInstall } from './raw-installs.js';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 
@@ -31,7 +33,7 @@ export interface HookOutcome {
  * that install packages without pkgsniff are blocked, with the pkgsniff command to
  * run instead. Everything else passes untouched.
  */
-export function decideClaudeHook(stdin: string): HookOutcome {
+export function decideClaudeHook(stdin: string, checks?: ReadonlySet<CheckId>): HookOutcome {
   let event: unknown;
   try {
     // Some shells (PowerShell set to UTF-8) put a byte-order mark in front of piped text.
@@ -39,20 +41,36 @@ export function decideClaudeHook(stdin: string): HookOutcome {
   } catch {
     return { exitCode: 1, stderr: 'pkgsniff hook: expected a Claude Code hook event (JSON) on stdin.' };
   }
-  const command = (event as { tool_input?: { command?: unknown } } | null)?.tool_input?.command;
+  const e = event as { tool_input?: { command?: unknown }; cwd?: unknown } | null;
+  const command = e?.tool_input?.command;
   if (typeof command !== 'string') return { exitCode: 0, stderr: '' };
 
-  const raw = findRawInstalls(command);
+  const on = checks ?? hookChecks(e?.cwd);
+  const raw = findRawInstalls(command, {
+    cwd: typeof e?.cwd === 'string' ? e.cwd : undefined,
+    runTools: on.has('hook-run-tools'),
+    updates: on.has('hook-updates'),
+  });
   if (raw.length === 0) return { exitCode: 0, stderr: '' };
+  return { exitCode: 2, stderr: blockedMessage(raw) };
+}
 
-  const lines = ['pkgsniff blocked this command: it installs packages without checking them first.', ''];
+const WHAT: Record<RawInstall['kind'], string> = {
+  install: 'installs packages without checking them first',
+  run: 'downloads and runs a package without checking it first',
+  update: 'updates dependencies to versions nobody checked',
+};
+
+function blockedMessage(raw: RawInstall[]): string {
+  const kinds = [...new Set(raw.map((r) => r.kind))];
+  const lines = [`pkgsniff blocked this command: it ${kinds.map((k) => WHAT[k]).join(', and ')}.`, ''];
   for (const r of raw) {
     lines.push(`Instead of:  ${r.segment}`, `Run:         ${r.suggestion}`, '');
   }
   lines.push(
-    'pkgsniff checks each package (exists, age, downloads, install scripts, lookalike names), then runs the same ' +
-      'install with the exact versions it checked. If it blocks a package, do not install it another way: ' +
-      'choose a well-known alternative or ask the user.',
+    'pkgsniff checks each package (exists, age, downloads, install scripts, lookalike names, known malware), then runs ' +
+      'the same command with the exact versions it checked. If it blocks a package, do not install it another way ' +
+      '(or run it with another tool): choose a well-known alternative or ask the user.',
   );
-  return { exitCode: 2, stderr: lines.join('\n') };
+  return lines.join('\n');
 }
