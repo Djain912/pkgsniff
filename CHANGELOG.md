@@ -4,6 +4,8 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-18
+
 ### Security
 
 - The Claude Code hook now sees installs inside shell syntax and other commands:
@@ -136,7 +138,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/Djain912/pkgsniff/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Djain912/pkgsniff/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Djain912/pkgsniff/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Djain912/pkgsniff/compare/v0.2.3...v0.2.4
