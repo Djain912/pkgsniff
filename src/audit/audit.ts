@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { ParsedArgs } from '../args.js';
 import { advisoryIds } from '../osv.js';
 import { matchesPrivateName, privateScopeOf, privateScopesFor } from '../private-names.js';
+import type { ConfigInputs } from '../config.js';
 import { configFor, lookupContext, policyFor } from '../setup.js';
 import { UsageError } from '../types.js';
 import { findLockfiles, LOCKFILE_NAMES, parseLockfile, type LockedPackage } from './lockfiles.js';
@@ -55,9 +56,14 @@ export function lockfilesFrom(paths: string[], cwd: string): string[] {
   return [...new Set(files)];
 }
 
-export async function runAudit(parsed: Extract<ParsedArgs, { command: 'audit' }>, cwd: string, io: Io): Promise<number> {
+export async function runAudit(
+  parsed: Extract<ParsedArgs, { command: 'audit' }>,
+  cwd: string,
+  io: Io,
+  project?: ConfigInputs['project'],
+): Promise<number> {
   const { options } = parsed;
-  const config = configFor(cwd, options);
+  const config = configFor(cwd, options, project);
   const policy = policyFor(options, config);
   const malwareOn = policy.checks.has('malware');
   const vulnsOn = policy.checks.has('vulnerabilities');

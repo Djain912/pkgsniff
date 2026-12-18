@@ -36,6 +36,8 @@ export interface ConfigInputs {
   deep?: boolean;
   /** Skip the user config file (tests). */
   userFile?: string | null;
+  /** Read this instead of the nearest .pkgsniff.json (ci --base reads the base commit's); null for no project config. */
+  project?: { file: string; text: string } | null;
 }
 
 /** Where the user config lives: %APPDATA%\pkgsniff on Windows, $XDG_CONFIG_HOME or ~/.config elsewhere. */
@@ -74,10 +76,10 @@ export function parseCheckIds(values: string[], origin: string): CheckId[] {
   return ids;
 }
 
-export function readConfigFile(path: string): ConfigFile {
+export function readConfigFile(path: string, text?: string): ConfigFile {
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, ''));
+    raw = JSON.parse((text ?? readFileSync(path, 'utf8')).replace(/^﻿/, ''));
   } catch (e) {
     throw new UsageError(`Could not read ${path}: ${(e as Error).message}`);
   }
@@ -125,8 +127,8 @@ export function loadConfig(inputs: ConfigInputs): LoadedConfig {
     else on.delete(id);
     sources.set(id, origin);
   };
-  const apply = (file: string) => {
-    const cfg = readConfigFile(file);
+  const apply = (file: string, text?: string) => {
+    const cfg = readConfigFile(file, text);
     files.push(file);
     for (const [id, value] of Object.entries(cfg.checks ?? {}) as Array<[CheckId, boolean]>) {
       if (!value && checkInfo(id).required) throw new UsageError(`"${id}" can't be turned off (in ${file}).`);
@@ -137,8 +139,11 @@ export function loadConfig(inputs: ConfigInputs): LoadedConfig {
 
   const userFile = inputs.userFile === undefined ? userConfigPath(env) : inputs.userFile;
   if (userFile && existsSync(userFile)) apply(userFile);
-  const projectFile = findProjectConfig(inputs.cwd);
-  if (projectFile && projectFile !== userFile) apply(projectFile);
+  if (inputs.project) apply(inputs.project.file, inputs.project.text);
+  else if (inputs.project === undefined) {
+    const projectFile = findProjectConfig(inputs.cwd);
+    if (projectFile && projectFile !== userFile) apply(projectFile);
+  }
 
   const fromList = (values: string[] | undefined, value: boolean, origin: string) => {
     const ids = parseCheckIds(values ?? [], origin);

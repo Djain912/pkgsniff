@@ -98,9 +98,12 @@ export async function advisoryIds(
       if (p.version) q.version = p.version;
       return q;
     });
-    const body = (await post(ctx, 'querybatch', { queries }, timeoutMs)) as { results?: Array<{ vulns?: Array<{ id?: unknown }> }> };
+    const body = (await post(ctx, 'querybatch', { queries }, timeoutMs)) as { results?: Array<{ vulns?: Array<{ id?: unknown }> } | null> } | null;
+    // An error body or a cut-short list must not be remembered as "nothing known" for hours.
+    if (!Array.isArray(body?.results) || body.results.length !== chunk.length) throw new Error('OSV.dev sent an incomplete answer');
+    const results = body.results;
     chunk.forEach((i, k) => {
-      const ids = (body.results?.[k]?.vulns ?? []).map((v) => v.id).filter((id): id is string => typeof id === 'string');
+      const ids = (results[k]?.vulns ?? []).map((v) => v.id).filter((id): id is string => typeof id === 'string');
       out[i] = ids;
       ctx.cache?.set(keys[i]!, ids, ctx.now);
     });

@@ -10,6 +10,7 @@ import { addedArtifacts, artifactsIn, buildFileKind, type BuildFileKind, type De
 import type { HookOutcome } from './claude.js';
 import { hookChecks } from './hook-config.js';
 import { addedDependencies, manifestKind, type ManifestDependency } from './manifests.js';
+import { ASK_THE_USER, SETTINGS_FILE } from './prefilter.js';
 
 interface TextEdit {
   old_string?: unknown;
@@ -220,8 +221,21 @@ export async function decideManifestEdit(event: EditEvent, deps: ManifestHookDep
   return { exitCode: 2, stderr: lines.join('\n') };
 }
 
+/** Blocks edits to pkgsniff's settings, and to the registry or index npm and pip install from. */
+function decideSettingsEdit(event: EditEvent, file: string): HookOutcome {
+  const input = event.tool_input ?? {};
+  const edits = Array.isArray(input.edits) ? (input.edits as Array<TextEdit | null>).map((e) => e?.new_string) : [];
+  const added = [input.content, input.new_string, ...edits].filter((t): t is string => typeof t === 'string').join('\n');
+  const packageManagerConfig = /^(?:\.npmrc|pip\.(?:conf|ini))$/i.test(path.basename(file));
+  // .npmrc and pip.conf hold other settings too; only a registry or index is pkgsniff's business.
+  if (packageManagerConfig && !/registry|index/i.test(added)) return { exitCode: 0, stderr: '' };
+  const what = packageManagerConfig ? 'it changes the registry packages are installed from' : "it changes pkgsniff's settings";
+  return { exitCode: 2, stderr: `pkgsniff blocked this edit to ${path.basename(file)}: ${what}.\n\n${ASK_THE_USER}` };
+}
+
 export async function decideEdit(event: EditEvent, deps: EditHookDeps = defaultDeps): Promise<HookOutcome> {
   const target = event.tool_input?.file_path;
+  if (typeof target === 'string' && SETTINGS_FILE.test(target)) return decideSettingsEdit(event, target);
   if (typeof target === 'string' && !buildFileKind(target) && manifestKind(target)) return decideManifestEdit(event);
   const added = artifactsAdded(event, deps.read, deps.privateGroups);
   if (added.length === 0) return { exitCode: 0, stderr: '' };

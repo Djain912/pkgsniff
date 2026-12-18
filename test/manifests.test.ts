@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hookRoute } from '../src/hook/prefilter.js';
 import { parseCrateSpec } from '../src/adapters/crate-spec.js';
 import { parseNpmSpec } from '../src/adapters/npm.js';
 import { parsePypiSpec } from '../src/adapters/pypi.js';
@@ -46,6 +47,8 @@ describe('manifestKind', () => {
       'C:\\repo\\Requirements\\dev.in',
     ]) {
       expect(manifestKind(file), file).toBe('requirements');
+      // The hook's cheap pre-check must send the same files on to this parser.
+      expect(hookRoute(JSON.stringify({ tool_name: 'Write', tool_input: { file_path: file, content: 'x==1' } })), file).toBe('edit');
     }
   });
 

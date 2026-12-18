@@ -84,6 +84,16 @@ describe('upsertSection', () => {
     expect(upsertSection(old, section)).toBe(`# P\n\n${section}\n\n## Later section\n`);
   });
 
+  it("leaves a file alone when a start marker has lost its end marker, so the user's text survives", () => {
+    const broken = `# P\n${MARK_START}\nold\n\n## Team notes\nKeep this\n`;
+    expect(upsertSection(broken, section)).toBeUndefined();
+    // What older versions left behind after running twice on such a file.
+    expect(upsertSection(`${broken}\n${section}\n`, section)).toBeUndefined();
+    const dir = project();
+    writeFileSync(path.join(dir, 'CLAUDE.md'), broken);
+    expect(actions(dir, { ...ALL, targets: ['claude'], hook: 'none' })).toEqual([['CLAUDE.md', 'skip']]);
+  });
+
   it('keeps Windows line endings', () => {
     const result = upsertSection('# P\r\n\r\nText\r\n', section);
     expect(result).not.toMatch(/[^\r]\n/);

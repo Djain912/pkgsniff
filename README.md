@@ -372,7 +372,7 @@ The first session installs the matching pkgsniff version from npm into the plugi
 | `audit_lockfiles` | Looks up every package the project's lockfiles pin in OSV.dev's known-malware list |
 | `list_checks` | Which checks are on for the project, and where each setting comes from |
 
-The tools use the project's own settings (`.pkgsniff.json`, your user config); an agent can't turn checks off through them.
+The tools use the settings of the project they check (its `.pkgsniff.json` and your user config) and have no option to turn checks off. They are advice the agent follows; the Claude Code hook is what enforces.
 
 Most clients take the same JSON, for example `.cursor/mcp.json` in Cursor, or Claude Desktop's config file:
 
@@ -463,6 +463,7 @@ pkgsniff checks the packages you name. It doesn't cover everything:
 - **Package-manager config isn't read,** apart from the `@scope:registry=` lines of `.npmrc`. `pip.conf`/`PIP_INDEX_URL`, uv and poetry sources, the `Pipfile` `[[source]]` list, and `.cargo/config.toml` source replacement aren't. If those point somewhere else, the install can come from a different source than the one checked.
 - **`cargo binstall`, `pip download` and `pip wheel`** aren't caught by the hook.
 - **The hook reads commands the way agents normally write them.** Installs hidden in `$(...)`, `eval` or scripts get past it, and so do manifest changes made with shell commands (`sed`, `echo >>`) rather than the Edit and Write tools.
+- **A project's `.pkgsniff.json`** decides which checks run in it, the way its `package.json` decides what gets installed: read it in a repo you didn't write. It can't switch off the hook's own checks, and the hook stops the agent from editing it.
 - **Cursor and Codex** get the rules and the MCP server, but no enforcing hook. The [GitHub Action](#github-action) catches what gets past them when the pull request is opened.
 - **Not supported:** private registries beyond a single configured one, Gradle plugins, JitPack, conda, NuGet and Go modules.
 

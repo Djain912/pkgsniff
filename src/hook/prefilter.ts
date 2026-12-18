@@ -9,12 +9,22 @@ const INSTALL_VERB =
   /(?<![\w.-])(?:a|add|i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|it|install-test)(?![\w.-])/i;
 /** One-off tool runners (npx, npm create, pnpm dlx, bun x, uvx, uv tool, pipx) and update commands. */
 const RUN_OR_UPDATE_WORD =
-  /(?<![\w.-])(?:npx|pnpx|bunx|uvx|pipx|dlx|x|exec|create|init|innit|c|tool|update|up|upgrade|-U|--upgrade(?:-package)?)(?![\w-])/i;
+  /(?<![\w.-])(?:npx|pnpx|bunx|uvx|pipx|dlx|x|exec|create|init|innit|c|tool|update|up|upgrade|-U|--upgrade(?:-package)?|--with(?:-requirements)?)(?![\w-])/i;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 /** Build files whose edits can add Java dependencies (same list as build-files.ts). */
 const BUILD_FILE = /(?:^|[\\/])(?:pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|[^\\/]*\.versions\.toml)$/i;
 /** Manifests whose edits can add npm, PyPI or crates.io dependencies (same list as manifests.ts). */
-const MANIFEST_FILE = /(?:^|[\\/])(?:package\.json|pyproject\.toml|requirements[^\\/]*\.(?:txt|in)|pipfile|cargo\.toml)$/i;
+const MANIFEST_FILE =
+  /(?:^|[\\/])(?:package\.json|pyproject\.toml|requirements[^\\/]*\.(?:txt|in)|requirements[\\/][^\\/]+\.(?:txt|in)|pipfile|cargo\.toml)$/i;
+/** What the hook tells the agent when a command or edit would loosen pkgsniff. */
+export const ASK_THE_USER =
+  "Turning checks off, installing from another registry or changing pkgsniff's settings is for the user to decide. " +
+  "Ask them to do it themselves; don't do it another way.";
+
+/** pkgsniff's settings, and the files that say where npm and pip install from: only the user changes them. */
+export const SETTINGS_FILE = /(?:^|[\\/])(?:\.pkgsniff\.json|\.npmrc|pip\.(?:conf|ini))$|[\\/]pkgsniff[\\/]config\.json$/i;
+/** Commands that might loosen pkgsniff (hook/raw-installs.ts, loosensPkgsniff). */
+const MENTIONS_SETTINGS = /pkgsniff|npmrc|pip\.(?:conf|ini)|config\s+set/i;
 const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|pyproject\.toml|requirements|pipfile|cargo\.toml/i;
 
 /**
@@ -24,7 +34,7 @@ const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|py
  * to Main.java).
  */
 export function hookRoute(input: string): 'command' | 'edit' | undefined {
-  if (!PACKAGE_MANAGER.test(input) && !MENTIONS_BUILD_FILE.test(input)) return undefined;
+  if (!PACKAGE_MANAGER.test(input) && !MENTIONS_BUILD_FILE.test(input) && !MENTIONS_SETTINGS.test(input)) return undefined;
   let event: { tool_name?: unknown; tool_input?: { command?: unknown; file_path?: unknown } } | null;
   try {
     event = JSON.parse(input.replace(/^\uFEFF/, '')) as typeof event;
@@ -34,12 +44,12 @@ export function hookRoute(input: string): 'command' | 'edit' | undefined {
   const toolInput = event?.tool_input;
   if (typeof event?.tool_name === 'string' && EDIT_TOOLS.has(event.tool_name)) {
     const file = toolInput?.file_path;
-    return typeof file === 'string' && (BUILD_FILE.test(file) || MANIFEST_FILE.test(file)) ? 'edit' : undefined;
+    return typeof file === 'string' && (BUILD_FILE.test(file) || MANIFEST_FILE.test(file) || SETTINGS_FILE.test(file)) ? 'edit' : undefined;
   }
   const command = toolInput?.command;
-  return typeof command === 'string' &&
-    PACKAGE_MANAGER.test(command) &&
-    (INSTALL_VERB.test(command) || RUN_OR_UPDATE_WORD.test(command))
+  if (typeof command !== 'string') return undefined;
+  return (PACKAGE_MANAGER.test(command) && (INSTALL_VERB.test(command) || RUN_OR_UPDATE_WORD.test(command))) ||
+    MENTIONS_SETTINGS.test(command)
     ? 'command'
     : undefined;
 }

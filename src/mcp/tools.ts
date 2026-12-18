@@ -1,6 +1,6 @@
 // The tools "pkgsniff mcp" offers. Each one runs the same code as the matching command, with
-// the project's own settings (.pkgsniff.json, the user config): an agent can't turn checks
-// off through the tool.
+// the settings of the project it checks (.pkgsniff.json, the user config). There is no option
+// to turn checks off, but the tools are advice: the Claude Code hook is what enforces.
 
 import { statSync } from 'node:fs';
 import path from 'node:path';

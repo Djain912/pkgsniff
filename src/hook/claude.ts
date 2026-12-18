@@ -1,6 +1,7 @@
 import type { CheckId } from '../types.js';
 import { hookChecks } from './hook-config.js';
-import { findRawInstalls, type RawInstall } from './raw-installs.js';
+import { ASK_THE_USER } from './prefilter.js';
+import { findRawInstalls, loosensPkgsniff, type RawInstall } from './raw-installs.js';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 
@@ -44,6 +45,8 @@ export function decideClaudeHook(stdin: string, checks?: ReadonlySet<CheckId>): 
   const e = event as { tool_input?: { command?: unknown }; cwd?: unknown } | null;
   const command = e?.tool_input?.command;
   if (typeof command !== 'string') return { exitCode: 0, stderr: '' };
+  const loosens = loosensPkgsniff(command);
+  if (loosens) return { exitCode: 2, stderr: `pkgsniff blocked this command: ${loosens}.\n\n${ASK_THE_USER}` };
 
   const on = checks ?? hookChecks(e?.cwd);
   const raw = findRawInstalls(command, {

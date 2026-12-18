@@ -5,7 +5,7 @@
 import type { Options } from './args.js';
 import { defaultCacheDir, FileCache } from './cache.js';
 import { DEFAULT_POLICY } from './checks.js';
-import { loadConfig, type LoadedConfig } from './config.js';
+import { loadConfig, type ConfigInputs, type LoadedConfig } from './config.js';
 import { httpGet } from './http.js';
 import { privateScopesFor } from './private-names.js';
 import { ecosystemOf, type Client, type Ecosystem, type EcosystemAdapter, type LookupContext, type Policy } from './types.js';
@@ -43,8 +43,8 @@ export function policyFor(options: Pick<Options, 'strict' | 'relaxed'>, config: 
   return { ...DEFAULT_POLICY, strict: options.strict, relaxed: options.relaxed, checks: config.checks, privateNames: config.privateNames };
 }
 
-export function configFor(cwd: string, options: Pick<Options, 'enable' | 'disable' | 'deep'>): LoadedConfig {
-  return loadConfig({ cwd, enable: options.enable, disable: options.disable, deep: options.deep });
+export function configFor(cwd: string, options: Pick<Options, 'enable' | 'disable' | 'deep'>, project?: ConfigInputs['project']): LoadedConfig {
+  return loadConfig({ cwd, enable: options.enable, disable: options.disable, deep: options.deep, project });
 }
 
 export function lookupContext(

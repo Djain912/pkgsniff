@@ -202,7 +202,7 @@ The plugin brings the same hook as `init`, for every project, plus the MCP serve
 | `audit_lockfiles` | optional `paths`, `projectDir` | Locked packages found in OSV.dev's known-malware list |
 | `list_checks` | optional `projectDir` | The checks, on or off, and where each setting comes from |
 
-`projectDir` is the project whose `.pkgsniff.json` and private names apply; by default, the folder the client starts the server in. Nothing is installed, and the tools can't turn checks off. A blocked package is a normal result (`isError` false); wrong arguments or a registry that doesn't answer come back with `isError` true and a message the agent can act on.
+`projectDir` is the project whose `.pkgsniff.json` and private names apply; by default, the folder the client starts the server in. Nothing is installed, and the tools have no option to turn checks off, but they follow the settings of the folder they're given: they are advice, and the Claude Code hook is what enforces. A blocked package is a normal result (`isError` false); wrong arguments or a registry that doesn't answer come back with `isError` true and a message the agent can act on.
 
 Set-up for each client is in the [README](../README.md#mcp-server).
 
@@ -223,6 +223,7 @@ What pkgsniff and its hook don't cover yet:
 - **Slow Maven Central.** The Java edit check can make up to three 10-second requests to Maven Central in a row. If that runs past Claude Code's 30-second hook timeout, the edit goes through.
 - **Other download tools.** The hook doesn't catch `cargo binstall`, `pip download` or `pip wheel`.
 - **Hidden installs.** The hook reads commands the way an agent normally writes them. Installs hidden in `$(...)`, `eval` or scripts get past it. So do manifest changes made by shell commands (`sed`, `echo >>`, a script) instead of the Edit and Write tools.
+- **Project settings.** A project's `.pkgsniff.json` decides which checks run in it, the way its `package.json` decides what gets installed: read it in a repo you didn't write. It can turn the hook's own checks (`hook-*`) on but not off; your user config and `PKGSNIFF_DISABLE` can. The hook blocks the agent from editing `.pkgsniff.json`, your user config, or the registry in `.npmrc` and `pip.conf`, and from running pkgsniff with `--disable`, `--relaxed` or another registry.
 - **Other agents.** Cursor, Codex and other MCP clients get the rules and the MCP server, but no enforcing hook: the agent decides whether to check. The GitHub Action checks what a pull request adds, whoever wrote it.
 - **Java:**
   - Gradle plugins (`plugins { id(...) }`, from the Gradle Plugin Portal) aren't checked.

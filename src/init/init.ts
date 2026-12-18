@@ -49,17 +49,21 @@ function change(file: string, existing: string | undefined, content: string, not
 
 /**
  * Puts `section` into a file's text: replaces an earlier pkgsniff section, or appends
- * one after the existing content. Keeps the file's line endings.
+ * one after the existing content. Keeps the file's line endings. Undefined when a start
+ * marker has no end marker of its own: where the old section stops is then unknown, and
+ * replacing could delete the user's text.
  */
-export function upsertSection(existing: string | undefined, section: string, newFilePrefix = ''): string {
+export function upsertSection(existing: string | undefined, section: string, newFilePrefix = ''): string | undefined {
   const eol = existing?.includes('\r\n') ? '\r\n' : '\n';
   const block = section.replace(/\r?\n/g, eol);
   if (existing === undefined || existing.trim() === '') {
     return `${newFilePrefix}${block}\n`.replace(/\r?\n/g, eol);
   }
   const start = existing.indexOf(MARK_START);
-  const end = start === -1 ? -1 : existing.indexOf(MARK_END, start);
-  if (start !== -1 && end !== -1) {
+  if (start !== -1) {
+    const end = existing.indexOf(MARK_END, start);
+    const nextStart = existing.indexOf(MARK_START, start + MARK_START.length);
+    if (end === -1 || (nextStart !== -1 && nextStart < end)) return undefined;
     return existing.slice(0, start) + block + existing.slice(end + MARK_END.length);
   }
   return `${existing.replace(/\s+$/, '')}${eol}${eol}${block}${eol}`;
@@ -134,19 +138,17 @@ export function planInit(cwd: string, settings: InitSettings): FileChange[] {
   const changes: FileChange[] = [];
   const section = markdownSection(settings.clients);
 
-  if (settings.targets.includes('claude')) {
-    const existing = read(cwd, 'CLAUDE.md');
-    changes.push(change('CLAUDE.md', existing, upsertSection(existing, section)));
-  }
-  if (settings.targets.includes('agents')) {
-    const existing = read(cwd, 'AGENTS.md');
-    changes.push(change('AGENTS.md', existing, upsertSection(existing, section)));
-  }
-  if (settings.targets.includes('cursor')) {
-    const file = '.cursor/rules/pkgsniff.mdc';
+  const markdown = (file: string, prefix?: string): FileChange => {
     const existing = read(cwd, file);
-    changes.push(change(file, existing, upsertSection(existing, section, CURSOR_FRONT_MATTER)));
-  }
+    const content = upsertSection(existing, section, prefix);
+    if (content === undefined) {
+      return { file, action: 'skip', note: `has ${MARK_START} without its ${MARK_END}; left alone, fix the markers and run init again` };
+    }
+    return change(file, existing, content);
+  };
+  if (settings.targets.includes('claude')) changes.push(markdown('CLAUDE.md'));
+  if (settings.targets.includes('agents')) changes.push(markdown('AGENTS.md'));
+  if (settings.targets.includes('cursor')) changes.push(markdown('.cursor/rules/pkgsniff.mdc', CURSOR_FRONT_MATTER));
   if (settings.hook !== 'none') {
     const file = settings.hook === 'local' ? '.claude/settings.local.json' : '.claude/settings.json';
     const existing = read(cwd, file);

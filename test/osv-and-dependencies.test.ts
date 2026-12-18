@@ -77,6 +77,14 @@ describe('known malware (OSV.dev)', () => {
     expect(slow.reports[0]!.findings[0]!.message).toContain('no answer in time');
   });
 
+  it('does not take an incomplete answer from OSV.dev as "no malware"', async () => {
+    const post = (async () => new Response('{"error":"backend overloaded"}', { status: 200 })) as unknown as LookupContext['post'];
+    const result = await check(pkg('left-pad', [{ v: '1.3.0' }]), ['left-pad'], { post });
+    expect(result.reports[0]!.findings).toEqual([
+      expect.objectContaining({ check: 'malware', severity: 'info', message: expect.stringContaining('incomplete answer') }),
+    ]);
+  });
+
   it('asks nothing when both checks are off', async () => {
     const post = mockOsv();
     await check(pkg('left-pad', [{ v: '1.3.0' }]), ['left-pad'], { post, policy: policy({ checks: checksWith([], ['malware']) }) });
@@ -132,6 +140,25 @@ describe('dependencies', () => {
     expect(deep.verdict).toBe('block');
     expect(deep.reports[0]!.findings.map((f) => `${f.check}:${f.severity}`)).toEqual(['dependencies:block', 'dependencies:info']);
     expect(deep.reports[0]!.findings[1]!.message).toBe('Checked 1 direct dependency: 1 blocked.');
+  });
+
+  it('blocks a new dependency that comes from a URL or git instead of the registry', async () => {
+    const routes = pkg('popular-lib', [{ v: '4.0.9' }, { v: '4.1.0', deps: { 'ui-styles-pkg': 'http://packages.example.com/npm/ui-styles-pkg' } }]);
+    const result = await check(routes, ['popular-lib']);
+    expect(result.verdict).toBe('block');
+    expect(result.reports[0]!.findings.find((f) => f.check === 'new-dependencies')).toMatchObject({
+      severity: 'block',
+      message: expect.stringContaining('not from the registry'),
+    });
+  });
+
+  it('never sends a private dependency name to OSV.dev', async () => {
+    const post = mockOsv();
+    const routes = pkg('public-lib', [{ v: '1.0.0' }, { v: '1.1.0', deps: { 'acme-secret-billing': '^1' } }]);
+    await check(routes, ['public-lib'], { post, policy: policy({ privateNames: ['acme-*'] }) });
+    const sent = post.calls.flatMap((c) => (c.body as { queries?: Array<{ package: { name: string } }> }).queries?.map((q) => q.package.name) ?? []);
+    expect(sent).toContain('public-lib');
+    expect(sent).not.toContain('acme-secret-billing');
   });
 
   it("does not check a dependency's own dependencies", async () => {

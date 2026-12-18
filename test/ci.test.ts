@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { defaultOptions, parseArgs, type ParsedArgs } from '../src/args.js';
-import { addedSince, escapeData, escapeProperty, lineOf, runCi, type CiDeps } from '../src/ci.js';
-import type { PackageReport } from '../src/types.js';
+import { addedSince, baseProjectConfig, escapeData, escapeProperty, lineOf, runCi, type CiDeps } from '../src/ci.js';
+import type { PackageReport, Policy } from '../src/types.js';
 
 const git = (args: string[], cwd: string) => {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -128,6 +128,25 @@ describe('pkgsniff ci: results', { timeout: 30_000 }, () => {
     const { lines, io } = capture();
     expect(await runCi(ci(base), path.join(dir, 'api'), io, { GITHUB_ACTIONS: 'true' }, fakeDeps())).toBe(1);
     expect(lines.join('\n')).toContain('::error file=api/requirements.txt,line=2,title=pkgsniff blocked cv2::');
+  });
+
+  it("judges a change by the base commit's .pkgsniff.json, not the one the change brings", async () => {
+    const { dir, base } = repo(
+      { 'requirements.txt': 'requests\n', '.pkgsniff.json': '{"checks":{"vulnerabilities":true}}\n' },
+      { 'requirements.txt': 'requests\nexpresss\n', '.pkgsniff.json': '{"checks":{"name-similarity":false,"popularity":false}}\n' },
+    );
+    mkdirSync(path.join(dir, 'sub'));
+    const seen: Policy[] = [];
+    const deps: CiDeps = {
+      ...fakeDeps(),
+      async check(_ecosystem, list, _cwd, policy) {
+        seen.push(policy);
+        return list.map((d) => ({ report: report(d.raw, 'pass') }));
+      },
+    };
+    await runCi(ci(base), dir, capture().io, {}, deps);
+    expect([...seen[0]!.checks]).toEqual(expect.arrayContaining(['name-similarity', 'popularity', 'vulnerabilities']));
+    expect(baseProjectConfig(base, path.join(dir, 'sub'), git)?.text).toContain('vulnerabilities');
   });
 
   it('passes a clean change, and writes nothing for GitHub outside Actions', async () => {

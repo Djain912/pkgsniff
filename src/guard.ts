@@ -39,6 +39,11 @@ const LOOKUP_CONCURRENCY = 16;
 const comparable = (ecosystem: Ecosystem, name: string): string =>
   ecosystem === 'pypi' ? name.toLowerCase().replace(/[-_.]+/g, '-') : ecosystem === 'crates' ? name.toLowerCase().replace(/-/g, '_') : name;
 
+/** Names kept on a private registry: never sent to OSV.dev. */
+const isPrivate = (ecosystem: Ecosystem, name: string, ctx: LookupContext): boolean =>
+  ctx.policy.checks.has('private-names') &&
+  ((ecosystem === 'npm' && privateScopeOf(name, ctx.privateScopes) !== undefined) || matchesPrivateName(ecosystem, name, ctx.policy.privateNames));
+
 /** The long list of popular names, loaded only when it could change the outcome. */
 async function extendedFor(adapter: EcosystemAdapter, facts: PackageFacts, policy: Policy): Promise<ReadonlySet<string> | undefined> {
   if (!adapter.extendedNames || !wantsExtendedNames(facts, policy, adapter.popularNames)) return undefined;
@@ -202,9 +207,14 @@ async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts
   const depCtx: LookupContext = { ...ctx, nested: true, policy: { ...ctx.policy, checks } };
   const requests = picked.map(([name, req]) => ({ name, req, request: adapter.dependencyRequest!(name, req) }));
   const checkable = requests.filter((r) => r.request !== undefined);
-  const osv = startOsv(depCtx, facts.ecosystem, checkable.map((r) => r.request!.name));
+  const publicOnes = checkable.filter((r) => !isPrivate(facts.ecosystem, r.request!.name, depCtx));
+  const osv = startOsv(depCtx, facts.ecosystem, publicOnes.map((r) => r.request!.name));
+  const osvFor = (r: (typeof checkable)[number]) => {
+    const i = publicOnes.indexOf(r);
+    return i === -1 ? Promise.resolve({}) : osv.then((all) => all[i] ?? {});
+  };
   const reports = await mapLimit(checkable, DEPENDENCY_CONCURRENCY, (r) =>
-    checkOne(adapter, r.request!, depCtx, osv.then((all) => all[checkable.indexOf(r)] ?? {})).catch(
+    checkOne(adapter, r.request!, depCtx, osvFor(r)).catch(
       (e: unknown): PackageReport => ({
         request: r.request!,
         findings: [{ check: 'registry', severity: 'info', message: `Could not check it (${e instanceof Error ? e.message : String(e)}).` }],
@@ -215,6 +225,14 @@ async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts
 
   const check: CheckId = all ? 'dependencies' : 'new-dependencies';
   const findings: Finding[] = [];
+  for (const { name, req } of requests.filter((r) => r.request === undefined)) {
+    // A URL, git or file dependency: its code comes from wherever it points, and nothing checks it there.
+    findings.push({
+      check,
+      severity: isNew(name) ? 'block' : 'warn',
+      message: `Dependency "${name}"${isNew(name) ? ' (new in this version)' : ''} comes from ${JSON.stringify(req)}, not from the registry, so it can't be checked.`,
+    });
+  }
   reports.forEach((report, i) => {
     const { name, req } = checkable[i]!;
     const label = `Dependency "${name}${req && req !== '*' ? `@${req}` : ''}"${isNew(name) ? ' (new in this version)' : ''}`;
@@ -241,11 +259,7 @@ export async function checkPackages(
 ): Promise<GuardResult> {
   const started = performance.now();
   // Asked of OSV.dev while the registry is being asked. Private names are never sent anywhere else.
-  const isPrivate = (r: PackageRequest) =>
-    ctx.policy.checks.has('private-names') &&
-    ((adapter.ecosystem === 'npm' && privateScopeOf(r.name, ctx.privateScopes) !== undefined) ||
-      matchesPrivateName(adapter.ecosystem, r.name, ctx.policy.privateNames));
-  const publicRequests = requests.filter((r) => !isPrivate(r));
+  const publicRequests = requests.filter((r) => !isPrivate(adapter.ecosystem, r.name, ctx));
   const osv = startOsv(ctx, adapter.ecosystem, publicRequests.map((r) => r.name));
   const reports = await mapLimit(requests, LOOKUP_CONCURRENCY, (request) => {
     const i = publicRequests.indexOf(request);

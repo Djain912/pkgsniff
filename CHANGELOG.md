@@ -4,6 +4,25 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Security
+
+- The Claude Code hook now sees installs inside shell syntax and other commands:
+  - `if … then`, `for … do`, `{ … }` and PowerShell blocks
+  - wrappers with options (`timeout 300`, `sudo -H`, `sudo -u bob`, `nice -n 10`, `xargs`)
+  - another shell (`bash -c "…"`, `cmd /c …`, `pwsh -Command "…"`)
+  - one-off tools with options before the subcommand (`npm -y exec`, `pnpm -C . dlx`, `uv -q tool run`)
+  - `uv run --with`, `python -mpip`, and `corepack pnpm@9 add`
+- The hook blocks the agent from loosening pkgsniff. It may not run pkgsniff with `--disable`, `--relaxed` or another registry, run `pkgsniff checks disable` or `reset`, or set `PKGSNIFF_*` variables. It may not edit `.pkgsniff.json`, your user config, or the registry in `.npmrc` and `pip.conf`. A project's `.pkgsniff.json` can turn the hook's own checks on, but no longer off.
+- `pkgsniff ci --base` and the GitHub Action read `.pkgsniff.json` from the base commit, so a pull request can't turn off the checks that judge it.
+- A new version that adds a dependency from a URL, git or a local path is blocked (`new-dependencies`); with `--deep`, such dependencies get a warning.
+- Private package names that a new version adds as dependencies are no longer sent to OSV.dev.
+
+### Fixed
+
+- An incomplete answer from OSV.dev is reported as "could not ask", instead of being cached for 6 hours as "no known malware".
+- Edits to `requirements/<name>.txt` go through the manifest check, like `requirements.txt`.
+- `pkgsniff init` leaves a CLAUDE.md, AGENTS.md or Cursor rule alone when a `pkgsniff:start` marker has no end marker. It used to replace the user's text up to the next end marker.
+
 ## [0.2.6] - 2026-12-12
 
 ### Fixed
