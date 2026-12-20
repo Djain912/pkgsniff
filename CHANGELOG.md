@@ -4,6 +4,8 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-20
+
 ### Security
 
 - `pkgsniff audit` now sends only packages whose lockfile records a verified public registry source to OSV.dev. Private-registry, git, file, URL and source-less entries are skipped, reported in text and JSON (`sourceSkipped`), and never leave the machine. Public sources require HTTPS, an exact public host, no credentials or nonstandard port, and (for npm) a `/-/` tarball path.
@@ -155,7 +157,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Djain912/pkgsniff/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Djain912/pkgsniff/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Djain912/pkgsniff/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Djain912/pkgsniff/compare/v0.2.4...v0.2.5
