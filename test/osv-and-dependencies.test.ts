@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { npmAdapter, parseNpmSpec } from '../src/adapters/npm.js';
 import { DEFAULT_CHECKS } from '../src/check-list.js';
 import { checkPackages } from '../src/guard.js';
-import { advisoryFindings, OSV_API } from '../src/osv.js';
+import { advisoryFindings, advisoryIds, OSV_API } from '../src/osv.js';
 import type { CheckId, LookupContext } from '../src/types.js';
 import { ctx, daysAgo, DL, mockFetch, mockOsv, packument, policy, REG, type Route } from './helpers.js';
 
@@ -66,6 +66,22 @@ describe('known malware (OSV.dev)', () => {
     expect(result.verdict).toBe('block');
     expect(post.calls).toHaveLength(2);
     expect(post.calls[1]!.body).toEqual({ queries: [{ package: { name: 'ranged', ecosystem: 'npm' }, version: '1.0.2' }] });
+  });
+
+  it('gives an audit batch its explicit timeout instead of capping it to the per-check timeout', async () => {
+    const post = mockOsv();
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const ids = await advisoryIds(
+        ctx(mockFetch({}) as unknown as typeof fetch, { post, timeoutMs: 10_000 }),
+        [{ ecosystem: 'npm', name: 'left-pad', version: '1.3.0' }],
+        30_000,
+      );
+      expect(ids).toEqual([[]]);
+      expect(timeout).toHaveBeenCalledWith(30_000);
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it('never blocks because OSV.dev is down or slow; it says it could not ask', async () => {

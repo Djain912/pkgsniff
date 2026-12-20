@@ -1,7 +1,7 @@
 import { parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parsePypiSpec } from '../adapters/pypi.js';
-import { runToolAt, VALUE_FLAGS } from '../args.js';
+import { runToolAt, VALUE_FLAGS, type RunTool } from '../args.js';
 import { planRun, readCreate, runsNpmPackage } from '../run-tools.js';
 import { CLIENTS, ecosystemOf, type Client, type PackageRequest } from '../types.js';
 
@@ -17,6 +17,8 @@ export interface RawInstall {
   suggestion: string;
 }
 
+export type HookShell = 'bash' | 'powershell';
+
 export interface RawInstallOptions {
   /** Folder the command runs in, to see whether npx would use a binary the project already has. */
   cwd?: string;
@@ -24,6 +26,8 @@ export interface RawInstallOptions {
   runTools?: boolean;
   /** Flag npm update, poetry update, cargo update and similar (hook-updates; default false). */
   updates?: boolean;
+  /** Shell the suggested commands will be pasted into (default bash). */
+  shell?: HookShell;
 }
 
 /** Update subcommands per package manager. */
@@ -156,13 +160,28 @@ export function splitCommands(input: string): string[][] {
   return commands;
 }
 
-/** "C:\\nodejs\\npm.cmd" -> "npm"; "pnpm@9" (corepack pnpm@9 add x) -> "pnpm". */
-function programName(word: string): string {
-  return word.replace(/^.*[\\/]/, '').replace(/@.*$/, '').replace(/\.(cmd|exe|ps1|bat)$/i, '').toLowerCase();
+/**
+ * The names a word can invoke, after Windows and POSIX path/escape handling: a Windows
+ * path can end in "\\", while in bash a backslash escapes a character in the name
+ * ("np\\m" is npm). "C:\\nodejs\\npm.cmd" -> ["npm"], "np\\m" -> ["m", "npm"].
+ */
+export function programNames(word: string): string[] {
+  const clean = (w: string) => w.replace(/@.*$/, '').replace(/\.(cmd|exe|ps1|bat)$/i, '').toLowerCase();
+  const windows = clean(word.replace(/^.*[\\/]/, ''));
+  const posix = clean(word.replace(/\\/g, '').replace(/^.*\//, ''));
+  return windows === posix ? [windows] : [windows, posix];
 }
 
-/** Single-quotes words that need it; the same quoting works in bash and PowerShell. */
-const shellWord = (w: string): string => (/^[\w@./:^~=,+-]+$/.test(w) ? w : `'${w.replace(/'/g, "''")}'`);
+/** The name to show or match: the first spelling that is a known program, else the raw one. */
+function knownProgramName(word: string, known: (name: string) => boolean): string {
+  return programNames(word).find(known) ?? programNames(word)[0]!;
+}
+
+/** Single-quotes words that need it, for the shell the command runs in. */
+const shellWord = (w: string, shell: HookShell = 'bash'): string => {
+  if (/^[\w@./:^~=,+-]+$/.test(w)) return w;
+  return shell === 'powershell' ? `'${w.replace(/'/g, "''")}'` : `'${w.replace(/'/g, "'\\''")}'`;
+};
 
 function parses(arg: string, parse: (raw: string) => PackageRequest): boolean {
   try {
@@ -195,32 +214,47 @@ function fromRegistry(arg: string, parse: (raw: string) => PackageRequest, ecosy
   return ecosystem !== 'crates' && !NOT_FROM_REGISTRY.some((re) => re.test(arg));
 }
 
-/** Splits arguments into flags (with their values) and positional words. */
-function splitWords(rest: string[], valueFlags: ReadonlySet<string>): { flags: string[]; positional: string[] } {
+/** Splits arguments into flags (with their values) and positional words, with their indexes in `rest`. */
+function splitWords(
+  rest: string[],
+  valueFlags: ReadonlySet<string>,
+): { flags: string[]; positional: string[]; positions: number[] } {
   const flags: string[] = [];
   const positional: string[] = [];
+  const positions: number[] = [];
   for (let j = 0; j < rest.length; j++) {
     const w = rest[j]!;
     if (w.startsWith('-') && w !== '-') {
       flags.push(w);
       if (!w.includes('=') && valueFlags.has(w) && rest[j + 1] !== undefined) flags.push(rest[++j]!);
-    } else positional.push(w);
+    } else {
+      positional.push(w);
+      positions.push(j);
+    }
   }
-  return { flags, positional };
+  return { flags, positional, positions };
 }
+
+const isPip = (name: string): boolean => /^pip\d*(?:\.\d+)?$/.test(name);
+const isPython = (name: string): boolean => /^(?:python\d*(?:\.\d+)?|py)$/.test(name);
+const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'poetry', 'pipenv', 'uv', 'cargo']);
 
 /** Which package manager a command runs, and the words that are its own arguments. */
 function identify(program: string, rest: string[]): { client: Client; rest: string[] } | undefined {
-  const name = programName(program);
+  let name: string | undefined;
+  for (const candidate of programNames(program)) {
+    if (PACKAGE_MANAGERS.has(candidate) || isPip(candidate) || isPython(candidate)) name = candidate;
+  }
+  if (name === undefined) return undefined;
   if (name === 'npm' || name === 'pnpm' || name === 'yarn' || name === 'bun' || name === 'poetry' || name === 'pipenv') {
     return { client: name, rest };
   }
-  if (/^pip\d*(?:\.\d+)?$/.test(name)) return { client: 'pip', rest };
+  if (isPip(name)) return { client: 'pip', rest };
   if (name === 'uv') {
     // "uv pip install x" (possibly with global flags first) is uv's pip interface.
-    const { positional } = splitWords(rest, VALUE_FLAGS.uv);
-    if (positional[0] !== 'pip') return { client: 'uv', rest };
-    const at = rest.indexOf('pip');
+    const { positional, positions } = splitWords(rest, VALUE_FLAGS.uv);
+    if (positional[0] === undefined || !programNames(positional[0]).includes('pip')) return { client: 'uv', rest };
+    const at = positions[0]!;
     return { client: 'uv-pip', rest: [...rest.slice(0, at), ...rest.slice(at + 1)] };
   }
   if (name === 'cargo') {
@@ -232,7 +266,7 @@ function identify(program: string, rest: string[]): { client: Client; rest: stri
     if (positional[0] === 'install') return { client: 'cargo-install', rest: args };
     return undefined;
   }
-  if (/^(?:python\d*(?:\.\d+)?|py)$/.test(name)) {
+  if (isPython(name)) {
     // python [options] -m pip ...
     for (let j = 0; j < rest.length; j++) {
       const w = rest[j]!;
@@ -241,8 +275,9 @@ function identify(program: string, rest: string[]): { client: Client; rest: stri
       if (m) {
         const module = m[1] || (rest[j + 1] ?? '');
         const after = rest.slice(j + (m[1] ? 1 : 2));
-        if (/^pip\d*$/.test(module)) return { client: 'pip', rest: after };
-        if (module === 'uv' || module === 'pipenv') return identify(module, after);
+        const mod = programNames(module);
+        if (mod.some((n) => /^pip\d*$/.test(n))) return { client: 'pip', rest: after };
+        if (mod.some((n) => n === 'uv' || n === 'pipenv')) return identify(module, after);
         return undefined;
       }
       if (w === '-c' || !w.startsWith('-')) return undefined; // running code or a script
@@ -261,31 +296,63 @@ const RUNNERS: Record<string, ReadonlySet<string>> = {
   hatch: new Set(),
 };
 
+const RUN_PROGRAMS = new Set(['npx', 'npm', 'bunx', 'bun', 'pnpx', 'pnpm', 'yarn', 'uvx', 'uv', 'pipx']);
+
 /** The command a runner runs ("uv run --with rich pip install x" -> pip install x), if `words` is one. */
 function runnerCommand(words: string[]): string[] | undefined {
-  const valueFlags = RUNNERS[programName(words[0]!)];
+  const valueFlags = programNames(words[0]!).map((name) => RUNNERS[name]).find((flags) => flags !== undefined);
   if (!valueFlags) return undefined;
-  if (splitWords(words.slice(1), valueFlags).positional[0] !== 'run') return undefined;
+  const { positional, positions } = splitWords(words.slice(1), valueFlags);
+  if (positional[0] !== 'run') return undefined;
+  const runAt = positions[0]! + 1;
   // run's own options come first; the command is the first word that names a package manager or Python.
-  for (let k = words.indexOf('run') + 1; k < words.length; k++) {
+  for (let k = runAt + 1; k < words.length; k++) {
     const w = words[k]!;
-    if (w === '-m' || w === '--module') return ['python', ...words.slice(k)]; // uv run -m pip install x
-    if (identify(w, words.slice(k + 1)) || /^(?:python\d*(?:\.\d+)?|py)$/.test(programName(w))) return words.slice(k);
+    if (w === '--') {
+      const next = words[k + 1];
+      return next !== undefined && (identify(next, words.slice(k + 2)) || programNames(next).some(isPython)) ? words.slice(k + 1) : undefined;
+    }
+    if (w.startsWith('-')) {
+      if (w === '-m' || w === '--module') return ['python', ...words.slice(k)]; // uv run -m pip install x
+      if (!w.includes('=') && valueFlags.has(w)) k++;
+      continue;
+    }
+    if (identify(w, words.slice(k + 1)) || programNames(w).some(isPython)) return words.slice(k);
+    return undefined;
   }
   return undefined;
 }
 
+/** What to suggest when a tool's flags are not supported: never repeat the rejected flags. */
+const RUN_HINTS: Record<RunTool, string> = {
+  npx: 'pkgsniff npx <package> [args]',
+  bunx: 'pkgsniff bunx <package> [args]',
+  'pnpm-dlx': 'pkgsniff pnpm dlx <package> [args]',
+  'yarn-dlx': 'pkgsniff yarn dlx <package> [args]',
+  'npm-create': 'pkgsniff npm create <name> [args]',
+  'pnpm-create': 'pkgsniff pnpm create <name> [args]',
+  'yarn-create': 'pkgsniff yarn create <name> [args]',
+  'bun-create': 'pkgsniff bun create <name> [args]',
+  uvx: 'pkgsniff uvx <package> [args]',
+  'uv-tool-install': 'pkgsniff uv tool install <package>',
+  'pipx-run': 'pkgsniff pipx run <package> [args]',
+  'pipx-install': 'pkgsniff pipx install <package>',
+};
+
 /** npx, npm create, pnpm dlx, uvx, pipx...: downloads a package and runs it straight away. */
 function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | undefined {
-  const program = programName(words[0]!);
+  const program = knownProgramName(words[0]!, (name) => RUN_PROGRAMS.has(name));
   let head = [program, ...words.slice(1, 3)];
   let run = runToolAt(head);
   let args = run ? words.slice(run.length) : [];
   let lead: string[] = [];
   if (!run) {
     // The package manager's own options may come before the subcommand: npm -y exec x, pnpm -C web dlx x, uv -q tool run x.
-    const { flags, positional } = splitWords(words.slice(1), (VALUE_FLAGS as Partial<Record<string, ReadonlySet<string>>>)[program] ?? new Set());
-    const at = words.indexOf(positional[0] ?? '', 1);
+    const { flags, positions } = splitWords(
+      words.slice(1),
+      (VALUE_FLAGS as Partial<Record<string, ReadonlySet<string>>>)[program] ?? new Set(),
+    );
+    const at = positions[0] === undefined ? -1 : positions[0] + 1;
     if (flags.length === 0 || at === -1) return undefined;
     head = [program, ...words.slice(at, at + 2)];
     run = runToolAt(head);
@@ -296,20 +363,27 @@ function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | unde
   const npmFamily = runsNpmPackage(run.tool);
   if (run.tool.endsWith('-create')) {
     // A plain "npm init" only writes package.json; a git or local starter isn't from the registry.
-    if (readCreate(run.tool, args).pkg === undefined) return undefined;
+    try {
+      if (readCreate(run.tool, args).pkg === undefined) return undefined;
+    } catch {
+      // Let the caller block with a generic suggestion.
+    }
   } else if (npmFamily && [...lead, ...args].some((a) => a === '--no' || a === '--no-install' || a === '--offline')) {
     // npx --no (--no-install) only ever runs what is already installed.
     return undefined;
   }
   let packages: string[] = [];
+  let suggestion = RUN_HINTS[run.tool];
   try {
     const plan = planRun(run.tool, args, opts.cwd ?? process.cwd());
     if (plan.local) return undefined; // the project's own copy, checked when it was installed
     // "npx pkgsniff npm install x": pkgsniff itself, which then checks x.
     if (plan.specs.length === 1 && /^pkgsniff(?:@|$)/.test(plan.specs[0]!)) return undefined;
     packages = plan.specs;
+    suggestion = ['pkgsniff', ...head.slice(0, run.length), ...args].map((w) => shellWord(w, opts.shell)).join(' ');
   } catch {
-    // Unusual flags (-c, a registry): still not checked, so still blocked; pkgsniff explains what it supports.
+    // Unusual flags (-c, a registry): still not checked, so still blocked; the generic hint
+    // points at pkgsniff without repeating flags it refuses.
   }
   const segment = words.join(' ');
   return {
@@ -317,27 +391,40 @@ function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | unde
     client: npmFamily ? 'npm' : 'pip',
     segment,
     packages,
-    suggestion: ['pkgsniff', ...head.slice(0, run.length), ...args].map(shellWord).join(' '),
+    suggestion,
   };
 }
 
 /** "uv run --with rich script.py": uv installs rich from PyPI before running the script. */
-function analyzeUvRunWith(words: string[]): RawInstall | undefined {
-  if (programName(words[0]!) !== 'uv' || splitWords(words.slice(1), VALUE_FLAGS.uv).positional[0] !== 'run') return undefined;
+function analyzeUvRunWith(words: string[], opts: RawInstallOptions): RawInstall | undefined {
+  if (!programNames(words[0]!).includes('uv')) return undefined;
+  const { positional, positions } = splitWords(words.slice(1), VALUE_FLAGS.uv);
+  if (positional[0] !== 'run') return undefined;
+  const runAt = positions[0]! + 1;
   const packages: string[] = [];
   let unknown = false;
+  const addPackages = (value: string) => {
+    packages.push(...value.split(',').map((v) => v.trim()).filter((v) => fromRegistry(v, parsePypiSpec, 'pypi')));
+  };
   // run's own options come before the command it runs.
-  for (let k = words.indexOf('run') + 1; k < words.length && words[k]!.startsWith('-'); k++) {
-    const m = /^(--with(?:-requirements|-editable)?)(?:=(.*))?$/.exec(words[k]!);
-    if (!m) {
-      if (!words[k]!.includes('=') && VALUE_FLAGS.uv.has(words[k]!)) k++;
-      continue;
+  for (let k = runAt + 1; k < words.length; k++) {
+    const w = words[k]!;
+    if (w === '--' || !w.startsWith('-')) break;
+    const long = /^--(with(?:-requirements|-editable|-executables-from)?)(?:=(.*))?$/.exec(w);
+    const short = /^-[qvUhV]*w(.*)$/.exec(w);
+    if (long) {
+      const flag = long[1]!;
+      const value = (long[2] ?? words[++k] ?? '').replace(/^=/, '');
+      if (flag === 'with-requirements') unknown = true;
+      else if (flag === 'with' || flag === 'with-executables-from') addPackages(value);
+    } else if (short) {
+      addPackages((short[1] || words[++k] || '').replace(/^=/, ''));
+    } else if (!w.includes('=') && VALUE_FLAGS.uv.has(w)) {
+      k++; // another option's value, not a package
     }
-    const value = m[2] ?? words[++k] ?? '';
-    if (m[1] === '--with-requirements') unknown = true;
-    else if (m[1] === '--with') packages.push(...value.split(',').map((v) => v.trim()).filter((v) => fromRegistry(v, parsePypiSpec, 'pypi')));
   }
   if (packages.length === 0 && !unknown) return undefined;
+  const quote = (w: string) => shellWord(w, opts.shell);
   return {
     kind: 'install',
     client: 'uv',
@@ -345,28 +432,33 @@ function analyzeUvRunWith(words: string[]): RawInstall | undefined {
     packages,
     suggestion:
       packages.length > 0
-        ? `${['pkgsniff', 'uv', 'add', ...packages].map(shellWord).join(' ')}   (then run it without --with)`
+        ? `${['pkgsniff', 'uv', 'add', ...packages].map(quote).join(' ')}   (then run it without --with or --with-executables-from)`
         : 'pkgsniff uv add <package>   (for each package in the requirements file, then run it without --with-requirements)',
   };
 }
 
-/** Values of a flag that can repeat ("-P a -P b", "--upgrade-package=a"). */
+/** Values of a flag that can repeat ("-P a -P b", "-Pa", "--upgrade-package=a"). */
 function flagValues(flags: string[], names: string[]): string[] {
   const out: string[] = [];
   for (let k = 0; k < flags.length; k++) {
     const f = flags[k]!;
     const eq = f.indexOf('=');
     const name = eq === -1 ? f : f.slice(0, eq);
-    if (!names.includes(name)) continue;
-    const value = eq === -1 ? flags[k + 1] : f.slice(eq + 1);
-    if (value !== undefined && !value.startsWith('-')) out.push(value);
+    if (names.includes(name)) {
+      const value = eq === -1 ? flags[k + 1] : f.slice(eq + 1);
+      if (value !== undefined && !value.startsWith('-')) out.push(value);
+    } else if (!f.startsWith('--') && names.includes(f.slice(0, 2)) && f.length > 2) {
+      const value = f.slice(2).replace(/^=/, '');
+      if (value !== '') out.push(value);
+    }
   }
   return out;
 }
 
 /** npm update, poetry update, uv lock --upgrade, cargo update...: new versions, unchecked. */
-function analyzeUpdate(words: string[]): RawInstall | undefined {
-  const program = programName(words[0]!);
+function analyzeUpdate(words: string[], opts: RawInstallOptions): RawInstall | undefined {
+  const names = programNames(words[0]!);
+  const program = names.includes('cargo') ? 'cargo' : names.includes('uv') ? 'uv' : undefined;
   const rest = words.slice(1);
   let client: Client | undefined;
   let packages: string[] = [];
@@ -401,7 +493,7 @@ function analyzeUpdate(words: string[]): RawInstall | undefined {
     packages,
     suggestion:
       packages.length > 0
-        ? [...pm, ...packages].map(shellWord).join(' ')
+        ? [...pm, ...packages].map((w) => shellWord(w, opts.shell)).join(' ')
         : `${pm.join(' ')} <package>   (for each dependency to update; pkgsniff picks the newest version that passes)`,
   };
 }
@@ -422,12 +514,21 @@ function shellScript(name: string, args: string[]): string | undefined {
   return at === -1 ? undefined : args.slice(at + 1).join(' ');
 }
 
+/** The script a shell program runs, trying every spelling the first word can have. */
+function shellScriptFrom(program: string, args: string[]): string | undefined {
+  for (const name of programNames(program)) {
+    const script = shellScript(name, args);
+    if (script !== undefined) return script;
+  }
+  return undefined;
+}
+
 function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | undefined {
   let i = 0;
   while (i < words.length && (SHELL_KEYWORDS.has(words[i]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!))) i++;
   const program = words[i];
   if (program === undefined) return undefined;
-  if (WRAPPERS.has(programName(program))) {
+  if (programNames(program).some((name) => WRAPPERS.has(name))) {
     // The wrapped command follows the wrapper's options, some of which take a value (sudo -u bob, timeout -s KILL 300).
     let afterFlag = false;
     for (let k = i + 1; k < words.length; k++) {
@@ -443,20 +544,20 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
     }
     return undefined;
   }
-  const script = shellScript(programName(program), words.slice(i + 1));
+  const script = shellScriptFrom(program, words.slice(i + 1));
   if (script !== undefined) return findRawInstalls(script, opts)[0];
   // uv run --with rich pip install x: the install it runs first; the next try then meets --with.
   const inner = runnerCommand(words.slice(i));
   const ran = inner && analyze(inner, opts);
   if (ran) return { ...ran, segment: words.slice(i).join(' ') };
-  const withPackages = analyzeUvRunWith(words.slice(i));
+  const withPackages = analyzeUvRunWith(words.slice(i), opts);
   if (withPackages || inner) return withPackages;
   if (opts.runTools !== false) {
     const run = analyzeRun(words.slice(i), opts);
     if (run) return run;
   }
   if (opts.updates) {
-    const update = analyzeUpdate(words.slice(i));
+    const update = analyzeUpdate(words.slice(i), opts);
     if (update) return update;
   }
   const found = identify(program, words.slice(i + 1));
@@ -491,7 +592,9 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
     client,
     segment: words.slice(i).join(' '),
     packages,
-    suggestion: ['pkgsniff', ...display.split(' '), addVerb, ...flags, ...positional].map(shellWord).join(' '),
+    suggestion: ['pkgsniff', ...display.split(' '), addVerb, ...flags, ...positional]
+      .map((w) => shellWord(w, opts.shell))
+      .join(' '),
   };
 }
 
@@ -523,7 +626,7 @@ export function loosensPkgsniff(command: string): string | undefined {
     return 'it changes the registry packages are installed from';
   }
   for (const words of splitCommands(command)) {
-    const at = words.findIndex((w) => programName(w) === 'pkgsniff');
+    const at = words.findIndex((w) => programNames(w).includes('pkgsniff'));
     if (at === -1) continue;
     const args = words.slice(at + 1);
     if (args[0] === 'checks' && (args[1] === 'disable' || args[1] === 'reset')) return `it runs "pkgsniff checks ${args[1]}"`;

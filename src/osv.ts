@@ -62,11 +62,14 @@ function fresh(storedAt: Date, now: Date, ttl: number): boolean {
   return age >= 0 && age < ttl;
 }
 
-async function post(ctx: LookupContext, path: string, body: unknown, timeoutMs = OSV_TIMEOUT_MS): Promise<unknown> {
+/** OSV's normal 6-second cap, or the caller's explicit override (an audit batch gets longer). */
+const timeoutFor = (ctx: LookupContext, override?: number): number => override ?? Math.min(OSV_TIMEOUT_MS, ctx.timeoutMs);
+
+async function post(ctx: LookupContext, path: string, body: unknown, timeoutMs?: number): Promise<unknown> {
   const send = ctx.post ?? httpPost;
   const res = await send(`${OSV_API}/${path}`, JSON.stringify(body), {
     headers: { accept: 'application/json', 'user-agent': USER_AGENT },
-    signal: AbortSignal.timeout(Math.min(timeoutMs, ctx.timeoutMs)),
+    signal: AbortSignal.timeout(timeoutFor(ctx, timeoutMs)),
   });
   if (!res.ok) throw new Error(`OSV.dev answered ${res.status}`);
   return res.json();
@@ -178,7 +181,7 @@ async function malwareReport(ctx: LookupContext, id: string, ecosystem: Ecosyste
   else {
     const res = await ctx.fetch(`${OSV_API}/vulns/${encodeURIComponent(id)}`, {
       headers: { accept: 'application/json', 'user-agent': USER_AGENT },
-      signal: AbortSignal.timeout(Math.min(OSV_TIMEOUT_MS, ctx.timeoutMs)),
+      signal: AbortSignal.timeout(timeoutFor(ctx)),
     });
     if (!res.ok) return undefined;
     const full = (await res.json()) as OsvVuln;

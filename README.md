@@ -100,7 +100,7 @@ pkgsniff npm check expresss
 pkgsniff npx create-vite@latest my-app
 pkgsniff uvx ruff check .
 
-# Look up every package in a lockfile in the known-malware list
+# Look up every public-registry package in a lockfile in the known-malware list
 pkgsniff audit
 
 # Make the AI agents in a project install through pkgsniff
@@ -125,7 +125,7 @@ pkgsniff check <pkg...>
 pkgsniff npx <pkg> [args...]            # check, then run it at the checked version
 pkgsniff npm create <name> [args...]    # check create-<name>, then run it (also npm init, pnpm/yarn/bun create)
 pkgsniff uvx <pkg> [args...]            # also: pnpm dlx, yarn dlx, bunx, npm exec, uv tool install, pipx run/install
-pkgsniff audit [lockfile...]            # look up locked packages in OSV.dev (all lockfiles here if none named)
+pkgsniff audit [lockfile...]            # look up public-registry packages in OSV.dev (all lockfiles here if none named)
 pkgsniff checks                         # list the checks: on or off, and set by what
 pkgsniff checks enable|disable <id...>  # for this project; --global for every project
 pkgsniff init                           # set up AI agents in this project
@@ -221,7 +221,7 @@ Blocked.
 - **`new-dependencies`** (on): when a version adds dependencies the version before didn't have, those are checked too, and the package is blocked if one of them would be. Slipping a new malicious dependency into a trusted package is how the 2018 event-stream attack worked.
 - **`dependencies`** (off, or `--deep`): checks every direct dependency, not only the new ones. Adds 0.2–0.6 s to a first check.
 
-Only direct dependencies are checked, not theirs. To check a whole lockfile against the known-malware list, run `pkgsniff audit`.
+Only direct dependencies are checked, not theirs. To check the public-registry packages in a whole lockfile against the known-malware list, run `pkgsniff audit`.
 
 ### Private names (dependency confusion)
 
@@ -369,7 +369,7 @@ The first session installs the matching pkgsniff version from npm into the plugi
 | Tool | |
 |---|---|
 | `check_packages` | Checks npm, PyPI, crates.io or Maven packages, without installing them: a verdict per package, the reasons, and the exact version checked |
-| `audit_lockfiles` | Looks up every package the project's lockfiles pin in OSV.dev's known-malware list |
+| `audit_lockfiles` | Looks up every public-registry package the project's lockfiles pin in OSV.dev's known-malware list; private, git, file, URL and source-less entries are skipped and counted |
 | `list_checks` | Which checks are on for the project, and where each setting comes from |
 
 The tools use the settings of the project they check (its `.pkgsniff.json` and your user config) and have no option to turn checks off. They are advice the agent follows; the Claude Code hook is what enforces.
@@ -416,7 +416,7 @@ It reads what the pull request adds to `package.json`, `pyproject.toml`, require
 | `audit` | `true` | Look up the lockfiles' packages in the known-malware list |
 | `version` | the action's version | The pkgsniff version to run |
 
-The output `verdict` is `pass`, `warn` or `block`. The action needs Node.js and git, which GitHub's runners have.
+The output `verdict` is `pass`, `warn` or `block`. The action needs Node.js and git, which GitHub's runners have. It downloads its own pinned pkgsniff from `registry.npmjs.org` with isolated npm config and cache, so a pull request's `.npmrc` cannot redirect it. For the strongest supply-chain pinning, reference the action by a full commit SHA.
 
 Other CI systems can run the same check: `npx -y pkgsniff ci --base origin/main`. It exits with 1 when something is blocked. `--all` checks every dependency the manifests declare instead, `--no-audit` skips the lockfiles, and `--json` prints the result as JSON.
 
@@ -459,7 +459,7 @@ Registry answers are cached for 24 hours and then revalidated with ETags. See [d
 pkgsniff checks the packages you name. It doesn't cover everything:
 
 - **Dependencies** are checked one level down, and only the ones a new version adds (all direct ones with `--deep`). Deeper ones aren't.
-- **Restores** (`npm install`, `npm ci`, `uv sync`) run unchecked. `pkgsniff audit` checks a lockfile against the known-malware list first. **Updates** (`npm update`, `cargo update`) are only blocked with `hook-updates` on.
+- **Restores** (`npm install`, `npm ci`, `uv sync`) run unchecked. `pkgsniff audit` checks a lockfile against the known-malware list first, sending only entries whose source is a verified public registry; private, git, file, URL and source-less entries are skipped and reported. **Updates** (`npm update`, `cargo update`) are only blocked with `hook-updates` on.
 - **Package-manager config isn't read,** apart from the `@scope:registry=` lines of `.npmrc`. `pip.conf`/`PIP_INDEX_URL`, uv and poetry sources, the `Pipfile` `[[source]]` list, and `.cargo/config.toml` source replacement aren't. If those point somewhere else, the install can come from a different source than the one checked.
 - **`cargo binstall`, `pip download` and `pip wheel`** aren't caught by the hook.
 - **The hook reads commands the way agents normally write them.** Installs hidden in `$(...)`, `eval` or scripts get past it, and so do manifest changes made with shell commands (`sed`, `echo >>`) rather than the Edit and Write tools.
@@ -475,7 +475,7 @@ Bug reports, wrongly blocked packages, missed bad packages and pull requests are
 
 ## Security
 
-A way to get a package past pkgsniff unchecked counts as a security issue. Please report it privately as described in [SECURITY.md](SECURITY.md), not in a public issue.
+A way to get a package past pkgsniff unchecked counts as a security issue. Please report it privately as described in [SECURITY.md](SECURITY.md), not in a public issue. The [threat model](docs/threat-model.md) describes what pkgsniff defends against, its trust boundaries and residual risks.
 
 ## License
 

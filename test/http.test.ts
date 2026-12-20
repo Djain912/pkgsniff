@@ -2,11 +2,15 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { httpGet } from '../src/http.js';
+import { httpGet, MAX_DECODED_BYTES, MAX_ENCODED_BYTES } from '../src/http.js';
 
 let server: Server;
 let base: string;
 const seen: IncomingMessage[] = [];
+let oversizedClosed = false;
+// Concatenated gzip members: 1 MiB of zeros each, about 1 KB compressed, one more than the limit allows.
+const gzipBomb = Buffer.concat(Array(MAX_DECODED_BYTES / 2 ** 20 + 1).fill(gzipSync(Buffer.alloc(2 ** 20))));
+const oversizedChunk = Buffer.alloc(1024 * 1024, 1);
 
 const routes: Record<string, (req: IncomingMessage, res: ServerResponse) => void> = {
   '/json': (_req, res) => {
@@ -41,6 +45,30 @@ const routes: Record<string, (req: IncomingMessage, res: ServerResponse) => void
   '/half': (_req, res) => {
     res.writeHead(200, { 'content-length': '100' });
     res.write('only part');
+  },
+  '/declared-too-big': (_req, res) => {
+    res.writeHead(200, { 'content-length': String(MAX_ENCODED_BYTES + 1) });
+    res.flushHeaders();
+  },
+  '/streamed-too-big': (_req, res) => {
+    res.on('close', () => {
+      oversizedClosed = true;
+    });
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    const pump = () => {
+      if (res.destroyed) return;
+      if (res.write(oversizedChunk)) setImmediate(pump);
+      else res.once('drain', pump);
+    };
+    pump();
+  },
+  '/gzip-bomb': (_req, res) => {
+    res.writeHead(200, { 'content-encoding': 'gzip' });
+    res.end(gzipBomb);
+  },
+  '/deflate': (_req, res) => {
+    res.writeHead(200, { 'content-encoding': 'deflate' });
+    res.end('not supported');
   },
 };
 
@@ -99,6 +127,26 @@ describe('httpGet', () => {
     const stopped = new AbortController();
     stopped.abort();
     await expect(httpGet(`${base}/json`, { signal: stopped.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('rejects oversized bodies from Content-Length or while streaming and destroys the connection', async () => {
+    const declared = await httpGet(`${base}/declared-too-big`);
+    await expect(declared.text()).rejects.toThrow('response is too large');
+
+    const streamed = await httpGet(`${base}/streamed-too-big`);
+    await expect(streamed.text()).rejects.toThrow('response is too large');
+    await expect.poll(() => oversizedClosed, { timeout: 2_000 }).toBe(true);
+  });
+
+  it('rejects a small compressed body that expands past the decompressed limit', async () => {
+    expect(gzipBomb.length).toBeLessThan(MAX_ENCODED_BYTES);
+    const res = await httpGet(`${base}/gzip-bomb`);
+    await expect(res.text()).rejects.toThrow('decompressed response is too large');
+  }, 60_000); // decompresses 256 MB: about 1 s alone, several with the whole suite running
+
+  it('refuses content encodings other than gzip, brotli and identity', async () => {
+    const res = await httpGet(`${base}/deflate`);
+    await expect(res.text()).rejects.toThrow('unsupported content encoding "deflate"');
   });
 
   it('refuses other URL schemes', async () => {

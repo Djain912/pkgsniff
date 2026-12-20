@@ -90,12 +90,85 @@ describe('planRun', () => {
       args: ['install', '--python', 'python3.12', 'black==25.1.0', 'isort==6.0.1'],
     });
     expect(planRun('uv-tool-install', ['ruff'], dir).build(['ruff==0.6.9'])).toEqual({ command: 'uv', args: ['tool', 'install', 'ruff==0.6.9'] });
+    // uv's -n is --no-cache: a switch, so ruff is still the package.
+    expect(planRun('uvx', ['-n', 'ruff'], dir).build(['ruff==0.6.9'])).toEqual({ command: 'uvx', args: ['-n', '--from', 'ruff==0.6.9', 'ruff'] });
   });
 
   it('refuses flags that change what runs or where it comes from', () => {
     expect(() => planRun('npx', ['-c', 'echo hi'], dir)).toThrow(/not supported/);
     expect(() => planRun('npx', ['--registry=https://evil.example', 'x'], dir)).toThrow(/not supported/);
     expect(() => planRun('uvx', ['--index-url', 'https://evil.example', 'ruff'], dir)).toThrow(/not supported/);
+  });
+
+  it('keeps --no and --no-install without adding --yes', () => {
+    expect(planRun('npx', ['--no', 'cowsay'], dir).build(['cowsay@1.6.0'])).toEqual({
+      command: 'npx',
+      args: ['--no', 'cowsay@1.6.0'],
+    });
+    expect(planRun('npx', ['--no-install', 'cowsay'], dir).build(['cowsay@1.6.0'])).toEqual({
+      command: 'npx',
+      args: ['--no-install', 'cowsay@1.6.0'],
+    });
+    expect(planRun('npx', ['cowsay'], dir).build(['cowsay@1.6.0'])).toEqual({
+      command: 'npx',
+      args: ['--yes', 'cowsay@1.6.0'],
+    });
+  });
+
+  it('reads packages attached to short package flags', () => {
+    const plan = planRun('npx', ['-pfoo', '--package=bar', 'cmd'], dir);
+    expect(plan.specs).toEqual(['foo', 'bar']);
+    expect(plan.build(['foo@1.0.0', 'bar@2.0.0']).args).toEqual(['--yes', '-p', 'foo@1.0.0', '-p', 'bar@2.0.0', 'cmd']);
+  });
+
+  it('checks and pins every uv extra package option', () => {
+    const short = planRun('uvx', ['-w', 'evil', 'foo'], dir);
+    expect(short.specs).toEqual(['foo', 'evil']);
+    expect(short.build(['foo==1.0', 'evil==2.0'])).toEqual({
+      command: 'uvx',
+      args: ['--from', 'foo==1.0', '--with', 'evil==2.0', 'foo'],
+    });
+    expect(planRun('uvx', ['-wevil', 'foo'], dir).specs).toEqual(['foo', 'evil']);
+    expect(planRun('uvx', ['--with=evil', 'foo'], dir).specs).toEqual(['foo', 'evil']);
+    const executables = planRun('uvx', ['--with-executables-from=evil', 'foo'], dir);
+    expect(executables.specs).toEqual(['foo', 'evil']);
+    expect(executables.build(['foo==1.0', 'evil==2.0']).args).toEqual([
+      '--from', 'foo==1.0', '--with-executables-from', 'evil==2.0', 'foo',
+    ]);
+    const install = planRun('uv-tool-install', ['-w', 'evil', 'foo'], dir);
+    expect(install.specs).toEqual(['foo', 'evil']);
+    expect(install.build(['foo==1.0', 'evil==2.0'])).toEqual({
+      command: 'uv',
+      args: ['tool', 'install', 'foo==1.0', '--with', 'evil==2.0'],
+    });
+  });
+
+  it('reads --python-platform and attached short Python options without treating values as packages', () => {
+    const platform = planRun('uvx', ['--python-platform', 'x86_64-unknown-linux-gnu', 'foo'], dir);
+    expect(platform.specs).toEqual(['foo']);
+    expect(platform.build(['foo==1.0']).args).toEqual([
+      '--python-platform', 'x86_64-unknown-linux-gnu', '--from', 'foo==1.0', 'foo',
+    ]);
+    const python = planRun('uvx', ['-p3.12', 'foo'], dir);
+    expect(python.specs).toEqual(['foo']);
+    expect(python.build(['foo==1.0']).args).toEqual(['-p', '3.12', '--from', 'foo==1.0', 'foo']);
+  });
+
+  it('rejects unknown options instead of forwarding them', () => {
+    for (const [tool, args] of [
+      ['npx', ['--with', 'evil', 'foo']],
+      ['npx', ['-zevil', 'foo']],
+      ['uvx', ['--mystery', 'foo']],
+      ['uvx', ['-z', 'foo']],
+      ['uvx', ['-ihttps://evil.example/simple', 'foo']],
+      ['pipx-run', ['-e./local', 'black']],
+      ['uvx', ['--with-requirements', 'reqs.txt', 'foo']],
+      ['npx', ['--node-options=--require=./evil.js', 'foo']],
+    ] as const) {
+      expect(() => planRun(tool, [...args], dir), `${tool} ${args.join(' ')}`).toThrow(/not supported/);
+    }
+    expect(() => planRun('uvx', ['--with'], dir)).toThrow(/needs a package/);
+    expect(() => planRun('uvx', ['--python'], dir)).toThrow(/needs a value/);
   });
 });
 
@@ -133,6 +206,35 @@ describe('hook: one-off tools and updates', () => {
     expect(outcome.exitCode).toBe(2);
     expect(outcome.stderr).toContain('downloads and runs a package without checking it first');
     expect(outcome.stderr).toContain('Run:         pkgsniff npx cowsay hi');
+  });
+
+  it('still blocks unsupported flags, with a hint that does not repeat them', () => {
+    const npx = findRawInstalls('npx -c "echo hi"', { cwd: dir });
+    expect(npx).toHaveLength(1);
+    expect(npx[0]!.suggestion).toBe('pkgsniff npx <package> [args]');
+    expect(npx[0]!.suggestion).not.toContain('-c');
+    const registry = findRawInstalls('npx --registry=https://evil.example cowsay', { cwd: dir });
+    expect(registry).toHaveLength(1);
+    expect(registry[0]!.suggestion).toBe('pkgsniff npx <package> [args]');
+    const uv = findRawInstalls('uvx --with-requirements reqs.txt ruff', { cwd: dir });
+    expect(uv).toHaveLength(1);
+    expect(uv[0]!.suggestion).toBe('pkgsniff uvx <package> [args]');
+    const create = findRawInstalls('npm create --registry=https://evil.example vite', { cwd: dir });
+    expect(create).toHaveLength(1);
+    expect(create[0]!.suggestion).toBe('pkgsniff npm create <name> [args]');
+    expect(create[0]!.suggestion).not.toContain('registry');
+  });
+
+  it('checks uv -w and --with-executables-from extras in uv run', () => {
+    expect(findRawInstalls('uv run -w evil-pkg python analyze.py', { cwd: dir })).toEqual([
+      expect.objectContaining({ kind: 'install', packages: ['evil-pkg'] }),
+    ]);
+    expect(findRawInstalls('uv run -wevil-pkg python analyze.py', { cwd: dir })).toEqual([
+      expect.objectContaining({ kind: 'install', packages: ['evil-pkg'] }),
+    ]);
+    expect(findRawInstalls('uv run --with-executables-from=evil-pkg python analyze.py', { cwd: dir })).toEqual([
+      expect.objectContaining({ kind: 'install', packages: ['evil-pkg'] }),
+    ]);
   });
 
   it('sends one-off tools, updates and manifest edits past the prefilter', () => {

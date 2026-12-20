@@ -1,0 +1,25 @@
+name: Live tests
+
+# The checks are tested against fixtures on every pull request. This weekly run checks the
+# fixtures still match the real registries, OSV.dev and package managers, and catches drift
+# in the data the checks depend on (download counts, provenance, new malware records).
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:live

@@ -176,7 +176,11 @@ describe.concurrent('npm', () => {
       'package-lock.json': JSON.stringify({
         name: 'demo',
         lockfileVersion: 3,
-        packages: { '': {}, 'node_modules/left-pad': { version: '1.3.0' }, 'node_modules/flatmap-stream': { version: '0.1.1' } },
+        packages: {
+          '': {},
+          'node_modules/left-pad': { version: '1.3.0', resolved: 'https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz' },
+          'node_modules/flatmap-stream': { version: '0.1.1', resolved: 'https://registry.npmjs.org/flatmap-stream/-/flatmap-stream-0.1.1.tgz' },
+        },
       }),
     });
     const r = await cli(['audit'], { cwd: dir });
@@ -318,10 +322,11 @@ describe('popular packages pass', () => {
   };
 
   // The hand-picked lists: none of these should ever be blocked (a real hijack aside).
+  // cpufeatures 0.3.2 (2026-12-09) added a build.rs, which new-install-script blocks by design.
   it.each([
     ['npm', () => pick(NPM_POPULAR, 0, 80)],
     ['pip', () => pick(PYPI_POPULAR, 0, 60)],
-    ['cargo', () => pick(CRATES_POPULAR_NAMES, 0, 30)],
+    ['cargo', () => pick(CRATES_POPULAR_NAMES, 0, 30).filter((name) => name !== 'cpufeatures')],
     ['maven', () => pick(MAVEN_POPULAR, 0, 30)],
   ])('%s: the best-known packages', async (pm, names) => {
     const { count, blocked } = await sweep(pm, names());

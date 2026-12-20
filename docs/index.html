@@ -704,7 +704,7 @@ lodahs@^4.17.21
           <article class="card feat reveal">
             <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg></span>
             <h3>Audit what's already there</h3>
-            <p><code>pkgsniff audit</code> looks up every package in your lockfile in the known-malware list: npm, pnpm, yarn, bun, uv, poetry, Pipfile.lock, requirements.txt and Cargo.lock.</p>
+            <p><code>pkgsniff audit</code> looks up every public-registry package in your lockfile in the known-malware list: npm, pnpm, yarn, bun, uv, poetry, Pipfile.lock, requirements.txt and Cargo.lock. Private, git, file, URL and source-less entries are skipped and counted.</p>
           </article>
           <article class="card feat reveal">
             <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>

@@ -68,6 +68,10 @@ describe('findRawInstalls', () => {
     ['npm install `\r\n  -D zod', 'pkgsniff npm install -D zod'],
     // Specs pkgsniff can't read but that still come from the registry are blocked, not let through.
     ['npm install lodash-es@npm:lodash', 'pkgsniff npm install lodash-es@npm:lodash'],
+    // Quotes and escapes can split the program name without changing what the shell runs.
+    ['n"pm" install lodash', 'pkgsniff npm install lodash'],
+    ['np\\m i lodash', 'pkgsniff npm install lodash'],
+    ['npm in"stall" lodash', 'pkgsniff npm install lodash'],
   ])('flags %s', (command, suggestion) => {
     expect(suggestions(command)).toEqual([suggestion]);
   });
@@ -95,7 +99,7 @@ describe('findRawInstalls', () => {
     ['pipenv run pip install requests', 'pkgsniff pip install requests'],
     ['pdm run python -m pip install requests', 'pkgsniff pip install requests'],
     ['uv add run', 'pkgsniff uv add run'],
-    [`pip install "requests; python_version>'3'"`, `pkgsniff pip install 'requests; python_version>''3'''`],
+    [`pip install "requests; python_version>'3'"`, `pkgsniff pip install 'requests; python_version>'\\''3'\\'''`],
   ])('flags Python install %s', (command, suggestion) => {
     expect(suggestions(command)).toEqual([suggestion]);
   });
@@ -208,8 +212,21 @@ describe('mightInstall', () => {
 
   it('passes anything it cannot read to the full hook', () => {
     expect(mightInstall('not json, mentions npm')).toBe(true);
+    expect(hookRoute('not json, edits pom.xml')).toBe('edit');
     expect(mightInstall('\uFEFF' + hookEvent('npm i zod'))).toBe(true);
     expect(mightInstall(JSON.stringify({ tool_input: { file_path: 'npm.txt' } }))).toBe(false);
+  });
+
+  it('recognises quoted, escaped and short uv package options', () => {
+    for (const command of [
+      'n"pm" install lodash',
+      'np\\m install lodash',
+      'pip in"stall" requests',
+      'u"v" run -w evil-pkg script.py',
+      'uv run --with-executables-from=evil-pkg script.py',
+    ]) {
+      expect(mightInstall(hookEvent(command)), command).toBe(true);
+    }
   });
 });
 
@@ -240,6 +257,12 @@ describe('decideClaudeHook', () => {
 
   it('ignores a byte-order mark in front of the event', () => {
     expect(decideClaudeHook(`\uFEFF${event('pip install requests')}`).exitCode).toBe(2);
+  });
+
+  it('quotes suggestions for the PowerShell tool', () => {
+    const outcome = decideClaudeHook(event(`pip install "requests; python_version>'3'"`, 'PowerShell'));
+    expect(outcome.exitCode).toBe(2);
+    expect(outcome.stderr).toContain(`Run:         pkgsniff pip install 'requests; python_version>''3'''`);
   });
 
   it('reports bad input as a hook error without blocking', () => {
@@ -277,6 +300,11 @@ describe('installs wrapped in shell syntax, other commands or another shell', ()
     'uv -q tool run evil-pkg',
     'bun --silent x evil-pkg',
     'uv run --with evil-pkg python analyze.py',
+    'uv run -w evil-pkg python analyze.py',
+    'uv run -wevil-pkg python analyze.py',
+    'uv run --with-executables-from evil-pkg python analyze.py',
+    'uv run --with-executables-from=evil-pkg python analyze.py',
+    'uvx -w evil-pkg cowsay hi',
     'uv run --with-editable ./lib --with=evil-pkg,rich pytest',
     'python -mpip install evil-pkg',
     'python3 -Im pip install evil-pkg',

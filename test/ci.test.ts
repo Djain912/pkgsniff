@@ -165,6 +165,7 @@ describe('pkgsniff ci: results', { timeout: 30_000 }, () => {
         files: [{ file: 'package-lock.json', packages: 40 }],
         packages: 40,
         privateSkipped: 0,
+        sourceSkipped: 0,
         checks: { malware: true, vulnerabilities: false },
         findings: [{ ecosystem: 'npm', name: 'evil', version: '1.0.0', file: 'package-lock.json', malware: ['MAL-2025-1'], vulnerabilities: [] }],
       },

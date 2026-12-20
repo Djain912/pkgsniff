@@ -1,8 +1,8 @@
 // "pkgsniff ci": for pull requests and CI. The dependencies a change adds to package.json,
 // pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml, build.gradle(.kts) or a
-// Gradle version catalog are checked, and every package the lockfiles pin is looked up in
-// OSV.dev's database of known malware. In GitHub Actions, problems are also marked on the
-// lines that added them and written to the job summary.
+// Gradle version catalog are checked, and every public-registry package the lockfiles pin is
+// looked up in OSV.dev's database of known malware. In GitHub Actions, problems are also
+// marked on the lines that added them and written to the job summary.
 
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';

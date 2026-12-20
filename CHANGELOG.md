@@ -4,6 +4,23 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Security
+
+- `pkgsniff audit` now sends only packages whose lockfile records a verified public registry source to OSV.dev. Private-registry, git, file, URL and source-less entries are skipped, reported in text and JSON (`sourceSkipped`), and never leave the machine. Public sources require HTTPS, an exact public host, no credentials or nonstandard port, and (for npm) a `/-/` tarball path.
+- HTTP responses are capped at 32 MiB on the wire and 256 MiB after decompression. Oversized bodies and gzip bombs are rejected and the connection is destroyed.
+- The GitHub Action installs its pinned pkgsniff from `https://registry.npmjs.org/` in an empty temporary directory with empty npm config files, its own cache and install scripts off. A pull request's `.npmrc` can no longer redirect the action's own copy of pkgsniff. The runner's proxy and certificate settings are kept.
+- The Claude Code hook's fast prefilter now parses JSON safely, reads quoted and escaped commands the way the shell does, and passes malformed events that mention manifests or settings to the full hook instead of skipping them.
+- `pkgsniff npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx` and `pipx` fail closed on unsupported flags and pin every package, including packages named with attached flags, `-w`/`--with` or `--with-executables-from`, while preserving `--no`.
+
+### Fixed
+
+- An audit now uses its 30-second batch timeout for OSV.dev instead of being capped to the 10-second per-check timeout.
+- `package-lock.json` entries without a public `resolved` URL (including bundled entries) are no longer assumed to be public in `pkgsniff audit`.
+
+### Changed
+
+- Added `npm run test:coverage` with enforced coverage thresholds, a weekly live-test workflow, and commit-SHA pinning for GitHub Actions. Added a [threat model](docs/threat-model.md).
+
 ## [0.2.7] - 2026-12-18
 
 ### Security

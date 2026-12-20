@@ -1,6 +1,6 @@
-// "pkgsniff audit": every package a lockfile pins, looked up in OSV.dev's database of known
-// malware (and, with the vulnerabilities check on, known vulnerabilities). One request per
-// 1,000 packages, so even a large project takes about a second.
+// "pkgsniff audit": every public-registry package a lockfile pins, looked up in OSV.dev's
+// database of known malware (and, with the vulnerabilities check on, known vulnerabilities).
+// One request per 1,000 packages, so even a large project takes about a second.
 
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import { matchesPrivateName, privateScopeOf, privateScopesFor } from '../private
 import type { ConfigInputs } from '../config.js';
 import { configFor, lookupContext, policyFor } from '../setup.js';
 import { UsageError } from '../types.js';
-import { findLockfiles, LOCKFILE_NAMES, parseLockfile, type LockedPackage } from './lockfiles.js';
+import { findLockfiles, LOCKFILE_NAMES, scanLockfile, type LockedPackage } from './lockfiles.js';
 
 interface Io {
   out(text: string): void;
@@ -27,6 +27,7 @@ export interface AuditJson {
   files: Array<{ file: string; packages: number }>;
   packages: number;
   privateSkipped: number;
+  sourceSkipped: number;
   checks: { malware: boolean; vulnerabilities: boolean };
   findings: Array<{ ecosystem: string; name: string; version: string; file: string; malware: string[]; vulnerabilities: string[] }>;
 }
@@ -74,6 +75,7 @@ export async function runAudit(
   const files = lockfilesFrom(parsed.paths, cwd);
   const packages: Located[] = [];
   const perFile: Array<{ file: string; packages: number }> = [];
+  let sourceSkipped = 0;
   for (const file of files) {
     let text: string;
     try {
@@ -83,7 +85,9 @@ export async function runAudit(
     }
     let locked: LockedPackage[];
     try {
-      locked = parseLockfile(file, text);
+      const scanned = scanLockfile(file, text);
+      locked = scanned.packages;
+      sourceSkipped += scanned.sourceSkipped;
     } catch (e) {
       throw new UsageError((e as Error).message);
     }
@@ -131,6 +135,7 @@ export async function runAudit(
           files: perFile,
           packages: queried.length,
           privateSkipped: skipped,
+          sourceSkipped,
           checks: { malware: malwareOn, vulnerabilities: vulnsOn },
           findings: hits.map((h) => ({ ecosystem: h.ecosystem, name: h.name, version: h.version, file: h.file, malware: h.malware, vulnerabilities: h.vulnerabilities })),
         } satisfies AuditJson,
@@ -151,6 +156,7 @@ export async function runAudit(
   lines.push(`pkgsniff audit: ${queried.length} locked packages checked for ${what} (${seconds}s)`);
   lines.push(dim(perFile.map((f) => `  ${f.file}: ${f.packages}`).join('\n')));
   if (skipped > 0) lines.push(dim(`  ${skipped} private packages skipped (not sent to OSV.dev)`));
+  if (sourceSkipped > 0) lines.push(dim(`  ${sourceSkipped} packages skipped (not from a public registry, or no source recorded; not sent to OSV.dev)`));
   lines.push('');
   for (const h of malware) {
     lines.push(`${red('BLOCK')}  ${h.name}@${h.version} (${h.ecosystem}, ${h.file}): reported as malware: ${h.malware.join(', ')}`);

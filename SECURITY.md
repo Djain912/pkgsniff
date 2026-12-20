@@ -1,6 +1,6 @@
 # Security policy
 
-pkgsniff is a security tool, so ways around it are security issues.
+pkgsniff is a security tool, so ways around it are security issues. The [threat model](docs/threat-model.md) explains what pkgsniff protects, what it trusts and which risks are out of scope.
 
 ## Supported versions
 

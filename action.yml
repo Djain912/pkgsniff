@@ -19,7 +19,7 @@ inputs:
     required: false
     default: 'false'
   audit:
-    description: Look up every package the lockfiles pin in OSV.dev's known-malware database.
+    description: Look up every package the lockfiles pin from a public registry in OSV.dev's known-malware database.
     required: false
     default: 'true'
   version:

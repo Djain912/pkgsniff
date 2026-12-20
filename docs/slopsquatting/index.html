@@ -229,7 +229,7 @@
           <li><strong>Be wary of install-time code</strong> from packages that aren't established. (<a href="../checks/#install-scripts"><code>install-scripts</code></a>)</li>
           <li><strong>Look up known malware.</strong> The OpenSSF malicious-packages list on OSV.dev names thousands of them. (<a href="../checks/#malware"><code>malware</code></a>)</li>
           <li><strong>Make your agent go through the check.</strong> A rule in <code>CLAUDE.md</code> can be ignored; a hook can't. (<a href="../claude-code/">Claude Code hook</a>)</li>
-          <li><strong>Check what's already installed:</strong> <code>pkgsniff audit</code> looks up everything in your lockfiles in the known-malware list.</li>
+          <li><strong>Check what's already installed:</strong> <code>pkgsniff audit</code> looks up the public-registry packages in your lockfiles in the known-malware list.</li>
         </ul>
         <p>Doing these by hand takes a few minutes per package: see <a href="../check-package-before-install/">how to check a package before you install it</a>.</p>
 

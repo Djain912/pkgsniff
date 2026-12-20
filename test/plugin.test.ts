@@ -92,4 +92,19 @@ describe('GitHub Action', () => {
     expect(field('description')!.length).toBeLessThan(125);
     expect(action).toMatch(/^branding:\n {2}icon: \S+\n {2}color: \S+$/m);
   });
+
+  it('installs the action runner from public npm with isolated config and cache', () => {
+    const script = readFileSync(path.join(repo, 'scripts', 'github-action.sh'), 'utf8');
+    expect(script).toContain('mktemp -d');
+    expect(script).toContain('--registry=https://registry.npmjs.org/');
+    expect(script).toContain('--ignore-scripts');
+    expect(script).toContain('--cache="$sandbox/cache"');
+    expect(script).not.toMatch(/\bnpx\b/);
+    // npm refuses one file as both configs; test/live/action.live.ts runs the script for real.
+    const user = /--userconfig="([^"]+)"/.exec(script)?.[1];
+    const global = /--globalconfig="([^"]+)"/.exec(script)?.[1];
+    expect(user).toBeDefined();
+    expect(global).toBeDefined();
+    expect(user).not.toBe(global);
+  });
 });

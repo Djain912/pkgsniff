@@ -9,7 +9,9 @@ const INSTALL_VERB =
   /(?<![\w.-])(?:a|add|i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|it|install-test)(?![\w.-])/i;
 /** One-off tool runners (npx, npm create, pnpm dlx, bun x, uvx, uv tool, pipx) and update commands. */
 const RUN_OR_UPDATE_WORD =
-  /(?<![\w.-])(?:npx|pnpx|bunx|uvx|pipx|dlx|x|exec|create|init|innit|c|tool|update|up|upgrade|-U|--upgrade(?:-package)?|--with(?:-requirements)?)(?![\w-])/i;
+  /(?<![\w.-])(?:npx|pnpx|bunx|uvx|pipx|dlx|x|exec|create|init|innit|c|tool|update|up|upgrade|-U|--upgrade(?:-package)?|--with(?:-requirements|-executables-from)?)(?![\w-])/i;
+/** uv's -w (--with) switch, including -wvalue and -qwextra. */
+const UV_WITH_FLAG = /(?:^|[\s;&|(])-w/i;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 /** Build files whose edits can add Java dependencies (same list as build-files.ts). */
 const BUILD_FILE = /(?:^|[\\/])(?:pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|[^\\/]*\.versions\.toml)$/i;
@@ -28,18 +30,28 @@ const MENTIONS_SETTINGS = /pkgsniff|npmrc|pip\.(?:conf|ini)|config\s+set/i;
 const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|pyproject\.toml|requirements|pipfile|cargo\.toml/i;
 
 /**
+ * Shell quoting and escapes can split a word without changing what the shell runs
+ * ("n\"pm" install, np\\m i, pip in's'tall). Remove the characters that only quote or
+ * escape, so the patterns below see the words the shell would.
+ */
+function unquote(input: string): string {
+  return input.replace(/['"`\\^]/g, '');
+}
+
+/**
  * Which part of the hook an event needs: "edit" for an edit to a build file or package
  * manifest, "command" for a shell command that might install or run packages (or input it
  * can't read), undefined when it clearly can't ("cargo test", "npm run build", "ls", an edit
  * to Main.java).
  */
 export function hookRoute(input: string): 'command' | 'edit' | undefined {
-  if (!PACKAGE_MANAGER.test(input) && !MENTIONS_BUILD_FILE.test(input) && !MENTIONS_SETTINGS.test(input)) return undefined;
   let event: { tool_name?: unknown; tool_input?: { command?: unknown; file_path?: unknown } } | null;
   try {
     event = JSON.parse(input.replace(/^\uFEFF/, '')) as typeof event;
   } catch {
-    return 'command'; // the full hook reports bad input
+    // The full hook reports the bad input. Pass it on only if it could be a command.
+    const raw = unquote(input);
+    return PACKAGE_MANAGER.test(raw) || MENTIONS_SETTINGS.test(raw) ? 'command' : MENTIONS_BUILD_FILE.test(raw) ? 'edit' : undefined;
   }
   const toolInput = event?.tool_input;
   if (typeof event?.tool_name === 'string' && EDIT_TOOLS.has(event.tool_name)) {
@@ -48,8 +60,11 @@ export function hookRoute(input: string): 'command' | 'edit' | undefined {
   }
   const command = toolInput?.command;
   if (typeof command !== 'string') return undefined;
-  return (PACKAGE_MANAGER.test(command) && (INSTALL_VERB.test(command) || RUN_OR_UPDATE_WORD.test(command))) ||
-    MENTIONS_SETTINGS.test(command)
+  const text = unquote(command);
+  return (
+    (PACKAGE_MANAGER.test(text) && (INSTALL_VERB.test(text) || RUN_OR_UPDATE_WORD.test(text) || UV_WITH_FLAG.test(text))) ||
+    MENTIONS_SETTINGS.test(text)
+  )
     ? 'command'
     : undefined;
 }

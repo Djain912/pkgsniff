@@ -179,7 +179,7 @@ BLOCK  flatmap-stream@0.1.1 (npm, package-lock.json): reported as malware: MAL-2
 1 package is known malware. Remove it, then check the machine: malware runs when it is installed.
 Known vulnerabilities are not listed; add --enable vulnerabilities to see them.`,
       title: 'What it found',
-      why: 'pkgsniff audit looks up everything already in your lockfile in the known-malware list, in batched requests: package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, uv.lock, poetry.lock, Pipfile.lock, requirements.txt and Cargo.lock.',
+      why: 'pkgsniff audit looks up every package from a verified public registry in your lockfile in the known-malware list, in batched requests: package-lock.json, pnpm-lock.yaml, yarn.lock, bun.lock, uv.lock, poetry.lock, Pipfile.lock, requirements.txt and Cargo.lock. Private, git, file, URL and source-less entries are skipped and counted.',
       checks: ['malware'],
     },
     {

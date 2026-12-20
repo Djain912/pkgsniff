@@ -42,7 +42,7 @@ export function decideClaudeHook(stdin: string, checks?: ReadonlySet<CheckId>): 
   } catch {
     return { exitCode: 1, stderr: 'pkgsniff hook: expected a Claude Code hook event (JSON) on stdin.' };
   }
-  const e = event as { tool_input?: { command?: unknown }; cwd?: unknown } | null;
+  const e = event as { tool_name?: unknown; tool_input?: { command?: unknown }; cwd?: unknown } | null;
   const command = e?.tool_input?.command;
   if (typeof command !== 'string') return { exitCode: 0, stderr: '' };
   const loosens = loosensPkgsniff(command);
@@ -53,6 +53,7 @@ export function decideClaudeHook(stdin: string, checks?: ReadonlySet<CheckId>): 
     cwd: typeof e?.cwd === 'string' ? e.cwd : undefined,
     runTools: on.has('hook-run-tools'),
     updates: on.has('hook-updates'),
+    shell: typeof e?.tool_name === 'string' && e.tool_name.toLowerCase() === 'powershell' ? 'powershell' : 'bash',
   });
   if (raw.length === 0) return { exitCode: 0, stderr: '' };
   return { exitCode: 2, stderr: blockedMessage(raw) };

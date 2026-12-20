@@ -167,7 +167,9 @@ const UV_VALUE_FLAGS = [
   '--find-links', '--prefix', '--target', '--python-platform', '--python-version', '--config-file',
   '--cache-dir', '--index-strategy', '--keyring-provider', '--resolution', '--prerelease', '--exclude-newer',
   '--link-mode', '-P', '--upgrade-package', '--reinstall-package', '--no-build-package', '--no-binary-package',
-  '--color', '--bounds',
+  '--color', '--bounds', '--from', '--spec', '--with', '-w', '--with-executables-from', '--with-editable',
+  '--with-requirements', '--overrides', '--python-preference', '--torch-backend', '--allow-insecure-host',
+  '--fork-strategy', '--refresh-package', '--build-constraints', '--module', '--suffix', '--env-file', '--backend',
 ];
 const POETRY_VALUE_FLAGS = [
   '-G', '--group', '-E', '--extras', '--source', '--python', '--platform', '--markers', '-C', '--directory',

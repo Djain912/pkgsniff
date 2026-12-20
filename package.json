@@ -17,7 +17,9 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:live": "npm run build && vitest run --config vitest.live.config.ts",
+    "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "keywords": [
@@ -72,6 +74,7 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@types/semver": "^7.8.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
   }

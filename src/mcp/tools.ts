@@ -150,6 +150,9 @@ const auditTool: Tool = {
 function auditText(a: AuditJson): string {
   const lines = [`pkgsniff audit: ${a.packages} locked packages checked (${a.files.map((f) => `${f.file}: ${f.packages}`).join(', ')})`];
   if (a.privateSkipped > 0) lines.push(`${a.privateSkipped} private packages skipped (not sent to OSV.dev)`);
+  if (a.sourceSkipped > 0) {
+    lines.push(`${a.sourceSkipped} packages from non-public or unrecorded sources skipped (not sent to OSV.dev)`);
+  }
   lines.push('');
   for (const f of a.findings) {
     if (f.malware.length > 0) lines.push(`BLOCK  ${f.name}@${f.version} (${f.ecosystem}, ${f.file}): reported as malware: ${f.malware.join(', ')}`);

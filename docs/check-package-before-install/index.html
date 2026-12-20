@@ -247,7 +247,7 @@ Blocked: nothing was installed.</pre>
         <p>Every check has an id you can switch on or off. See <a href="../checks/">all 21 checks</a>.</p>
 
         <h2>Check what you've already installed</h2>
-        <p><code>pkgsniff audit</code> looks up every package in your lockfiles in the known-malware list: <code>package-lock.json</code>, <code>pnpm-lock.yaml</code>, <code>yarn.lock</code>, <code>bun.lock</code>, <code>uv.lock</code>, <code>poetry.lock</code>, <code>requirements.txt</code> and <code>Cargo.lock</code>.</p>
+        <p><code>pkgsniff audit</code> looks up every public-registry package in your lockfiles in the known-malware list: <code>package-lock.json</code>, <code>pnpm-lock.yaml</code>, <code>yarn.lock</code>, <code>bun.lock</code>, <code>uv.lock</code>, <code>poetry.lock</code>, <code>requirements.txt</code> and <code>Cargo.lock</code>. Private, git, file, URL and source-less entries are skipped and counted.</p>
         <pre class="code"><span class="p">$</span> pkgsniff audit
 <span class="c">pkgsniff audit: 3 locked packages checked for known malware (0.9s)</span>
 

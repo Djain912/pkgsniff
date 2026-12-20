@@ -23,12 +23,13 @@ npm link          # optional: puts your build of `pkgsniff` on your PATH
 | Command | What it does |
 |---|---|
 | `npm test` | Runs the tests (vitest). No network: registry answers come from fixtures in `test/fixtures` and `test/helpers.ts`. `test/every-check.test.ts` runs each check on, off and quiet, and fails when a check has no case there |
+| `npm run test:coverage` | Runs the tests with V8 coverage and enforces the thresholds in `vitest.config.ts` |
 | `npm run test:live` | Builds, then runs `test/live` against the real registries and OSV.dev (about 40 s): every check on real packages, the hook, `audit`, and a sweep of popular packages that must not be blocked. Run it after changing a check |
 | `npm run typecheck` | Type-checks `src` and `test` |
-| `npm run build` | Compiles `src` to `dist` |
+| `npm run build` | Compiles `src` to `dist` (also runs automatically before `npm pack`/`npm publish`) |
 | `node dist/cli.js <args>` | Runs your build without linking it |
 
-CI runs the typecheck, tests and build on Linux, macOS and Windows with Node 22 and 24. It also smoke-tests the packed CLI on Node 20.3.
+CI runs the typecheck, tests, coverage and build on Linux, macOS and Windows with Node 22 and 24. It also smoke-tests the packed CLI on Node 20.3. A weekly workflow runs the live tests against the real services; run `npm run test:live` locally after changing a check or registry adapter.
 
 ## Pull requests
 

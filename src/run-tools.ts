@@ -36,12 +36,37 @@ const NPM_REJECTED: Record<string, string> = {
   '-c': 'pkgsniff checks packages, not shell commands. Name the package instead.',
   '--call': 'pkgsniff checks packages, not shell commands. Name the package instead.',
   '--shell-mode': 'pkgsniff checks packages, not shell commands. Name the package instead.',
+  '--shell': 'pkgsniff checks packages, not the shell that runs them. Name the package instead.',
   '--registry': 'pkgsniff checks the public registry; another registry can serve a different package under the same name.',
   '--userconfig': 'pkgsniff checks one registry; a config file can point the tool at another.',
+  '--globalconfig': 'pkgsniff checks one registry; a config file can point the tool at another.',
+  '--tag': 'Put the version on the package instead, e.g. react@next.',
+  '--before': 'Put the version on the package instead, e.g. react@18.2.0.',
+  '--node-options': 'Node options can run other code before the checked package.',
+  '--node-arg': 'Node arguments can run other code before the checked package.',
 };
 const NPM_PACKAGE_FLAGS = new Set(['-p', '--package']);
-/** Switches pkgsniff adds itself. */
-const NPM_DROPPED = new Set(['--yes', '-y', '--no']);
+/** Switches pkgsniff sets itself unless the user asked for the opposite. */
+const NPM_YES_FLAGS = new Set(['--yes', '-y']);
+const NPM_BOOLEAN_FLAGS = new Set([
+  '--no', '--no-install', '--ignore-existing', '--prefer-offline', '--prefer-online', '--offline',
+  '--no-audit', '--no-fund', '--no-update-notifier', '--no-progress', '--progress', '--color', '--no-color',
+  '--silent', '-s', '--quiet', '-q', '--verbose', '-v', '--json', '--parseable', '--long', '--no-unicode', '--unicode',
+  '--timing', '--no-save', '--save', '--global', '-g', '--no-git-tag-version', '--no-package-lock', '--package-lock',
+  '--workspaces', '--no-workspaces', '--include-workspace-root', '--ignore-scripts', '--no-ignore-scripts', '--no-git',
+  '--git', '--yarn', '--no-yarn', '--npm', '--no-npm', '--pnpm', '--no-pnpm', '--bun', '--no-bun', '--prod',
+  '--production', '--dev', '-D', '--save-dev', '-S', '--save-prod', '--save-optional', '-O', '--save-exact', '-E',
+  '--recursive', '--stream', '--workspace-root',
+]);
+/** Npm-family options that take a value and are safe to pass on with the install. */
+const NPM_VALUE_FLAGS = new Set([
+  '--prefix', '-C', '--workspace', '-w', '--omit', '--include', '--cache', '--install-strategy', '--loglevel', '--otp',
+  '--save-prefix', '--cpu', '--os', '--libc', '--filter', '-F', '--dir', '--reporter', '--allow-build', '--save-catalog-name',
+  '--network-concurrency', '--child-concurrency', '--resolution-mode', '--cwd', '--mode', '--cache-folder', '--modules-folder',
+  '--global-folder', '--link-folder', '--network-timeout', '--mutex', '--use-yarnrc', '--store-dir', '--global-dir',
+  '--virtual-store-dir', '--modules-dir', '--lockfile-dir', '--test-pattern', '--changed-files-ignore-pattern',
+  '--cache-dir', '--config', '--backend', '--ca', '--cafile', '--concurrent-scripts', '--linker',
+]);
 
 const PY_REJECTED: Record<string, string> = {
   '-i': 'pkgsniff checks one index; another index can serve a different package under the same name.',
@@ -57,17 +82,30 @@ const PY_REJECTED: Record<string, string> = {
   '-e': 'pkgsniff checks packages from the index. For a local package, run the tool directly.',
   '--pip-args': 'pip arguments can change where packages come from; pkgsniff checks the index.',
   '--prerelease': 'Put the pre-release on the package instead, e.g. "tool==2.0rc1".',
+  '--no-binary': 'pkgsniff checks the wheel that would be installed; --no-binary builds from source instead, running the package\'s build code.',
+  '--no-binary-package': 'pkgsniff checks the wheel that would be installed; --no-binary-package builds from source instead, running the package\'s build code.',
 };
 /** uv and pipx flags that take a value (the value isn't a package). */
 const PY_VALUE_FLAGS = new Set([
-  '--from', '--with', '--spec', '-p', '--python', '--directory', '--project', '--cache-dir', '--color', '--config-file',
-  '--exclude-newer', '--resolution', '--suffix', '--env-file', '--backend', '--python-preference',
+  '--from', '--spec', '--with', '-w', '--with-executables-from', '-p', '--python', '--directory', '--project', '--cache-dir',
+  '--color', '--config-file', '--exclude-newer', '--resolution', '--suffix', '--env-file', '--backend', '--python-preference',
+  '--python-platform', '--python-version', '--index-strategy', '--keyring-provider', '--link-mode', '--refresh-package',
+  '--torch-backend', '--allow-insecure-host', '--fork-strategy', '--reinstall-package', '--no-build-package',
+  '--build-constraints', '--overrides', '--constraints', '-c', '--requirements', '-r', '--upgrade-package', '-P',
+  '-m', '--module',
 ]);
-
-const splitFlag = (arg: string): { flag: string; value?: string } => {
-  const eq = arg.indexOf('=');
-  return eq > 0 && arg.startsWith('--') ? { flag: arg.slice(0, eq), value: arg.slice(eq + 1) } : { flag: arg };
-};
+/** Python tool switches that don't take a value. */
+const PY_BOOLEAN_FLAGS = new Set([
+  '-q', '--quiet', '-v', '--verbose', '-U', '--upgrade', '--no-cache', '-n', '--refresh', '--isolated', '--offline',
+  '--no-config', '--no-progress', '--no-project', '--no-sync', '--active', '--no-active', '--compile-bytecode',
+  '--no-compile-bytecode', '--native-tls', '--no-native-tls', '--preview', '--no-preview', '--managed-python',
+  '--no-managed-python', '--no-python-downloads', '--no-sources', '--no-build-isolation', '--no-build', '--no-env-file',
+  '--force', '--reinstall', '--no-deps', '--system-site-packages', '--include-deps', '--global', '--no-index',
+]);
+/** Short Python options that consume the rest of the word or the next argument. */
+const PY_SHORT_VALUE = new Set(
+  [...PY_VALUE_FLAGS, ...Object.keys(PY_REJECTED)].filter((flag) => /^-[^-]$/.test(flag)),
+);
 
 /** The bin a package name would run, if the project already has it in node_modules/.bin. */
 export function localBin(cwd: string, bin: string): string | undefined {
@@ -87,7 +125,32 @@ const npmName = (spec: string): string => {
   return at === -1 ? spec : spec.slice(0, at);
 };
 
+/** pnpm's -w is --workspace-root (a switch), not npm's --workspace (which takes a value). */
+const PNPM_BOOLEAN_FLAGS = new Set([...NPM_BOOLEAN_FLAGS, '-w']);
+
+interface CliFlag {
+  flag: string;
+  inline?: string;
+  hasInline: boolean;
+}
+
+/** Reads --flag=value or a short flag with its value attached (-pfoo, -Cweb). */
+function readNpmFlag(arg: string, booleanFlags: ReadonlySet<string>): CliFlag {
+  if (arg.startsWith('--')) {
+    const eq = arg.indexOf('=');
+    return eq === -1
+      ? { flag: arg, hasInline: false }
+      : { flag: arg.slice(0, eq), inline: arg.slice(eq + 1), hasInline: true };
+  }
+  const first = arg.slice(0, 2);
+  if (arg.length > 2 && (NPM_PACKAGE_FLAGS.has(first) || (!booleanFlags.has(first) && NPM_VALUE_FLAGS.has(first)))) {
+    return { flag: first, inline: arg.slice(2).replace(/^=/, ''), hasInline: true };
+  }
+  return { flag: arg, hasInline: false };
+}
+
 function planNpm(tool: RunTool, args: string[], cwd: string): RunPlan {
+  const booleanFlags = tool === 'pnpm-dlx' ? PNPM_BOOLEAN_FLAGS : NPM_BOOLEAN_FLAGS;
   const flags: string[] = [];
   const packages: string[] = [];
   let i = 0;
@@ -97,21 +160,40 @@ function planNpm(tool: RunTool, args: string[], cwd: string): RunPlan {
       i++;
       break;
     }
-    if (!arg.startsWith('-')) break;
-    const { flag, value } = splitFlag(arg);
+    if (arg === '-' || !arg.startsWith('-')) break;
+    const piece = readNpmFlag(arg, booleanFlags);
+    const { flag } = piece;
     if (NPM_REJECTED[flag]) throw new UsageError(`${flag} is not supported. ${NPM_REJECTED[flag]}`);
     if (NPM_PACKAGE_FLAGS.has(flag)) {
-      const v = value ?? args[++i];
+      const v = piece.hasInline ? piece.inline : args[++i];
       if (!v) throw new UsageError(`${flag} needs a package.`);
       packages.push(v);
-    } else if (!NPM_DROPPED.has(flag)) flags.push(arg);
+      continue;
+    }
+    if (NPM_YES_FLAGS.has(flag)) {
+      if (piece.hasInline) throw new UsageError(`${flag} does not take a value.`);
+      continue; // pkgsniff adds --yes unless --no/--no-install/--offline was asked for
+    }
+    if (booleanFlags.has(flag)) {
+      if (piece.hasInline) throw new UsageError(`${flag} does not take a value.`);
+      flags.push(flag);
+      continue;
+    }
+    if (NPM_VALUE_FLAGS.has(flag)) {
+      const v = piece.hasInline ? piece.inline : args[++i];
+      if (v === undefined || v === '') throw new UsageError(`${flag} needs a value.`);
+      flags.push(flag, v);
+      continue;
+    }
+    throw new UsageError(`${flag} is not supported. pkgsniff checks packages from the public registry and runs them with the versions it checked.`);
   }
   const command = args[i];
   if (command === undefined) throw new UsageError(`Name the package to run, e.g. "pkgsniff ${tool.replace('-', ' ')} cowsay hello".`);
   const rest = args.slice(i + 1);
 
+  const noYes = flags.some((flag) => flag === '--no' || flag === '--no-install' || flag === '--offline');
   const head: Record<string, string[]> = {
-    npx: ['npx', '--yes'],
+    npx: noYes ? ['npx'] : ['npx', '--yes'],
     bunx: ['bunx'],
     'pnpm-dlx': ['pnpm', 'dlx'],
     'yarn-dlx': ['yarn', 'dlx'],
@@ -233,6 +315,42 @@ export function yarnMajor(cwd: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+const CREATE_VALUE_FLAGS = new Set([...NPM_VALUE_FLAGS, ...NPM_INIT_VALUE_FLAGS]);
+
+/** Rejects create options pkgsniff doesn't know, so none can change where the initializer comes from. */
+function validateCreateFlags(tool: RunTool, flags: string[], pkg: string): void {
+  const { client } = CREATE_PM[tool]!;
+  const readValueFlags = new Set([...VALUE_FLAGS[client], ...(client === 'npm' ? NPM_INIT_VALUE_FLAGS : [])]);
+  const booleanFlags = tool === 'pnpm-create' ? PNPM_BOOLEAN_FLAGS : NPM_BOOLEAN_FLAGS;
+  for (let i = 0; i < flags.length; i++) {
+    const arg = flags[i]!;
+    if (tool === 'bun-create' && arg.startsWith('-')) {
+      throw new UsageError(`${arg} is not supported here. bun create runs the package with bunx, so use "pkgsniff bunx ${pkg}" instead.`);
+    }
+    const piece = readNpmFlag(arg, booleanFlags);
+    const { flag } = piece;
+    if (tool === 'yarn-create' && (flag === '-p' || flag === '--package')) {
+      throw new UsageError(`${flag} is not supported: pkgsniff checks the create package only. Add other packages to the project with pkgsniff yarn add.`);
+    }
+    if (NPM_REJECTED[flag]) throw new UsageError(`${flag} is not supported. ${NPM_REJECTED[flag]}`);
+    if (NPM_YES_FLAGS.has(flag) || booleanFlags.has(flag)) {
+      if (piece.hasInline) throw new UsageError(`${flag} does not take a value.`);
+      continue;
+    }
+    if (CREATE_VALUE_FLAGS.has(flag) && readValueFlags.has(flag)) {
+      if (piece.hasInline) {
+        if (!piece.inline) throw new UsageError(`${flag} needs a value.`);
+        continue;
+      }
+      const value = readValueFlags.has(arg) ? flags[i + 1] : undefined;
+      if (value === undefined || value === '' || value.startsWith('-')) throw new UsageError(`${flag} needs a value.`);
+      i++;
+      continue;
+    }
+    throw new UsageError(`${flag} is not supported here. pkgsniff only passes options it knows keep the initializer on the public registry.`);
+  }
+}
+
 function planCreate(tool: RunTool, args: string[], cwd: string, deps: RunDeps): RunPlan {
   const { command } = CREATE_PM[tool]!;
   const call = readCreate(tool, args);
@@ -245,18 +363,7 @@ function planCreate(tool: RunTool, args: string[], cwd: string, deps: RunDeps): 
     throw new UsageError(`"${call.initializer}" is not a package on the npm registry (git, URL or local path). pkgsniff can only check registry packages.`);
   }
   const { flags, rest, initializerName } = call;
-  for (const arg of flags) {
-    const { flag } = splitFlag(arg);
-    if (flag === '--registry' || flag === '--userconfig') {
-      throw new UsageError(`${flag} is not supported. pkgsniff checks the public registry; another registry can serve a different package under the same name.`);
-    }
-    if (tool === 'yarn-create' && (flag === '-p' || flag === '--package')) {
-      throw new UsageError(`${flag} is not supported: pkgsniff checks the create package only. Add other packages to the project with pkgsniff yarn add.`);
-    }
-    if (tool === 'bun-create' && arg.startsWith('-')) {
-      throw new UsageError(`${arg} is not supported here. bun create runs the package with bunx, so use "pkgsniff bunx ${call.pkg}" instead.`);
-    }
-  }
+  validateCreateFlags(tool, flags, call.pkg);
   const pkgName = npmName(call.pkg);
   /** create-vite@6.1.0 -> vite@6.1.0: the initializer, at the version checked. */
   const pinnedInitializer = (pinned: string) => `${initializerName}@${pinned.slice(pkgName.length + 1)}`;
@@ -294,11 +401,40 @@ const uvSpec = (token: string): string => {
 /** The command a package spec runs: its name without extras or version. */
 const baseName = (spec: string): string => /^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(spec)?.[0] ?? spec;
 
+/** Reads a Python-tool flag, including short values attached or clustered (-p3.12, -qw foo, -wfoo). */
+function readPythonFlag(arg: string): CliFlag[] {
+  if (arg.startsWith('--')) {
+    const eq = arg.indexOf('=');
+    return [
+      eq === -1
+        ? { flag: arg, hasInline: false }
+        : { flag: arg.slice(0, eq), inline: arg.slice(eq + 1), hasInline: true },
+    ];
+  }
+  const body = arg.slice(1);
+  const pieces: CliFlag[] = [];
+  for (let k = 0; k < body.length; k++) {
+    const flag = `-${body[k]}`;
+    if (PY_SHORT_VALUE.has(flag)) {
+      const rest = body.slice(k + 1);
+      const hasInline = rest.length > 0;
+      pieces.push({ flag, inline: hasInline ? rest.replace(/^=/, '') : undefined, hasInline });
+      return pieces;
+    }
+    if (PY_BOOLEAN_FLAGS.has(flag)) {
+      pieces.push({ flag, hasInline: false });
+      continue;
+    }
+    return [{ flag, hasInline: false }];
+  }
+  return pieces;
+}
+
 function planPython(tool: RunTool, args: string[]): RunPlan {
   const install = tool === 'pipx-install' || tool === 'uv-tool-install';
   const flags: string[] = [];
-  const withs: string[] = [];
-  const specs: string[] = [];
+  const positional: string[] = [];
+  const extras: Array<{ flag: '--with' | '--with-executables-from'; spec: string }> = [];
   let from: string | undefined;
   let i = 0;
   for (; i < args.length; i++) {
@@ -307,41 +443,65 @@ function planPython(tool: RunTool, args: string[]): RunPlan {
       i++;
       break;
     }
-    if (!arg.startsWith('-')) {
+    if (arg === '-' || !arg.startsWith('-')) {
       // An install takes packages anywhere among its flags; run stops at the tool's name.
       if (!install) break;
-      specs.push(arg);
+      positional.push(arg);
       continue;
     }
-    const { flag, value: inline } = splitFlag(arg);
-    if (PY_REJECTED[flag]) throw new UsageError(`${flag} is not supported. ${PY_REJECTED[flag]}`);
-    if (!PY_VALUE_FLAGS.has(flag)) {
-      flags.push(arg);
-      continue;
+    for (const piece of readPythonFlag(arg)) {
+      const { flag } = piece;
+      if (PY_REJECTED[flag]) throw new UsageError(`${flag} is not supported. ${PY_REJECTED[flag]}`);
+      if (flag === '--with' || flag === '-w' || flag === '--with-executables-from') {
+        const value = piece.hasInline ? piece.inline : args[++i];
+        if (value === undefined || value === '') throw new UsageError(`${flag} needs a package.`);
+        const canonical = flag === '--with-executables-from' ? flag : '--with';
+        for (const spec of value.split(',').map((v) => v.trim()).filter(Boolean)) extras.push({ flag: canonical, spec });
+        continue;
+      }
+      if (flag === '--from' || flag === '--spec') {
+        const value = piece.hasInline ? piece.inline : args[++i];
+        if (value === undefined || value === '') throw new UsageError(`${flag} needs a value.`);
+        from = value;
+        continue;
+      }
+      if (PY_VALUE_FLAGS.has(flag)) {
+        const value = piece.hasInline ? piece.inline : args[++i];
+        if (value === undefined || value === '') throw new UsageError(`${flag} needs a value.`);
+        flags.push(flag, value);
+        continue;
+      }
+      if (PY_BOOLEAN_FLAGS.has(flag)) {
+        if (piece.hasInline) throw new UsageError(`${flag} does not take a value.`);
+        flags.push(flag);
+        continue;
+      }
+      throw new UsageError(`${flag} is not supported. pkgsniff checks one public index and runs the exact versions it checked.`);
     }
-    const value = inline ?? args[++i];
-    if (value === undefined) throw new UsageError(`${flag} needs a value.`);
-    if (flag === '--with') withs.push(...value.split(',').map((v) => v.trim()).filter(Boolean));
-    else if (flag === '--from' || flag === '--spec') from = value;
-    else flags.push(flag, value);
   }
   const target = args[i];
   const rest = args.slice(i + 1);
 
   if (install) {
-    specs.push(...args.slice(i));
-    if (specs.length === 0) throw new UsageError('Name the package to install.');
-    if (tool === 'uv-tool-install' && specs.length > 1) throw new UsageError('uv tool install takes one package.');
+    positional.push(...args.slice(i));
+    if (positional.length === 0) throw new UsageError('Name the package to install.');
+    if (tool === 'uv-tool-install' && positional.length > 1) throw new UsageError('uv tool install takes one package.');
     if (from !== undefined) throw new UsageError('--from and --spec are not supported here; name the package instead.');
     const cmd = tool === 'pipx-install' ? 'pipx' : 'uv';
     const pre = tool === 'pipx-install' ? ['install'] : ['tool', 'install'];
-    const all = [...specs.map(uvSpec), ...withs];
+    const specs = [...positional.map(uvSpec), ...extras.map((e) => e.spec)];
+    const installed = specs.length;
     return {
       client: 'pip',
-      specs: all,
+      specs,
       build: (pinned) => ({
         command: cmd,
-        args: [...pre, ...flags, ...pinned.slice(0, specs.length), ...pinned.slice(specs.length).flatMap((w) => ['--with', w])],
+        args: [
+          ...pre,
+          ...flags,
+          ...pinned.slice(0, installed - extras.length),
+          ...extras.flatMap((e, k) => [e.flag, pinned[installed - extras.length + k]!]),
+        ],
       }),
     };
   }
@@ -351,12 +511,12 @@ function planPython(tool: RunTool, args: string[]): RunPlan {
   const command = from === undefined ? baseName(target) : target;
   return {
     client: 'pip',
-    specs: [pkg, ...withs],
+    specs: [pkg, ...extras.map((e) => e.spec)],
     build: (pinned) => {
-      const withArgs = pinned.slice(1).flatMap((w) => ['--with', w]);
+      const extraArgs = extras.flatMap((e, k) => [e.flag, pinned[k + 1]!]);
       return tool === 'uvx'
-        ? { command: 'uvx', args: [...flags, '--from', pinned[0]!, ...withArgs, command, ...rest] }
-        : { command: 'pipx', args: ['run', ...flags, '--spec', pinned[0]!, ...withArgs, command, ...rest] };
+        ? { command: 'uvx', args: [...flags, '--from', pinned[0]!, ...extraArgs, command, ...rest] }
+        : { command: 'pipx', args: ['run', ...flags, '--spec', pinned[0]!, ...extraArgs, command, ...rest] };
     },
   };
 }

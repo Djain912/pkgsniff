@@ -30,6 +30,10 @@ export type HttpPost = (url: string, body: string, init: HttpInit) => Promise<Ht
 
 const MAX_REDIRECTS = 10;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+/** Largest body accepted off the wire, before decompression. Large enough for the 9 MB `windows` crate. */
+export const MAX_ENCODED_BYTES = 32 * 1024 * 1024;
+/** Largest body accepted after decompression: stops decompression bombs, not big packages (`renovate`'s npm document was 75 MB in 2026). */
+export const MAX_DECODED_BYTES = 256 * 1024 * 1024;
 
 /** GET with redirects followed and gzip or brotli bodies decoded, like fetch. Rejects with the signal's reason when aborted. */
 export function httpGet(url: string, init: HttpInit = {}): Promise<HttpResponse> {
@@ -101,18 +105,56 @@ function toResponse(res: IncomingMessage, status: number, signal: AbortSignal | 
 
 function readBody(res: IncomingMessage, signal: AbortSignal | undefined): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const fail = (err: unknown) => reject(signal?.aborted ? signal.reason : err);
     const encoding = String(res.headers['content-encoding'] ?? '').trim().toLowerCase();
+    if (encoding !== '' && encoding !== 'identity' && encoding !== 'gzip' && encoding !== 'x-gzip' && encoding !== 'br') {
+      res.destroy();
+      reject(new Error(`unsupported content encoding "${encoding}"`));
+      return;
+    }
+    const declared = Number(res.headers['content-length']);
+    if (Number.isFinite(declared) && declared > MAX_ENCODED_BYTES) {
+      res.destroy();
+      reject(new Error(`response is too large (Content-Length ${declared} exceeds ${MAX_ENCODED_BYTES} bytes)`));
+      return;
+    }
+
+    let settled = false;
+    let encodedBytes = 0;
+    let decodedBytes = 0;
+    const chunks: Buffer[] = [];
     let stream: Readable = res;
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      if (!res.destroyed) res.destroy();
+      if (stream !== res && !stream.destroyed) stream.destroy();
+      reject(signal?.aborted ? signal.reason : err);
+    };
+
     if (encoding === 'gzip' || encoding === 'x-gzip') stream = res.pipe(createGunzip());
     else if (encoding === 'br') stream = res.pipe(createBrotliDecompress());
-    else if (encoding !== '' && encoding !== 'identity') {
-      res.resume();
-      return reject(new Error(`unsupported content encoding "${encoding}"`));
-    }
-    const chunks: Buffer[] = [];
-    stream.on('data', (chunk: Buffer) => chunks.push(chunk));
-    stream.on('end', () => resolve(Buffer.concat(chunks)));
+
+    res.on('data', (chunk: Buffer) => {
+      if (settled) return;
+      encodedBytes += chunk.length;
+      if (encodedBytes > MAX_ENCODED_BYTES) {
+        fail(new Error(`response is too large (more than ${MAX_ENCODED_BYTES} bytes)`));
+      }
+    });
+    stream.on('data', (chunk: Buffer) => {
+      if (settled) return;
+      decodedBytes += chunk.length;
+      if (decodedBytes > MAX_DECODED_BYTES) {
+        fail(new Error(`decompressed response is too large (more than ${MAX_DECODED_BYTES} bytes)`));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    stream.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks, decodedBytes));
+    });
     stream.on('error', fail);
     if (stream !== res) res.on('error', fail); // pipe() doesn't pass errors on
     res.on('close', () => {

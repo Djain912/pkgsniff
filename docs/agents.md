@@ -199,7 +199,7 @@ The plugin brings the same hook as `init`, for every project, plus the MCP serve
 | Tool | Arguments | Returns |
 |---|---|---|
 | `check_packages` | `ecosystem` (`npm`, `pypi`, `crates`, `maven`), `packages` (specs such as `zod@^3`, `requests==2.32.3`, `com.google.guava:guava`), optional `projectDir` | The report pkgsniff prints, the exact versions to install, and the same as data (`structuredContent`, the shape of `--json`) |
-| `audit_lockfiles` | optional `paths`, `projectDir` | Locked packages found in OSV.dev's known-malware list |
+| `audit_lockfiles` | optional `paths`, `projectDir` | Public-registry locked packages found in OSV.dev's known-malware list, plus how many private or non-public-source entries were skipped |
 | `list_checks` | optional `projectDir` | The checks, on or off, and where each setting comes from |
 
 `projectDir` is the project whose `.pkgsniff.json` and private names apply; by default, the folder the client starts the server in. Nothing is installed, and the tools have no option to turn checks off, but they follow the settings of the folder they're given: they are advice, and the Claude Code hook is what enforces. A blocked package is a normal result (`isError` false); wrong arguments or a registry that doesn't answer come back with `isError` true and a message the agent can act on.
@@ -211,7 +211,7 @@ Set-up for each client is in the [README](../README.md#mcp-server).
 What pkgsniff and its hook don't cover yet:
 
 - **Dependencies of the package** are checked one level down: the ones a new version adds, or all direct ones with `--deep`. Their own dependencies aren't.
-- **Restores.** A plain restore (`npm install`, `pip install -r requirements.txt`, `uv sync`, `cargo build`) runs unchanged: what the project already lists is not re-checked. `pkgsniff audit` looks up everything in the lockfile in the known-malware list.
+- **Restores.** A plain restore (`npm install`, `pip install -r requirements.txt`, `uv sync`, `cargo build`) runs unchanged: what the project already lists is not re-checked. `pkgsniff audit` looks up packages in the lockfile in the known-malware list, but only entries whose source is a verified public registry; private, git, file, URL and source-less entries are skipped and counted so their names are not sent to OSV.dev.
 - **Updates** (`npm update x`, `pnpm up --latest`, `poetry update`, `cargo update`) pull new versions without the checks or the 72-hour cooldown. The hook stops them only with `hook-updates` on.
 - **Package-manager config is mostly not read.** pkgsniff checks the public registry, or the one in `PKGSNIFF_NPM_REGISTRY`, `PKGSNIFF_PYPI_INDEX`, `--registry` or `--index-url`. It reads only the `@scope:registry=` lines of `.npmrc`, to leave private scopes alone. The package manager reads the rest of its config, and if that points somewhere else, the install can come from a different source than the one checked:
   - `.npmrc` registry settings other than scopes;

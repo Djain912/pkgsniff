@@ -1,0 +1,68 @@
+# Threat model
+
+This is what pkgsniff defends against, what it trusts, and what it deliberately leaves to other tools. It covers the CLI, the Claude Code hook and plugin, the MCP server, the GitHub Action and the release process.
+
+## Assets
+
+- The user's machine and the project being installed into. A bad package usually gets code execution through install scripts, a build step, or the program the user runs next.
+- The integrity of the project's lockfile and the exact versions pkgsniff reports as checked.
+- Package names and versions that may be private. They should not be sent anywhere they don't need to go.
+- The npm publish token, OIDC identity and provenance of a pkgsniff release.
+- The user's trust that a block means "not installed" and a pass means "checked before install".
+
+## Trust boundaries
+
+```
+agent, user, pull request
+        |
+        v
+ CLI / hook / MCP / Action  --->  registry metadata, OSV.dev
+        |                              (untrusted input)
+        v
+ package manager  --->  package archives, build and install scripts
+        (untrusted input)
+```
+
+- **Input is untrusted:** package specs, manifests, lockfiles, registry answers, OSV records, archives, hook events, terminal output and the files in a pull request.
+- **The local Node.js, npm/pnpm/yarn/bun, pip/uv/poetry, cargo and Maven/Gradle are trusted.** pkgsniff checks packages, not the tools that install them.
+- **The public registry is trusted to identify packages, but not to be correct or benign.** Its metadata is validated and size-limited, and its source URLs are checked before a lockfile package is audited.
+- **The pkgsniff package on npm is trusted after download.** The GitHub Action reduces the ways a pull request can redirect that download.
+
+## Adversaries
+
+| Adversary | Capability | Main controls |
+|---|---|---|
+| Package author or hijacked maintainer | Publishes malware, a typosquat, a hallucinated name, or a malicious new version | Existence, age, download, install-script, lookalike, malware, provenance and dependency checks; 72-hour cooldown; exact-version install |
+| AI agent | Invents a package name, installs directly, runs a one-off tool, or edits a manifest | Claude Code hook, plugin, rules, MCP tools and the GitHub Action |
+| Pull request author | Changes code, manifests, lockfiles, `.npmrc`, npm config or the project config | Checks read from the base commit in `ci --base` and the Action; the Action downloads its runner from public npm with isolated config and cache; base config cannot be used to turn off the checks judging the pull request |
+| Registry or OSV.dev attacker | Returns crafted metadata, oversized or compressed answers, redirects, or false negatives | Strict JSON shapes, HTTPS public-source checks for audit, request and response limits, decompression limits, timeouts, cache validation |
+| Local attacker or malicious project | Changes `.pkgsniff.json`, `.npmrc`, `pip.conf`, a hook event or a cached answer | Hook blocks agents from editing settings and registries; project config cannot turn off hook checks; cache files are validated before use |
+| Network attacker | Intercepts or tampers with traffic | TLS to public services; no plaintext public registry source is accepted by the audit; no telemetry |
+
+pkgsniff is not designed to stop a compromised npm/GitHub account, a compromised release runner, a malicious Node.js runtime, a compromised package manager, or an attacker who can already execute code as the user. Those are outside its trust boundary.
+
+## Security properties
+
+- **No install before a check.** The CLI checks the packages named, then invokes the real package manager with the exact versions it checked. A block installs nothing.
+- **Registry failure blocks.** If a registry cannot answer or gives an answer pkgsniff cannot read, the package is blocked. OSV.dev is the exception: its optional malware lookup gives up after 6 seconds and the other checks decide, with the failure shown to the user.
+- **Private data stays local where possible.** Names configured as private are not sent to OSV.dev. `pkgsniff audit` sends only packages whose lockfile records a public registry source; private, git, file, URL and source-less entries are skipped and counted.
+- **Source checks are strict.** Public npm tarballs must be HTTPS on `registry.npmjs.org` or `registry.yarnpkg.com`, with no credentials, nonstandard port or spoofed host, and a `/-/` tarball path. PyPI sources are limited to PyPI's known hosts; crates and Maven use their public registries.
+- **Downloads are bounded.** Responses are capped before and after decompression, aborted on timeout, and destroyed when over the limit.
+- **The hook fails closed.** Commands it cannot parse, settings edits, registry changes and attempts to loosen pkgsniff are passed to the full hook or blocked rather than allowed.
+- **The Action is isolated from the pull request.** It installs the action's own pkgsniff version from `https://registry.npmjs.org/` in an empty temporary directory, with empty user and global npm config, a fresh cache and scripts off. It then runs that copy against the project. The runner's proxy and certificate settings are kept: a pull request can't set them.
+- **Data is minimized.** There is no telemetry and no pkgsniff server. Package names and versions go to the registry being checked and, unless private, OSV.dev. Registry answers are cached locally.
+- **Releases are attributable.** The release workflow publishes with npm provenance and OIDC, checks the tag against `package.json`, and uses least-privilege workflow permissions.
+
+## Residual risks and limitations
+
+- A package can change after it is checked. pkgsniff pins the version, but it does not reproduce the package manager's full integrity and resolution rules.
+- The package manager can read configuration pkgsniff does not read, such as most `.npmrc` settings, `pip.conf`, uv and poetry sources, and Cargo source replacement. A restore can therefore install from a source that was not checked. The hook blocks an agent from changing the common ones, but it is not a sandbox.
+- The hook understands commands written in the usual forms. Installs hidden in `eval`, command substitution, scripts, or manifest edits made with shell commands can get past it.
+- A project's `.pkgsniff.json` decides which non-hook checks run in that project. Read it in a repository you did not write. It cannot turn off the hook's own checks.
+- OSV.dev can be down, rate-limited, or missing a newly published malware record. The malware check then reports that it could not ask; the other checks still run.
+- Cursor, Codex and other MCP clients are advisory: the agent decides whether to call the MCP tools. Only the Claude Code hook and the GitHub Action enforce at their points.
+- Private registries, git/path/URL dependencies and ecosystems pkgsniff does not support are out of scope. See the limitations in [README](../README.md#limitations) and [docs/agents.md](agents.md#limitations).
+
+## Reporting
+
+A way to get a package installed without the documented checks, to make pkgsniff run code, to leak private names, or to bypass the Action's isolation is a security issue. Report it privately as described in [SECURITY.md](../SECURITY.md).

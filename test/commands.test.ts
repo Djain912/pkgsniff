@@ -320,7 +320,15 @@ describe('pkgsniff audit', () => {
     file('package-lock.json', {
       name: 'demo',
       lockfileVersion: 3,
-      packages: { '': { name: 'demo' }, ...Object.fromEntries(Object.entries(packages).map(([n, v]) => [`node_modules/${n}`, { version: v }])) },
+      packages: {
+        '': { name: 'demo' },
+        ...Object.fromEntries(
+          Object.entries(packages).map(([n, v]) => [
+            `node_modules/${n}`,
+            { version: v, resolved: `https://registry.npmjs.org/${n}/-/${n.split('/').pop()}-${v}.tgz` },
+          ]),
+        ),
+      },
     });
 
   it('finds known malware in a lockfile and exits 1', async () => {
@@ -369,6 +377,29 @@ describe('pkgsniff audit', () => {
     expect(await run('audit')).toBe(0);
     expect(out).toContain('1 private packages skipped (not sent to OSV.dev)');
     expect(JSON.stringify(post.calls)).not.toContain('acme');
+  });
+
+  it('skips packages from non-public registries and source-less lockfile entries', async () => {
+    file('package-lock.json', {
+      name: 'demo',
+      lockfileVersion: 3,
+      packages: {
+        '': { name: 'demo' },
+        'node_modules/left-pad': { version: '1.3.0', resolved: 'https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz' },
+        'node_modules/internal': { version: '2.0.0', resolved: 'https://npm.internal.example/internal/-/internal-2.0.0.tgz' },
+        'node_modules/bundled': { version: '3.0.0', inBundle: true },
+      },
+    });
+    network();
+    expect(await run('audit', '--json')).toBe(0);
+    expect(json()).toMatchObject({ packages: 1, privateSkipped: 0, sourceSkipped: 2 });
+    expect(post.calls).toHaveLength(1);
+    expect(JSON.stringify(post.calls)).toContain('left-pad');
+    expect(JSON.stringify(post.calls)).not.toContain('internal');
+    expect(JSON.stringify(post.calls)).not.toContain('bundled');
+
+    expect(await run('audit')).toBe(0);
+    expect(out).toContain('2 packages skipped (not from a public registry, or no source recorded; not sent to OSV.dev)');
   });
 
   it('says it verified nothing when OSV.dev is down', async () => {
