@@ -1,5 +1,7 @@
 # AI agents: `pkgsniff init`, the Claude Code hook, the plugin and the MCP server
 
+> Short summary for AI assistants: https://djain912.github.io/pkgsniff/llms.txt · Full reference: https://djain912.github.io/pkgsniff/llms-full.txt
+
 - [Four ways in](#four-ways-in)
 - [What `init` writes](#what-init-writes)
 - [The hook](#the-hook)
@@ -18,8 +20,8 @@
 |---|---|---|
 | `pkgsniff init` | Rules in `CLAUDE.md`, `AGENTS.md` and `.cursor/rules`, and the hook in `.claude/settings.json`: per project, committed for the whole team | Claude Code: yes, by the hook. Others: rules only |
 | [The Claude Code plugin](#the-claude-code-plugin) | The hook, the MCP server, a skill and the `pkgsniff` command, for every project you open (or one, with `--scope project`) | Yes, by the hook |
-| [The MCP server](#the-mcp-server) | `check_packages`, `audit_lockfiles` and `list_checks` tools in any MCP client: Cursor, VS Code, Windsurf, Claude Desktop, Codex | No: the agent decides when to call them |
-| [The GitHub Action](../README.md#github-action) | Every pull request: the dependencies it adds are checked, and the lockfiles are audited | Yes, at merge time, for people and agents alike |
+| [The MCP server](https://djain912.github.io/pkgsniff/mcp-server/) | `check_packages`, `audit_lockfiles` and `list_checks` tools in any MCP client: Cursor, VS Code, Windsurf, Claude Desktop, Codex | No: the agent decides when to call them |
+| [The GitHub Action](https://djain912.github.io/pkgsniff/github-action/) | Every pull request: the dependencies it adds are checked, and the lockfiles are audited | Yes, at merge time, for people and agents alike |
 
 ## What `init` writes
 
@@ -65,7 +67,9 @@ If a package argument would still come from the registry but the hook can't read
 These pass through:
 - Restores: `npm install`, `npm ci`, `pip install -r requirements.txt`, `uv sync`, `poetry install`, `pipenv install`, `pipenv sync`, `cargo build`.
 - Updates, unless the project turns `hook-updates` on (see below).
-- Local paths and git sources: `cargo add --path`, `--git`.
+- Local paths: `npm install ./lib`, `pip install -e .`, `cargo add --path`, and a registry named in your own Cargo config (`cargo add --registry corp x`).
+
+These are blocked, with the agent told to ask you, because pkgsniff can't check them: installs from a URL or git repository (`pip install git+https://...`, `npm install github:user/repo`, `uv add git+...`, `cargo add --git`, `pip install -e git+...`), and `-r`/`--requirement` with a file other than `requirements*.txt` or `requirements/*.txt`, whose changes the hook doesn't check.
 - Every other command.
 
 With **`hook-updates`** on, these are blocked too, since they pick new versions without the checks or the cooldown: `npm update`, `pnpm update`/`up`, `yarn upgrade`/`up`, `bun update`, `poetry update`, `pipenv update`/`upgrade`, `cargo update`, and `uv lock`/`uv sync` with `--upgrade` or `--upgrade-package`. The hook suggests the pkgsniff install command for the packages named, so they get checked versions.
@@ -114,7 +118,7 @@ Agents also add dependencies by editing the manifest directly. The hook runs bef
 | `Cargo.toml` | `[dependencies]`, dev and build dependencies, `[target.*]` and `[workspace.dependencies]`, renamed crates under their real name |
 | `pom.xml`, Gradle build files, `gradle/libs.versions.toml` | see below |
 
-Git, path, URL, file and workspace dependencies are left out: they don't come from the registry. A package that fails the checks blocks the edit:
+Path, file and workspace dependencies are left out: they are your own code. An edit that adds a git or URL dependency, another index (`[[tool.uv.index]]`, a Poetry or Pipfile source, `--extra-index-url` in a requirements file) or `-r` of another file is blocked, because pkgsniff can't check what comes from there. A package that fails the checks blocks the edit:
 
 ```
 pkgsniff blocked this edit to package.json: it adds a dependency that fails the checks.
@@ -214,16 +218,18 @@ What pkgsniff and its hook don't cover yet:
 - **Restores.** A plain restore (`npm install`, `pip install -r requirements.txt`, `uv sync`, `cargo build`) runs unchanged: what the project already lists is not re-checked. `pkgsniff audit` looks up packages in the lockfile in the known-malware list, but only entries whose source is a verified public registry; private, git, file, URL and source-less entries are skipped and counted so their names are not sent to OSV.dev.
 - **Updates** (`npm update x`, `pnpm up --latest`, `poetry update`, `cargo update`) pull new versions without the checks or the 72-hour cooldown. The hook stops them only with `hook-updates` on.
 - **Package-manager config is mostly not read.** pkgsniff checks the public registry, or the one in `PKGSNIFF_NPM_REGISTRY`, `PKGSNIFF_PYPI_INDEX`, `--registry` or `--index-url`. It reads only the `@scope:registry=` lines of `.npmrc`, to leave private scopes alone. The package manager reads the rest of its config, and if that points somewhere else, the install can come from a different source than the one checked:
-  - `.npmrc` registry settings other than scopes;
-  - `pip.conf` and `PIP_INDEX_URL`;
+  - `.npmrc` registry settings other than scopes, `.yarnrc.yml` and `bunfig.toml`;
+  - `pip.conf`, `uv.toml`, and `PIP_INDEX_URL`, `UV_INDEX_URL` and similar variables;
   - `[[tool.uv.index]]` and poetry sources;
   - `.cargo/config.toml` source replacement.
+
+  The hook stops the agent from changing these, or setting those variables, but a repository you clone can bring them. Read them before installing anything in a repo you didn't write.
 - **Python version.** The wheel check uses the active virtualenv, else `.venv`, else `python` on PATH. A poetry or pipenv environment kept outside the project, or a Python that uv manages, can differ. If no Python answers, every wheel counts as installable.
 - **All-new ranges.** If every version matching a range is under 72 hours old (`pkg@^5` when the only 5.x came out yesterday), that version is installed with a warning rather than blocked.
 - **Slow Maven Central.** The Java edit check can make up to three 10-second requests to Maven Central in a row. If that runs past Claude Code's 30-second hook timeout, the edit goes through.
 - **Other download tools.** The hook doesn't catch `cargo binstall`, `pip download` or `pip wheel`.
 - **Hidden installs.** The hook reads commands the way an agent normally writes them. Installs hidden in `$(...)`, `eval` or scripts get past it. So do manifest changes made by shell commands (`sed`, `echo >>`, a script) instead of the Edit and Write tools.
-- **Project settings.** A project's `.pkgsniff.json` decides which checks run in it, the way its `package.json` decides what gets installed: read it in a repo you didn't write. It can turn the hook's own checks (`hook-*`) on but not off; your user config and `PKGSNIFF_DISABLE` can. The hook blocks the agent from editing `.pkgsniff.json`, your user config, or the registry in `.npmrc` and `pip.conf`, and from running pkgsniff with `--disable`, `--relaxed` or another registry.
+- **Project settings.** A project's `.pkgsniff.json` can turn checks on, but turns them off only after you read it and run `pkgsniff checks trust`; a changed file needs trusting again. It can turn the hook's own checks (`hook-*`) on but never off; your user config and `PKGSNIFF_DISABLE` can. The hook blocks the agent from editing `.pkgsniff.json`, your pkgsniff config or the pkgsniff hook in `.claude/settings.json`, from turning the plugin off, from changing the registry in package-manager config or environment variables, and from running `pkgsniff checks disable`, `reset` or `trust`, or pkgsniff with `--disable`, `--relaxed` or another registry. The hook is not a sandbox: an agent that can run any code as you can still get around it.
 - **Other agents.** Cursor, Codex and other MCP clients get the rules and the MCP server, but no enforcing hook: the agent decides whether to check. The GitHub Action checks what a pull request adds, whoever wrote it.
 - **Java:**
   - Gradle plugins (`plugins { id(...) }`, from the Gradle Plugin Portal) aren't checked.

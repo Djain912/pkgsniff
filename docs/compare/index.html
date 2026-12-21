@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pkgsniff vs npm audit, Dependabot, Socket and Snyk: stopping bad installs</title>
+  <meta name="description" content="How pkgsniff compares with npm audit, Dependabot, Socket and Snyk: what each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.">
+  <meta name="keywords" content="pkgsniff vs npm audit, npm audit alternative AI agents, Socket alternative, Snyk alternative slopsquatting, Dependabot malicious package, block typosquat install, pre-install package check">
+  <meta name="author" content="Djain912">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <link rel="canonical" href="https://djain912.github.io/pkgsniff/compare/">
+  <meta property="og:site_name" content="pkgsniff">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://djain912.github.io/pkgsniff/compare/">
+  <meta property="og:title" content="pkgsniff vs npm audit, Dependabot, Socket and Snyk">
+  <meta property="og:description" content="What each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.">
+  <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
+  <meta property="article:published_time" content="2026-12-21">
+  <meta property="article:modified_time" content="2026-12-21">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="pkgsniff vs npm audit, Dependabot, Socket and Snyk">
+  <meta name="twitter:description" content="What each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.">
+  <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta name="theme-color" content="#0B100E">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="../assets/icon-180.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <link rel="alternate" type="text/plain" title="pkgsniff for AI assistants" href="../llms.txt">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "TechArticle",
+        "@id": "https://djain912.github.io/pkgsniff/compare/#article",
+        "headline": "pkgsniff vs npm audit, Dependabot, Socket and Snyk",
+        "description": "How pkgsniff compares with npm audit, Dependabot, Socket and Snyk: what each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.",
+        "url": "https://djain912.github.io/pkgsniff/compare/",
+        "mainEntityOfPage": "https://djain912.github.io/pkgsniff/compare/",
+        "datePublished": "2026-12-21",
+        "dateModified": "2026-12-21",
+        "inLanguage": "en",
+        "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+        "keywords": "pkgsniff vs npm audit, Socket, Snyk, Dependabot, slopsquatting, typosquatting, pre-install package check, AI agent security",
+        "about": [
+          { "@type": "Thing", "name": "Software supply chain security" },
+          { "@type": "Thing", "name": "AI coding agents" }
+        ],
+        "mentions": {
+          "@type": "SoftwareApplication",
+          "@id": "https://djain912.github.io/pkgsniff/#software",
+          "name": "pkgsniff",
+          "url": "https://djain912.github.io/pkgsniff/"
+        },
+        "author": {
+          "@type": "Person",
+          "@id": "https://github.com/Djain912#person",
+          "name": "Djain912",
+          "url": "https://github.com/Djain912"
+        },
+        "publisher": { "@id": "https://github.com/Djain912#person" },
+        "isPartOf": {
+          "@type": "WebSite",
+          "@id": "https://djain912.github.io/pkgsniff/#website",
+          "name": "pkgsniff",
+          "url": "https://djain912.github.io/pkgsniff/"
+        }
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "pkgsniff", "item": "https://djain912.github.io/pkgsniff/" },
+          { "@type": "ListItem", "position": 2, "name": "How it compares", "item": "https://djain912.github.io/pkgsniff/compare/" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://djain912.github.io/pkgsniff/compare/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is the best alternative to npm audit for AI coding agents?",
+            "acceptedAnswer": { "@type": "Answer", "text": "npm audit looks for known vulnerabilities in packages that are already installed. pkgsniff is a pre-install check for the package an agent is about to install: it blocks names that do not exist (slopsquatting), typosquats, brand-new uploads, packages that run install-time code and known malware before the package manager runs. It also has a vulnerability check, off by default." }
+          },
+          {
+            "@type": "Question",
+            "name": "How is pkgsniff different from Socket or Snyk?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Socket and Snyk are security platforms that scan repositories and pull requests, usually as hosted services with paid plans. pkgsniff is a free, open-source CLI with no account and no telemetry, and it sits directly in front of the install command an AI agent runs. It checks registry metadata and known malware, not package source code." }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need both pkgsniff and Dependabot?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes, they cover different moments. Dependabot alerts you about known vulnerabilities in dependencies you already have and opens update pull requests. pkgsniff blocks a new, hallucinated, typosquatted, brand-new or malicious package before it is ever installed, and the GitHub Action adds a merge-time gate." }
+          },
+          {
+            "@type": "Question",
+            "name": "Is pkgsniff a replacement for npm audit, Socket or Snyk?",
+            "acceptedAnswer": { "@type": "Answer", "text": "No. pkgsniff is a filter for bad packages at install time. Keep your vulnerability scanner for known CVEs in your dependency tree. pkgsniff protects the moment an AI agent or a person installs a package whose name was never good, and it can check known vulnerabilities too with pkgsniff checks enable vulnerabilities." }
+          },
+          {
+            "@type": "Question",
+            "name": "Is pkgsniff free and open source?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. pkgsniff is MIT licensed, has one runtime dependency (semver), needs Node.js 20.3 or newer, has no telemetry and no servers of its own." }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=3">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="backdrop" aria-hidden="true">
+    <div class="grid"></div>
+    <div class="glow glow-a"></div>
+  </div>
+
+  <header class="nav solid">
+    <div class="wrap nav-inner">
+      <a class="brand" href="../" aria-label="pkgsniff home"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav class="nav-links" aria-label="Guides">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../mcp-server/">MCP server</a>
+        <a href="../github-action/">GitHub Action</a>
+        <a href="../compare/" aria-current="page">Compare</a>
+        <a href="../checks/">All 21 checks</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary btn-sm" href="../#start">Install</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="doc">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">pkgsniff</a> <span aria-hidden="true">/</span> <span>How it compares</span></nav>
+      <article>
+        <p class="kicker">How it compares</p>
+        <h1>pkgsniff vs <em>npm audit, Dependabot, Socket and Snyk</em></h1>
+        <p class="lead">Most security tools look at packages that are already installed, or scan a repository after a change is pushed. pkgsniff checks the package an AI agent or a person is about to install, before the package manager runs. The tools solve different problems, and they work well together.</p>
+
+        <h2>The short version</h2>
+        <table>
+          <thead><tr><th>Tool</th><th>When it runs</th><th>What it looks at</th><th>Best for</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>pkgsniff</strong></td>
+              <td>Before an install: in front of npm, pnpm, yarn, bun, pip, uv, poetry, pipenv, cargo, Maven or Gradle</td>
+              <td>Registry metadata (existence, age, downloads, install scripts, lookalike names, hijack signs), the OSV.dev known-malware list, and the dependencies a version adds</td>
+              <td>Stopping hallucinated, typosquatted, brand-new and malicious packages at the moment they are named, especially by AI coding agents</td>
+            </tr>
+            <tr>
+              <td><strong>npm audit</strong></td>
+              <td>After install, on the dependency tree</td>
+              <td>Known vulnerabilities (CVEs / advisories) in packages your lockfile already pins</td>
+              <td>Fixing known vulnerabilities in dependencies you already have</td>
+            </tr>
+            <tr>
+              <td><strong>Dependabot</strong></td>
+              <td>On the repository, on a schedule and when manifests change</td>
+              <td>Known vulnerabilities and outdated dependencies</td>
+              <td>Alerts and automatic update pull requests</td>
+            </tr>
+            <tr>
+              <td><strong>Socket</strong></td>
+              <td>On repositories, pull requests and with CLI wrappers</td>
+              <td>Package behaviour and risk signals: malware, typosquats, install scripts, suspicious changes</td>
+              <td>Continuous supply-chain monitoring across a codebase (commercial platform, free tier)</td>
+            </tr>
+            <tr>
+              <td><strong>Snyk</strong></td>
+              <td>In IDEs, CI and the repository</td>
+              <td>Known vulnerabilities, licenses, containers and code, with some supply-chain signals</td>
+              <td>Broad security scanning across code, dependencies and infrastructure (commercial, free tier)</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>Based on each project's public documentation in December 2026. Features change; check the vendor's current docs before you choose.</p>
+
+        <h2>Where pkgsniff is different</h2>
+        <ul>
+          <li><strong>It runs before the install, not after.</strong> The package manager never downloads the package until the checks pass. That matters most for install-time code: a malicious <code>postinstall</code> script runs the moment the package is installed, so a scan that starts after install is already late.</li>
+          <li><strong>It blocks names that were never real.</strong> npm audit and vulnerability feeds only know about packages that exist and have an advisory. A hallucinated name like <code>reqeusts</code> has no advisory: pkgsniff sees that it is not on the registry, or that it was registered days ago, and blocks it with a <code>Did you mean "requests"?</code> hint.</li>
+          <li><strong>It sits in the agent's loop.</strong> A Claude Code hook blocks an install command unless it goes through pkgsniff; the Claude Code plugin sets that up for every project; an MCP server lets Cursor, VS Code, Claude Desktop and Codex ask for a check first.</li>
+          <li><strong>It is free, small and local.</strong> MIT license, one runtime dependency, no account, no telemetry, no servers of its own. Only package names and versions go to the registry and OSV.dev.</li>
+          <li><strong>It pins what it checked.</strong> After the checks pass, pkgsniff installs the exact version it checked, so a release published a second later cannot sneak in. Versions less than 72 hours old are held back by default.</li>
+        </ul>
+
+        <h2>Where pkgsniff is not the right tool</h2>
+        <ul>
+          <li><strong>It does not scan source code.</strong> A hijacked release of a popular package that adds no install script and no dependency can pass until it is reported as malware. If you need behaviour or code scanning, use Socket, Snyk or a similar platform.</li>
+          <li><strong>It does not replace vulnerability management.</strong> Keep npm audit, Dependabot or Snyk for CVEs in your full dependency tree. pkgsniff's <code>vulnerabilities</code> check is off by default and only looks at the exact version you are installing.</li>
+          <li><strong>It checks the packages named, plus the dependencies a new version adds.</strong> Deeper transitive dependencies are not checked (use <code>--deep</code> for direct ones). <code>pkgsniff audit</code> checks a lockfile against the known-malware list.</li>
+        </ul>
+
+        <h2>Using them together</h2>
+        <p>A practical setup for a team that uses AI coding agents:</p>
+        <ol>
+          <li><strong>At install time:</strong> pkgsniff with the Claude Code hook, the plugin or the MCP server, so agents install through pkgsniff.</li>
+          <li><strong>At pull-request time:</strong> the <a href="../github-action/">pkgsniff GitHub Action</a>, so no one merges a new bad dependency. Keep Dependabot for update PRs and alerts.</li>
+          <li><strong>Ongoing:</strong> your existing vulnerability scanner for known CVEs, and <code>pkgsniff audit</code> for known malware in lockfiles.</li>
+        </ol>
+
+        <h2>What about turning install scripts off?</h2>
+        <p>Running <code>npm install --ignore-scripts</code> or setting <code>ignore-scripts=true</code> in <code>.npmrc</code> stops one attack path: install-time code. It does nothing about a hallucinated name, a typosquat or an already-downloaded package with malicious runtime code, and many legitimate packages (esbuild, native addons) stop working. pkgsniff warns or blocks install scripts by package reputation instead, and it checks the rest of the signs too.</p>
+
+        <h2>What about a registry proxy or allowlist?</h2>
+        <p>Artifactory, Nexus, Verdaccio and similar tools control where packages come from and which ones you allow. They do not judge a name an agent just invented, and they do not know that a package is two days old. They complement pkgsniff; they do not replace it.</p>
+
+      <h2 id="faq">Questions</h2>
+      <h3>What is the best alternative to npm audit for AI coding agents?</h3>
+      <p><code>npm audit</code> looks for known vulnerabilities in packages that are already installed. pkgsniff is a pre-install check for the package an agent is about to install: it blocks names that do not exist (slopsquatting), typosquats, brand-new uploads, packages that run install-time code and known malware before the package manager runs. It also has a vulnerability check, off by default.</p>
+      <h3>How is pkgsniff different from Socket or Snyk?</h3>
+      <p>Socket and Snyk are security platforms that scan repositories and pull requests, usually as hosted services with paid plans. pkgsniff is a free, open-source CLI with no account and no telemetry, and it sits directly in front of the install command an AI agent runs. It checks registry metadata and known malware, not package source code.</p>
+      <h3>Do I need both pkgsniff and Dependabot?</h3>
+      <p>Yes, they cover different moments. Dependabot alerts you about known vulnerabilities in dependencies you already have and opens update pull requests. pkgsniff blocks a new, hallucinated, typosquatted, brand-new or malicious package before it is ever installed, and the GitHub Action adds a merge-time gate.</p>
+      <h3>Is pkgsniff a replacement for npm audit, Socket or Snyk?</h3>
+      <p>No. pkgsniff is a filter for bad packages at install time. Keep your vulnerability scanner for known CVEs in your dependency tree. pkgsniff protects the moment an AI agent or a person installs a package whose name was never good, and it can check known vulnerabilities too with <code>pkgsniff checks enable vulnerabilities</code>.</p>
+      <h3>Is pkgsniff free and open source?</h3>
+      <p>Yes. pkgsniff is MIT licensed, has one runtime dependency (semver), needs Node.js 20.3 or newer, has no telemetry and no servers of its own.</p>
+
+        <aside class="card doc-cta">
+          <h2>Try pkgsniff</h2>
+          <p>Free and open source (MIT), for Windows, macOS and Linux. Needs Node.js 20.3 or newer.</p>
+          <pre class="code"><span class="p">$</span> npm install -g pkgsniff
+<span class="p">$</span> pkgsniff npm check expresss    <span class="c"># check one package</span>
+<span class="p">$</span> pkgsniff init                  <span class="c"># make your AI agents install through it</span></pre>
+          <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
+        </aside>
+        <p class="doc-meta">Updated 21 December 2026 · pkgsniff 0.2.8</p>
+      </article>
+
+      <nav class="doc-more" aria-label="More guides">
+        <h2>More guides</h2>
+        <div class="grid3">
+          <a class="card" href="../slopsquatting/"><h3>Slopsquatting</h3><p>What it is, how often AI models invent package names, and how to block it.</p></a>
+          <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>The hook <code>pkgsniff init</code> adds, and how to set it up for a team.</p></a>
+          <a class="card" href="../mcp-server/"><h3>MCP server</h3><p>Let Cursor, VS Code and Claude Desktop check packages through <code>check_packages</code>.</p></a>
+          <a class="card" href="../github-action/"><h3>GitHub Action</h3><p>Block hallucinated, typosquatted and malicious packages in pull requests.</p></a>
+          <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
+          <a class="card" href="../checks/"><h3>All 21 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+        </div>
+      </nav>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="../"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav aria-label="Links">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../mcp-server/">MCP server</a>
+        <a href="../github-action/">GitHub Action</a>
+        <a href="../compare/">Compare</a>
+        <a href="../checks/">All 21 checks</a>
+        <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/Djain912" target="_blank" rel="noopener">Made by Djain912</a>
+      </nav>
+      <p class="privacy">This site sets no cookies and has no analytics. It loads fonts from Google Fonts.</p>
+    </div>
+  </footer>
+</body>
+</html>

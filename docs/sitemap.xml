@@ -4,7 +4,7 @@
         xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
     <loc>https://djain912.github.io/pkgsniff/</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
@@ -15,35 +15,53 @@
     </image:image>
     <video:video>
       <video:thumbnail_loc>https://djain912.github.io/pkgsniff/assets/poster.jpg</video:thumbnail_loc>
-      <video:title>pkgsniff in 25 seconds</video:title>
-      <video:description>pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 21 checks and the Claude Code hook.</video:description>
+      <video:title>pkgsniff in 32 seconds</video:title>
+      <video:description>pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, a Python import name, a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 21 checks and the Claude Code hook.</video:description>
       <video:content_loc>https://djain912.github.io/pkgsniff/media/pkgsniff-demo.mp4</video:content_loc>
-      <video:duration>25</video:duration>
+      <video:duration>32</video:duration>
       <video:publication_date>2026-12-11T19:45:00+05:30</video:publication_date>
       <video:family_friendly>yes</video:family_friendly>
     </video:video>
   </url>
   <url>
     <loc>https://djain912.github.io/pkgsniff/slopsquatting/</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://djain912.github.io/pkgsniff/claude-code/</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://djain912.github.io/pkgsniff/mcp-server/</loc>
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://djain912.github.io/pkgsniff/github-action/</loc>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://djain912.github.io/pkgsniff/check-package-before-install/</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://djain912.github.io/pkgsniff/checks/</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://djain912.github.io/pkgsniff/compare/</loc>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>

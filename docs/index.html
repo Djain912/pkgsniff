@@ -78,7 +78,7 @@
         "softwareVersion": "0.2.8",
         "softwareRequirements": "Node.js 20.3 or newer",
         "datePublished": "2026-12-07",
-        "dateModified": "2026-12-20",
+        "dateModified": "2026-12-21",
         "releaseNotes": "https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md",
         "softwareHelp": {
           "@type": "CreativeWork",
@@ -154,6 +154,40 @@
         }
       },
       {
+        "@type": "HowTo",
+        "@id": "https://djain912.github.io/pkgsniff/#howto",
+        "name": "How to stop AI coding agents installing hallucinated or malicious packages",
+        "description": "Install the free open-source pkgsniff CLI, set up your project's AI agents, and install packages through the check.",
+        "totalTime": "PT2M",
+        "tool": [
+          { "@type": "HowToTool", "name": "Node.js 20.3 or newer" },
+          { "@type": "HowToTool", "name": "npm" }
+        ],
+        "step": [
+          {
+            "@type": "HowToStep",
+            "position": 1,
+            "name": "Install pkgsniff globally",
+            "text": "Run npm install -g pkgsniff. It needs Node.js 20.3 or newer and has one runtime dependency.",
+            "url": "https://djain912.github.io/pkgsniff/#start"
+          },
+          {
+            "@type": "HowToStep",
+            "position": 2,
+            "name": "Set up the project's AI agents",
+            "text": "Run pkgsniff init in the project folder. It writes rules to CLAUDE.md, AGENTS.md and .cursor/rules, and adds a Claude Code PreToolUse hook to .claude/settings.json that blocks installs which skip the check.",
+            "url": "https://djain912.github.io/pkgsniff/claude-code/"
+          },
+          {
+            "@type": "HowToStep",
+            "position": 3,
+            "name": "Install packages through pkgsniff",
+            "text": "Run pkgsniff npm install <package>, pkgsniff pip install <package> or pkgsniff cargo add <crate> instead of the plain install command. pkgsniff checks the package and installs the exact version it checked. Agents can also check packages through the MCP server or let the GitHub Action gate pull requests.",
+            "url": "https://djain912.github.io/pkgsniff/#start"
+          }
+        ]
+      },
+      {
         "@type": "FAQPage",
         "@id": "https://djain912.github.io/pkgsniff/#webpage",
         "url": "https://djain912.github.io/pkgsniff/",
@@ -176,7 +210,7 @@
           "@id": "https://djain912.github.io/pkgsniff/#video"
         },
         "datePublished": "2026-12-11",
-        "dateModified": "2026-12-20",
+        "dateModified": "2026-12-21",
         "mainEntity": [
           {
             "@type": "Question",
@@ -240,6 +274,22 @@
             "acceptedAnswer": {
               "@type": "Answer",
               "text": "Yes. pkgsniff is open source under the MIT license, with one runtime dependency (semver). It needs Node.js 20.3 or newer."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is there a GitHub Action to block malicious or hallucinated dependencies in pull requests?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Add a workflow step with uses: Djain912/pkgsniff@v0.2.8. The Action checks every package a pull request adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it. It is listed on GitHub Marketplace."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is there an MCP server for Cursor, VS Code or Claude Desktop?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. pkgsniff mcp is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools check_packages, audit_lockfiles and list_checks, so the agent can check npm, PyPI, crates.io or Maven packages before installing them. Add it to the client config as {\"mcpServers\":{\"pkgsniff\":{\"command\":\"npx\",\"args\":[\"-y\",\"pkgsniff\",\"mcp\"]}}}."
             }
           }
         ]
@@ -328,7 +378,7 @@
     <div class="strip">
       <div class="wrap strip-inner">
         <div class="stat"><b>4</b><span>registries</span></div>
-        <div class="stat"><b>10</b><span>package managers</span></div>
+        <div class="stat"><b>11</b><span>package managers</span></div>
         <div class="stat"><b>21</b><span>checks, 17 on by default</span></div>
         <div class="stat"><b>0.2<small>s</small></b><span>per check, from cache</span></div>
         <div class="stat"><b>0</b><span>telemetry</span></div>
@@ -754,6 +804,21 @@ lodahs@^4.17.21
             <p>Every check pkgsniff runs, what it blocks, and how to turn it on or off.</p>
             <span class="go">See the checks →</span>
           </a>
+          <a class="card reveal" href="mcp-server/">
+            <h3>MCP server for package checks</h3>
+            <p>Let Cursor, VS Code, Claude Desktop and Codex check packages with <code>check_packages</code>.</p>
+            <span class="go">Set up the MCP server →</span>
+          </a>
+          <a class="card reveal" href="github-action/">
+            <h3>GitHub Action for pull requests</h3>
+            <p>Block hallucinated, typosquatted and malicious packages in every pull request.</p>
+            <span class="go">Add the Action →</span>
+          </a>
+          <a class="card reveal" href="compare/">
+            <h3>pkgsniff vs npm audit, Dependabot, Socket and Snyk</h3>
+            <p>What each tool looks at, and why pkgsniff runs before the install command.</p>
+            <span class="go">See how it compares →</span>
+          </a>
         </div>
       </div>
     </section>
@@ -797,6 +862,14 @@ lodahs@^4.17.21
           <details>
             <summary>Is pkgsniff free?</summary>
             <div class="a"><p>Yes. pkgsniff is open source under the MIT license, with one runtime dependency (<code>semver</code>). It needs Node.js 20.3 or newer.</p></div>
+          </details>
+          <details>
+            <summary>Is there a GitHub Action to block malicious or hallucinated dependencies in pull requests?</summary>
+            <div class="a"><p>Yes. Add a workflow step with <code>uses: Djain912/pkgsniff@v0.2.8</code>. The Action checks every package a pull request adds to <code>package.json</code>, <code>pyproject.toml</code>, requirements files, <code>Pipfile</code>, <code>Cargo.toml</code>, <code>pom.xml</code> or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it. It is listed on <a href="https://github.com/marketplace/actions/pkgsniff">GitHub Marketplace</a>; see <a href="github-action/">the Action guide</a>.</p></div>
+          </details>
+          <details>
+            <summary>Is there an MCP server for Cursor, VS Code or Claude Desktop?</summary>
+            <div class="a"><p>Yes. <code>pkgsniff mcp</code> is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools <code>check_packages</code>, <code>audit_lockfiles</code> and <code>list_checks</code>, so the agent can check npm, PyPI, crates.io or Maven packages before installing them. Add it to the client config as <code>{"mcpServers":{"pkgsniff":{"command":"npx","args":["-y","pkgsniff","mcp"]}}}</code>; see <a href="mcp-server/">the MCP guide</a>.</p></div>
           </details>
         </div>
       </div>
@@ -880,7 +953,11 @@ lodahs@^4.17.21
         <a href="claude-code/">Claude Code hook</a>
         <a href="check-package-before-install/">Check a package</a>
         <a href="checks/">All checks</a>
+        <a href="mcp-server/">MCP server</a>
+        <a href="github-action/">GitHub Action</a>
+        <a href="compare/">Compare</a>
         <a href="llms.txt">llms.txt</a>
+        <a href="llms-full.txt">llms-full.txt</a>
         <a href="https://github.com/Djain912/pkgsniff/blob/main/LICENSE" target="_blank" rel="noopener">MIT license</a>
         <a href="https://github.com/Djain912" target="_blank" rel="noopener">Made by Djain912</a>
       </nav>
