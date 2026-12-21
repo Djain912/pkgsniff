@@ -63,18 +63,28 @@ const WHAT: Record<RawInstall['kind'], string> = {
   install: 'installs packages without checking them first',
   run: 'downloads and runs a package without checking it first',
   update: 'updates dependencies to versions nobody checked',
+  source: "installs from a source pkgsniff can't check",
 };
 
 function blockedMessage(raw: RawInstall[]): string {
   const kinds = [...new Set(raw.map((r) => r.kind))];
   const lines = [`pkgsniff blocked this command: it ${kinds.map((k) => WHAT[k]).join(', and ')}.`, ''];
   for (const r of raw) {
-    lines.push(`Instead of:  ${r.segment}`, `Run:         ${r.suggestion}`, '');
+    if (r.kind === 'source') lines.push(`Blocked:     ${r.segment}`, `Why:         ${r.why}.`, '');
+    else lines.push(`Instead of:  ${r.segment}`, `Run:         ${r.suggestion}`, '');
   }
-  lines.push(
-    'pkgsniff checks each package (exists, age, downloads, install scripts, lookalike names, known malware), then runs ' +
-      'the same command with the exact versions it checked. If it blocks a package, do not install it another way ' +
-      '(or run it with another tool): choose a well-known alternative or ask the user.',
-  );
+  if (kinds.includes('source')) {
+    lines.push(
+      'pkgsniff checks packages from the registry by name. A URL, a git repository or a list of packages it has not ' +
+        'checked can hold anything, so installing from one is for the user to decide: ask them, and do not do it another way.',
+    );
+  }
+  if (kinds.some((k) => k !== 'source')) {
+    lines.push(
+      'pkgsniff checks each package (exists, age, downloads, install scripts, lookalike names, known malware), then runs ' +
+        'the same command with the exact versions it checked. If it blocks a package, do not install it another way ' +
+        '(or run it with another tool): choose a well-known alternative or ask the user.',
+    );
+  }
   return lines.join('\n');
 }

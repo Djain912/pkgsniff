@@ -90,8 +90,9 @@ export function resolveNpmVersion(doc: Packument, range: string, now: Date, cool
   // Best first; candidates[0] is what npm itself would pick.
   let candidates: string[];
   if (validRange(range, { loose: true }) === null) {
-    const target = tags[range];
-    if (target === undefined || !(target in versions)) return { reason: `there is no "${range}" tag` };
+    // Own keys only: a tag named "constructor", or one pointing at "toString", isn't a real tag or version.
+    const target = Object.hasOwn(tags, range) ? tags[range] : undefined;
+    if (target === undefined || !all.includes(target)) return { reason: `there is no "${range}" tag` };
     const older =
       prerelease(target) === null
         ? all.filter((v) => prerelease(v) === null && lt(v, target)).sort(rcompare)
@@ -129,7 +130,7 @@ function toDate(value: unknown): Date | undefined {
 
 /** Dependencies npm installs with the package: regular, optional and (npm 7+) peer ones. */
 function dependenciesOf(manifest: Manifest): Record<string, string> | undefined {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null); // names come from the registry: "__proto__" stays a key
   for (const group of [manifest.peerDependencies, manifest.optionalDependencies, manifest.dependencies]) {
     for (const [name, req] of Object.entries(group ?? {})) if (typeof req === 'string') out[name] = req;
   }
@@ -143,7 +144,8 @@ function dependenciesOf(manifest: Manifest): Record<string, string> | undefined 
  * which is what makes caching it cheap.
  */
 export function slimPackument(doc: Packument): Packument {
-  const versions: Record<string, Manifest> = {};
+  // Keys come from the registry; with no prototype, "__proto__" or "constructor" is just a key.
+  const versions: Record<string, Manifest> = Object.create(null);
   for (const [version, manifest] of Object.entries(doc.versions ?? {})) {
     const slim: Manifest = {};
     const scripts = installScriptsOf({ scripts: manifest.scripts });
@@ -158,7 +160,7 @@ export function slimPackument(doc: Packument): Packument {
     if (deps) slim.deps = deps;
     versions[version] = slim;
   }
-  const time: Record<string, unknown> = {};
+  const time: Record<string, unknown> = Object.create(null);
   for (const [key, value] of Object.entries(doc.time ?? {})) {
     if (key === 'created' || key === 'unpublished' || key in versions) time[key] = value;
   }

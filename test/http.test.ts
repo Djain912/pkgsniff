@@ -1,7 +1,9 @@
+import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { httpGet, MAX_DECODED_BYTES, MAX_ENCODED_BYTES } from '../src/http.js';
 
 let server: Server;
@@ -112,6 +114,21 @@ describe('httpGet', () => {
   it('follows redirects, but not forever', async () => {
     expect(await (await httpGet(`${base}/moved`)).json()).toEqual({ a: 1 });
     await expect(httpGet(`${base}/loop`)).rejects.toThrow('too many redirects');
+  });
+
+  it('does not follow a redirect from HTTPS to plain HTTP', async () => {
+    // A fake HTTPS answer (no certificate needed): 302 to the plain-HTTP test server.
+    const request = vi.spyOn(https, 'request').mockImplementation(((_url: URL, _opts: unknown, callback: (res: unknown) => void) => {
+      const req = new EventEmitter() as EventEmitter & { end: () => void };
+      req.end = () => callback({ statusCode: 302, headers: { location: `${base}/json` }, resume: () => undefined });
+      return req;
+    }) as never);
+    try {
+      await expect(httpGet('https://registry.example/pkg')).rejects.toThrow('refused a redirect from HTTPS to http (registry.example)');
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it('returns error statuses instead of throwing', async () => {

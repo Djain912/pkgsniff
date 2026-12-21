@@ -71,6 +71,10 @@ function get(url: URL, init: HttpInit, redirects: number, body?: string): Promis
         } catch (err) {
           return reject(err);
         }
+        // A registry answer that came over HTTPS must not continue over plain HTTP, where anyone on the path can change it.
+        if (url.protocol === 'https:' && next.protocol !== 'https:') {
+          return reject(new Error(`refused a redirect from HTTPS to ${next.protocol.replace(/:$/, '')} (${url.host})`));
+        }
         get(next, init, redirects + 1).then(resolve, reject);
         return;
       }

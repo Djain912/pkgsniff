@@ -9,8 +9,8 @@ import type { CheckId, Client, PackageRequest } from '../types.js';
 import { addedArtifacts, artifactsIn, buildFileKind, type BuildFileKind, type Declared } from './build-files.js';
 import type { HookOutcome } from './claude.js';
 import { hookChecks } from './hook-config.js';
-import { addedDependencies, manifestKind, type ManifestDependency } from './manifests.js';
-import { ASK_THE_USER, SETTINGS_FILE } from './prefilter.js';
+import { addedDependencies, manifestKind, sourcesAdded, type ManifestDependency, type ManifestKind } from './manifests.js';
+import { ASK_THE_USER, CLAUDE_SETTINGS, SETTINGS_FILE } from './prefilter.js';
 
 interface TextEdit {
   old_string?: unknown;
@@ -136,16 +136,20 @@ function replay(event: EditEvent, read: (file: string) => string): { before: str
   return after === undefined ? { before } : { before, after };
 }
 
-/** Dependencies an edit adds to package.json, pyproject.toml, requirements*.txt, Pipfile or Cargo.toml. */
-export function dependenciesAdded(event: EditEvent, read: (file: string) => string): ManifestDependency[] {
+/** What an edit adds to package.json, pyproject.toml, requirements*.txt, Pipfile or Cargo.toml, as `added` reads it. */
+function manifestAdded<T>(event: EditEvent, read: (file: string) => string, added: (before: string, after: string, kind: ManifestKind) => T[]): T[] {
   const file = event.tool_input?.file_path;
   if (typeof file !== 'string') return [];
   const kind = manifestKind(file);
   if (!kind) return [];
   const { before, after } = replay(event, read);
   // An edit whose old text isn't in the file fails in Claude Code itself, so nothing is added.
-  return after === undefined ? [] : addedDependencies(before, after, kind);
+  return after === undefined ? [] : added(before, after, kind);
 }
+
+/** Registry dependencies an edit adds to a manifest. */
+export const dependenciesAdded = (event: EditEvent, read: (file: string) => string): ManifestDependency[] =>
+  manifestAdded(event, read, addedDependencies);
 
 const CHECK_CLIENT: Record<ManifestDependency['ecosystem'], Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo' };
 
@@ -191,6 +195,16 @@ export async function decideManifestEdit(event: EditEvent, deps: ManifestHookDep
   const file = event.tool_input?.file_path as string;
   const cwd = typeof event.cwd === 'string' ? event.cwd : path.dirname(file);
   if (!deps.checks(cwd).has('hook-manifest-edits')) return { exitCode: 0, stderr: '' };
+  const sources = manifestAdded(event, deps.read, sourcesAdded);
+  if (sources.length > 0) {
+    const lines = [`pkgsniff blocked this edit to ${path.basename(file)}: it adds a package source pkgsniff can't check.`, ''];
+    lines.push(...sources.map((s) => `  ${s}`), '');
+    lines.push(
+      'pkgsniff checks packages from the registry by name. A URL, a git repository or another index can hold anything, ' +
+        'so adding one is for the user to decide: ask them, and do not do it another way.',
+    );
+    return { exitCode: 2, stderr: lines.join('\n') };
+  }
   const added = dependenciesAdded(event, deps.read);
   if (added.length === 0) return { exitCode: 0, stderr: '' };
 
@@ -221,14 +235,55 @@ export async function decideManifestEdit(event: EditEvent, deps: ManifestHookDep
   return { exitCode: 2, stderr: lines.join('\n') };
 }
 
+/**
+ * What in a Claude Code settings file keeps the pkgsniff hook running: each hook entry that runs
+ * pkgsniff, the pkgsniff plugin turned on, and hooks not turned off as a whole. Text that isn't a
+ * JSON object keeps nothing.
+ */
+function hookProtections(text: string): Set<string> {
+  const out = new Set<string>();
+  let doc: unknown = {};
+  try {
+    if (text.trim() !== '') doc = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    return out;
+  }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return out;
+  const settings = doc as { disableAllHooks?: unknown; enabledPlugins?: unknown; hooks?: { PreToolUse?: unknown } };
+  if (settings.disableAllHooks !== true) out.add('hooks on');
+  if (typeof settings.enabledPlugins === 'object' && settings.enabledPlugins !== null) {
+    for (const [id, on] of Object.entries(settings.enabledPlugins)) if (on === true && id.startsWith('pkgsniff@')) out.add(`plugin ${id}`);
+  }
+  for (const group of Array.isArray(settings.hooks?.PreToolUse) ? settings.hooks.PreToolUse : []) {
+    const g = group as { matcher?: unknown; hooks?: unknown } | null;
+    for (const hook of Array.isArray(g?.hooks) ? g.hooks : []) {
+      const command = (hook as { command?: unknown } | null)?.command;
+      if (typeof command === 'string' && /\bpkgsniff\b/.test(command)) out.add(`hook ${String(g?.matcher)} ${command}`);
+    }
+  }
+  return out;
+}
+
+/** Blocks an edit to Claude Code's settings that takes away anything that keeps the pkgsniff hook running. */
+function decideClaudeSettingsEdit(event: EditEvent, file: string, read: (file: string) => string): HookOutcome {
+  const { before, after } = replay(event, read);
+  if (after === undefined) return { exitCode: 0, stderr: '' }; // Claude Code rejects the edit itself
+  const kept = hookProtections(after);
+  if ([...hookProtections(before)].every((p) => kept.has(p))) return { exitCode: 0, stderr: '' };
+  return {
+    exitCode: 2,
+    stderr: `pkgsniff blocked this edit to ${path.basename(file)}: it turns off the pkgsniff hook in Claude Code's settings.\n\n${ASK_THE_USER}`,
+  };
+}
+
 /** Blocks edits to pkgsniff's settings, and to the registry or index npm and pip install from. */
 function decideSettingsEdit(event: EditEvent, file: string): HookOutcome {
   const input = event.tool_input ?? {};
   const edits = Array.isArray(input.edits) ? (input.edits as Array<TextEdit | null>).map((e) => e?.new_string) : [];
   const added = [input.content, input.new_string, ...edits].filter((t): t is string => typeof t === 'string').join('\n');
-  const packageManagerConfig = /^(?:\.npmrc|pip\.(?:conf|ini))$/i.test(path.basename(file));
-  // .npmrc and pip.conf hold other settings too; only a registry or index is pkgsniff's business.
-  if (packageManagerConfig && !/registry|index/i.test(added)) return { exitCode: 0, stderr: '' };
+  const packageManagerConfig = !/\.pkgsniff\.json$|[\\/]pkgsniff[\\/](?:config|trusted)\.json$/i.test(file);
+  // Package-manager config holds other settings too; only where packages come from is pkgsniff's business.
+  if (packageManagerConfig && !/registry|index|replace-with|find-links|\[source/i.test(added)) return { exitCode: 0, stderr: '' };
   const what = packageManagerConfig ? 'it changes the registry packages are installed from' : "it changes pkgsniff's settings";
   return { exitCode: 2, stderr: `pkgsniff blocked this edit to ${path.basename(file)}: ${what}.\n\n${ASK_THE_USER}` };
 }
@@ -236,6 +291,7 @@ function decideSettingsEdit(event: EditEvent, file: string): HookOutcome {
 export async function decideEdit(event: EditEvent, deps: EditHookDeps = defaultDeps): Promise<HookOutcome> {
   const target = event.tool_input?.file_path;
   if (typeof target === 'string' && SETTINGS_FILE.test(target)) return decideSettingsEdit(event, target);
+  if (typeof target === 'string' && CLAUDE_SETTINGS.test(target)) return decideClaudeSettingsEdit(event, target, deps.read);
   if (typeof target === 'string' && !buildFileKind(target) && manifestKind(target)) return decideManifestEdit(event);
   const added = artifactsAdded(event, deps.read, deps.privateGroups);
   if (added.length === 0) return { exitCode: 0, stderr: '' };

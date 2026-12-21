@@ -2,7 +2,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { trustProjectConfig } from '../src/config.js';
 import { parseArgs } from '../src/args.js';
 import { LEGACY_VERSIONS, McpServer, serveStdio, type Tool } from '../src/mcp/server.js';
 import { createServer, TOOLS } from '../src/mcp/tools.js';
@@ -167,7 +168,10 @@ describe('pkgsniff mcp tools', () => {
   it("lists the checks with the project's own settings", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'pkgsniff-mcp-'));
     writeFileSync(path.join(dir, '.pkgsniff.json'), JSON.stringify({ checks: { vulnerabilities: true, popularity: false } }));
+    vi.stubEnv('PKGSNIFF_CONFIG', path.join(dir, 'user', 'config.json'));
+    trustProjectConfig(path.join(dir, '.pkgsniff.json'));
     const r = (await call('list_checks', { projectDir: dir })).result;
+    vi.unstubAllEnvs();
     expect(r.isError).toBe(false);
     expect(r.content[0].text).toMatch(/pkgsniff checks: \d+ of \d+ on/);
     const byId = Object.fromEntries(r.structuredContent.checks.map((c: { id: string; on: boolean }) => [c.id, c.on]));

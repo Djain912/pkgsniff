@@ -5,12 +5,20 @@ import { checkPackages } from './guard.js';
 import type { ChangeAction } from './init/init.js';
 import { formatCommand, runCommand } from './install.js';
 import { renderReport, toJson } from './report.js';
+import { untrustedNote } from './config.js';
 import { adapterFor, configFor, lookupContext, policyFor } from './setup.js';
 import { CLIENTS, ecosystemOf, UsageError, type Client, type Command } from './types.js';
 import { VERSION } from './version.js';
 
 const out = (text: string) => process.stdout.write(`${text}\n`);
 const err = (text: string) => process.stderr.write(`${text}\n`);
+
+function configWithNote(cwd: string, options: Parameters<typeof configFor>[1]): ReturnType<typeof configFor> {
+  const config = configFor(cwd, options);
+  const note = untrustedNote(config.untrusted);
+  if (note) err(note);
+  return config;
+}
 const usage = (client: Client) =>
   `pkgsniff ${CLIENTS[client].display} ${CLIENTS[client].addVerb} ${CLIENTS[client].ecosystem === 'maven' ? '<groupId:artifactId>' : '<package>'}`;
 
@@ -120,7 +128,7 @@ export async function main(argv: string[]): Promise<number> {
   const client = chooseClient(parsed.client, cwd);
   const ecosystem = ecosystemOf(client);
   const { specs, passthrough, registry } = splitArgs(parsed.command, client, parsed.args);
-  const config = configFor(cwd, options);
+  const config = configWithNote(cwd, options);
   const adapter = await adapterFor(client, cwd, passthrough);
   const requests = specs.map((spec) => adapter.parseSpec(spec));
   // With --json, stdout carries only the JSON report.
@@ -191,7 +199,7 @@ async function runTool(parsed: Extract<ParsedArgs, { command: 'run' }>): Promise
     }
     return runCommands([plan.local.command], options.json);
   }
-  const config = configFor(cwd, options);
+  const config = configWithNote(cwd, options);
   const adapter = await adapterFor(plan.client, cwd);
   const requests = plan.specs.map((spec) => adapter.parseSpec(spec));
   const ctx = lookupContext(adapter.ecosystem, policyFor(options, config), { cwd, noCache: options.noCache });

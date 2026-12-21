@@ -5,6 +5,7 @@
 import { crateKey, parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parseVersion } from '../adapters/pep440.js';
+import { isRequirementsFile, REMOTE_SOURCE, sourceFlagProblem } from '../args.js';
 import { normalizePypiName, parsePypiSpec } from '../adapters/pypi.js';
 import { parseToml, tableAt, type TomlTable, type TomlValue } from '../toml.js';
 
@@ -28,9 +29,7 @@ export function manifestKind(filePath: string): ManifestKind | undefined {
   if (base === 'pyproject.toml') return 'pyproject';
   if (base === 'pipfile') return 'pipfile';
   if (base === 'cargo.toml') return 'cargo';
-  if (/^requirements.*\.(?:txt|in)$/.test(base)) return 'requirements';
-  if (parts.at(-2) === 'requirements' && /\.(?:txt|in)$/.test(base)) return 'requirements';
-  return undefined;
+  return isRequirementsFile(filePath) ? 'requirements' : undefined;
 }
 
 /** The first candidate `parse` accepts. */
@@ -142,7 +141,8 @@ function pep508Dependency(text: string): ManifestDependency | undefined {
   return pypiDependency(m[1]!, extrasOf(m[2]), spec, spec.replace(/\s+/g, ''));
 }
 
-function requirementsDependencies(text: string): ManifestDependency[] {
+/** A requirements file's lines as pip reads them, comments removed, each split into words. */
+function requirementLines(text: string): string[][] {
   // A backslash at the end of a line continues it (long --hash lists), except on comment lines, as pip reads them.
   const lines: string[] = [];
   let pending = '';
@@ -157,10 +157,12 @@ function requirementsDependencies(text: string): ManifestDependency[] {
     pending = '';
   }
   if (pending) lines.push(pending);
+  return lines.map((line) => line.replace(/(?:^|\s)#.*$/, '').trim().split(/\s+/)).filter((t) => t[0] !== '');
+}
 
+function requirementsDependencies(text: string): ManifestDependency[] {
   const out: ManifestDependency[] = [];
-  for (const line of lines) {
-    const tokens = line.replace(/(?:^|\s)#.*$/, '').trim().split(/\s+/);
+  for (const tokens of requirementLines(text)) {
     // Options start at the first token beginning with "-": a whole option line (-r, -e, --index-url, ...)
     // or per-requirement options after the requirement (--hash=..., --config-settings ...).
     const options = tokens.findIndex((t) => t.startsWith('-'));
@@ -321,9 +323,8 @@ function crateDependency(key: string, value: TomlValue): ManifestDependency | un
   return raw === undefined ? undefined : { ecosystem: 'crates', name, spec, raw };
 }
 
-function cargoDependencies(text: string): ManifestDependency[] | undefined {
-  const doc = toml(text);
-  if (!doc) return undefined;
+/** Every dependency table of a Cargo.toml, target-specific and [workspace.dependencies] included. */
+function cargoTables(doc: TomlTable): Array<TomlTable | undefined> {
   const tables: Array<TomlTable | undefined> = [];
   const sections = (parent: TomlTable | undefined) => {
     for (const section of CARGO_SECTIONS) tables.push(tableAt(parent, section));
@@ -332,9 +333,14 @@ function cargoDependencies(text: string): ManifestDependency[] | undefined {
   // [target.'cfg(windows)'.dependencies] and [target.x86_64-pc-windows-msvc.dev-dependencies]
   for (const target of Object.values(tableAt(doc, 'target') ?? {})) if (isTable(target)) sections(target);
   tables.push(tableAt(tableAt(doc, 'workspace'), 'dependencies'));
+  return tables;
+}
 
+function cargoDependencies(text: string): ManifestDependency[] | undefined {
+  const doc = toml(text);
+  if (!doc) return undefined;
   const out: ManifestDependency[] = [];
-  for (const table of tables) {
+  for (const table of cargoTables(doc)) {
     // [dependencies.serde] is the same table as serde = { ... } under [dependencies].
     for (const [key, value] of Object.entries(table ?? {})) {
       const d = crateDependency(key, value);
@@ -342,6 +348,102 @@ function cargoDependencies(text: string): ManifestDependency[] | undefined {
     }
   }
   return out;
+}
+
+// --- package sources pkgsniff can't check ------------------------------------------------------
+
+/** npm's GitHub shorthand, "user/repo" or "user/repo#ref". */
+const NPM_SHORTHAND = /^[^@./\\:][^:]*\/[^/]+$/;
+/** pip options that point at another index, or at a folder or page of files. */
+const PIP_INDEX_OPTION = /^(?:-i|--index-url|--extra-index-url|-f|--find-links)(?:=|$)|^-[if]\S/;
+/** PyPI itself, the index pkgsniff checks; TestPyPI and look-alike hosts are not it. */
+const isPypi = (url: unknown): boolean => typeof url === 'string' && /^https:\/\/pypi\.org(?:\/|$)/i.test(url);
+
+/**
+ * The dependencies and package indexes a manifest names that pkgsniff can't check: URLs, git
+ * repositories, other indexes, and requirements files the hook doesn't watch. Local paths and
+ * registries named in the user's own config are left out. Undefined when the text can't be parsed.
+ */
+export function sourcesIn(text: string, kind: ManifestKind): string[] | undefined {
+  const out: string[] = [];
+  const remote = (label: string, spec: unknown) => {
+    if (typeof spec === 'string' && REMOTE_SOURCE.test(spec)) out.push(`${label} = ${spec}`);
+  };
+  const tableKeys = (label: string, value: TomlValue | undefined, keys: string[]) => {
+    if (isTable(value) && keys.some((k) => k in value)) out.push(`${label} = ${JSON.stringify(value)}`);
+  };
+  if (kind === 'package.json') {
+    let doc: unknown;
+    try {
+      doc = JSON.parse(text.replace(/^\uFEFF/, ''));
+    } catch {
+      return undefined;
+    }
+    if (!isObject(doc)) return undefined;
+    for (const section of NPM_SECTIONS) {
+      for (const [name, spec] of Object.entries(isObject(doc[section]) ? doc[section] : {})) {
+        if (typeof spec === 'string' && (REMOTE_SOURCE.test(spec) || NPM_SHORTHAND.test(spec.trim()))) out.push(`${name}: ${spec}`);
+      }
+    }
+    return out;
+  }
+  if (kind === 'requirements') {
+    for (const tokens of requirementLines(text)) {
+      const line = tokens.join(' ');
+      if (tokens[0]!.startsWith('-')) {
+        if (PIP_INDEX_OPTION.test(tokens[0]!) || sourceFlagProblem('pip', tokens)) out.push(line);
+      } else if (REMOTE_SOURCE.test(line)) out.push(line);
+    }
+    return out;
+  }
+  const doc = toml(text);
+  if (!doc) return undefined;
+  if (kind === 'pyproject') {
+    const project = tableAt(doc, 'project');
+    const tool = tableAt(doc, 'tool');
+    const uv = tableAt(tool, 'uv');
+    const poetry = tableAt(tool, 'poetry');
+    const lists = [project?.dependencies, ...Object.values(tableAt(project, 'optional-dependencies') ?? {})];
+    lists.push(...Object.values(tableAt(doc, 'dependency-groups') ?? {}), uv?.['dev-dependencies']);
+    for (const list of lists) if (Array.isArray(list)) for (const item of list) remote('dependency', item);
+    for (const key of ['index-url', 'extra-index-url', 'find-links']) {
+      for (const url of [uv?.[key]].flat()) if (url !== undefined && !isPypi(url)) out.push(`tool.uv.${key} = ${String(url)}`);
+    }
+    const indexes = [uv?.index, poetry?.source, tableAt(tool, 'pdm')?.source].flat();
+    for (const index of indexes) if (isTable(index) && !isPypi(index.url)) out.push(`index = ${String(index.url)}`);
+    for (const [name, value] of Object.entries(tableAt(uv, 'sources') ?? {})) {
+      for (const v of [value].flat()) tableKeys(`tool.uv.sources.${name}`, v, ['git', 'url', 'index']);
+    }
+    const poetryTables = [tableAt(poetry, 'dependencies'), tableAt(poetry, 'dev-dependencies')];
+    for (const group of Object.values(tableAt(poetry, 'group') ?? {})) if (isTable(group)) poetryTables.push(tableAt(group, 'dependencies'));
+    for (const table of poetryTables) {
+      for (const [name, value] of Object.entries(table ?? {})) for (const v of [value].flat()) tableKeys(name, v, ['git', 'url', 'source']);
+    }
+    return out;
+  }
+  if (kind === 'pipfile') {
+    for (const source of Array.isArray(doc.source) ? doc.source : []) {
+      if (isTable(source) && !isPypi(source.url)) out.push(`[[source]] url = ${String(source.url)}`);
+    }
+    for (const [category, table] of Object.entries(doc)) {
+      if (PIPFILE_NOT_PACKAGES.has(category) || !isTable(table)) continue;
+      for (const [name, value] of Object.entries(table)) {
+        tableKeys(name, value, ['git', 'hg', 'svn', 'bzr']);
+        if (isTable(value)) remote(name, value.file);
+      }
+    }
+    return out;
+  }
+  for (const deps of cargoTables(doc)) {
+    for (const [name, value] of Object.entries(deps ?? {})) tableKeys(name, value, ['git', 'registry-index']);
+  }
+  return out;
+}
+
+/** Sources `after` names that `before` doesn't; unparseable `after` gives []. */
+export function sourcesAdded(before: string, after: string, kind: ManifestKind): string[] {
+  const old = new Set(sourcesIn(before, kind) ?? []);
+  return (sourcesIn(after, kind) ?? []).filter((s) => !old.has(s));
 }
 
 // --- what an edit adds -------------------------------------------------------------------------

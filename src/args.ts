@@ -41,7 +41,7 @@ export type ParsedArgs =
   | { command: 'init'; targets: InitTarget[]; hook: HookPlacement; options: Options }
   | { command: 'hook'; agent: 'claude' }
   | { command: 'cache'; action: 'clear' | 'dir' }
-  | { command: 'checks'; action: 'list' | 'enable' | 'disable' | 'reset'; ids: string[]; global: boolean; options: Options }
+  | { command: 'checks'; action: 'list' | 'enable' | 'disable' | 'reset' | 'trust'; ids: string[]; global: boolean; options: Options }
   | { command: 'audit'; paths: string[]; options: Options }
   | { command: 'mcp' }
   | { command: 'ci'; base?: string; all: boolean; audit: boolean; options: Options }
@@ -68,6 +68,7 @@ Usage
   pkgsniff checks                         List the checks, which are on, and why
   pkgsniff checks enable|disable <id...>  Turn checks on or off for this project (--global: for you)
   pkgsniff checks reset [id...]           Back to the defaults
+  pkgsniff checks trust                   Let this project's .pkgsniff.json turn checks off (after you read it)
   pkgsniff init                           Set up AI agents in this project to install through pkgsniff
   pkgsniff mcp                            Run as an MCP server (stdin/stdout) for Cursor, VS Code, Claude and other agents
   pkgsniff ci --base <commit>             For CI: check the dependencies added since <commit>, and audit the lockfiles
@@ -263,6 +264,44 @@ const CLIENT_REJECTED_FLAGS: Partial<Record<Client, Record<string, string>>> = {
   pipenv: { '-i': 'pkgsniff checks one index; another index can serve a different package under the same name. Use --pypi-mirror for a PyPI mirror.' },
 };
 
+/** A package from a URL or a git repository (or npm's github:, gitlab: and git@ forms): pkgsniff can't check it. */
+export const REMOTE_SOURCE = /:\/\/|^(?:git\+|git@|git:|github:|gitlab:|bitbucket:|gist:)/i;
+
+/** The requirements files the hook checks when they change; hook/manifests.ts reads the same names. */
+export function isRequirementsFile(file: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(file)) return false; // pip reads "-r https://..." too
+  const parts = file.toLowerCase().split(/[\\/]/);
+  const base = parts.at(-1) ?? '';
+  return /^requirements.*\.(?:txt|in)$/.test(base) || (parts.at(-2) === 'requirements' && /\.(?:txt|in)$/.test(base));
+}
+
+/** pip, uv and pipenv flags that install what a file lists, or an editable project from wherever it points. */
+const REQUIREMENT_FLAGS = ['-r', '--requirement', '--requirements'];
+const EDITABLE_FLAGS = ['-e', '--editable'];
+
+/** Why a pip, uv or pipenv flag installs packages pkgsniff can't check, if it does. */
+function sourceProblem(client: Client, flag: string, value: string): string | undefined {
+  if (ecosystemOf(client) !== 'pypi') return undefined;
+  if (REQUIREMENT_FLAGS.includes(flag) && !isRequirementsFile(value)) {
+    return `${flag} ${value} installs a list of packages pkgsniff hasn't checked (it checks requirements*.txt files when they change)`;
+  }
+  if (EDITABLE_FLAGS.includes(flag) && REMOTE_SOURCE.test(value)) return `${flag} ${value} installs from a URL or git repository`;
+  return undefined;
+}
+
+/** The first flag in `args` (a pip, uv or pipenv command line) that installs packages pkgsniff can't check, and why. */
+export function sourceFlagProblem(client: Client, args: readonly string[]): string | undefined {
+  const valueFlags = VALUE_FLAGS[client];
+  for (let j = 0; j < args.length; j++) {
+    if (!args[j]!.startsWith('-')) continue;
+    const read = readFlag(client, args[j]!, { value: valueFlags, sensitive: [...REQUIREMENT_FLAGS, ...EDITABLE_FLAGS] });
+    const value = read.value ?? (valueFlags.has(read.flag) ? args[++j] : undefined);
+    const problem = value === undefined ? undefined : sourceProblem(client, read.flag, value);
+    if (problem) return problem;
+  }
+  return undefined;
+}
+
 /** Clients whose parsers accept a long option abbreviated (pip's optparse, npm's nopt, pipenv's argparse): --reg means --registry. */
 const ABBREVIATING_CLIENTS: ReadonlySet<Client> = new Set(['pip', 'npm', 'pnpm', 'pipenv']);
 
@@ -407,14 +446,17 @@ function parseChecksCommand(rest: string[], options: Options): ParsedArgs {
     else words.push(arg);
   }
   const action = words[0] ?? 'list';
-  if (action !== 'list' && action !== 'enable' && action !== 'disable' && action !== 'reset') {
-    throw new UsageError(`Unknown checks command "${action}". Use: pkgsniff checks [list | enable <id...> | disable <id...> | reset [id...]]`);
+  if (action !== 'list' && action !== 'enable' && action !== 'disable' && action !== 'reset' && action !== 'trust') {
+    throw new UsageError(
+      `Unknown checks command "${action}". Use: pkgsniff checks [list | enable <id...> | disable <id...> | reset [id...] | trust]`,
+    );
   }
   const ids = words.slice(1);
   if ((action === 'enable' || action === 'disable') && ids.length === 0) {
     throw new UsageError(`Name the checks to ${action}, e.g. pkgsniff checks ${action} vulnerabilities. Run "pkgsniff checks" to see them.`);
   }
   if (action === 'list' && ids.length > 0) throw new UsageError('Usage: pkgsniff checks');
+  if (action === 'trust' && (ids.length > 0 || global)) throw new UsageError('Usage: pkgsniff checks trust (in the project folder)');
   return { command: 'checks', action, ids, global, options };
 }
 
@@ -532,7 +574,10 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
       specs.push(arg);
       continue;
     }
-    const read = readFlag(client, arg, { value: valueFlags, sensitive: [...Object.keys(rejectedFlags), ...registryFlags] });
+    const read = readFlag(client, arg, {
+      value: valueFlags,
+      sensitive: [...Object.keys(rejectedFlags), ...registryFlags, ...REQUIREMENT_FLAGS, ...EDITABLE_FLAGS],
+    });
     const flag = read.flag;
     const rejected = rejectedFlags[flag];
     if (rejected) {
@@ -558,6 +603,8 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
     }
     if (registryFlags.includes(flag)) registry = value;
     if (versionFlag) crateVersion = value;
+    const problem = value === undefined ? undefined : sourceProblem(client, flag, value);
+    if (problem) throw new UsageError(`${problem}. Name the packages instead, so pkgsniff checks them.`);
     if (crates && flag === '--registry' && value !== 'crates-io') {
       throw new UsageError(
         `--registry ${value} is not supported. pkgsniff checks crates.io; another registry can serve a different crate under the same name.`,

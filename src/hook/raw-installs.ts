@@ -1,20 +1,24 @@
 import { parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parsePypiSpec } from '../adapters/pypi.js';
-import { runToolAt, VALUE_FLAGS, type RunTool } from '../args.js';
+import { REMOTE_SOURCE, runToolAt, sourceFlagProblem, VALUE_FLAGS, type RunTool } from '../args.js';
 import { planRun, readCreate, runsNpmPackage } from '../run-tools.js';
 import { CLIENTS, ecosystemOf, type Client, type PackageRequest } from '../types.js';
 
 /** A package install, one-off tool run or update in a shell command that bypasses pkgsniff. */
 export interface RawInstall {
-  /** install: adds packages; run: downloads and runs a tool (npx, uvx); update: moves dependencies to newer versions. */
-  kind: 'install' | 'run' | 'update';
+  /**
+   * install: adds packages; run: downloads and runs a tool (npx, uvx); update: moves dependencies to newer
+   * versions; source: installs from a URL, git or a file pkgsniff can't check (no suggestion, `why` says why).
+   */
+  kind: 'install' | 'run' | 'update' | 'source';
   client: Client;
   /** The offending part of the command, re-joined. */
   segment: string;
   packages: string[];
   /** The pkgsniff command to run instead. */
   suggestion: string;
+  why?: string;
 }
 
 export type HookShell = 'bash' | 'powershell';
@@ -62,18 +66,35 @@ const ADD_COMMANDS: Record<Client, ReadonlySet<string>> = {
   gradle: new Set(),
 };
 
-/** cargo flags that take crates from somewhere other than crates.io, which pkgsniff doesn't check. */
-const CARGO_OTHER_SOURCES = new Set(['--git', '--path', '--index', '--base']);
-
-function cargoOtherSource(flags: string[]): boolean {
+/**
+ * Where cargo takes crates from when not from crates.io; pkgsniff checks neither: "remote" (a git repository or
+ * an index URL) or "yours" (a local folder, or a registry named in your own Cargo config).
+ */
+function cargoOtherSource(flags: string[]): 'remote' | 'yours' | undefined {
+  let found: 'yours' | undefined;
   for (let k = 0; k < flags.length; k++) {
     const flag = flags[k]!;
     const eq = flag.indexOf('=');
     const name = eq === -1 ? flag : flag.slice(0, eq);
-    if (CARGO_OTHER_SOURCES.has(name)) return true;
-    if (name === '--registry' && (eq === -1 ? flags[k + 1] : flag.slice(eq + 1)) !== 'crates-io') return true;
+    if (name === '--git' || name === '--index') return 'remote';
+    if (name === '--path' || name === '--base') found = 'yours';
+    if (name === '--registry' && (eq === -1 ? flags[k + 1] : flag.slice(eq + 1)) !== 'crates-io') found = 'yours';
   }
-  return false;
+  return found;
+}
+
+/** Local folders and files: the user's own code, installed as it is. */
+const LOCAL_SOURCE = /^(?:\.{1,2}(?:[\\/]|$)|[\\/~]|[A-Za-z]:[\\/]|(?:file|link|portal|workspace):)|@(?:file|link|portal|workspace):/i;
+/** npm's GitHub shorthand, user/repo. */
+const NPM_SHORTHAND = /^[^@\s][^/\s]*\/[^/\s]+$/;
+
+/** Why an install takes a package from somewhere pkgsniff can't check, if it does: a URL, git, or a list it hasn't checked. */
+function unverifiableSource(client: Client, rest: string[], flags: string[], positional: string[]): string | undefined {
+  const ecosystem = ecosystemOf(client);
+  const remote = positional.find((p) => !LOCAL_SOURCE.test(p) && (REMOTE_SOURCE.test(p) || (ecosystem === 'npm' && NPM_SHORTHAND.test(p))));
+  if (remote) return `${remote} is not from the registry`;
+  if (ecosystem === 'crates') return cargoOtherSource(flags) === 'remote' ? 'it takes the crate from outside crates.io' : undefined;
+  return sourceFlagProblem(client, rest);
 }
 
 /** Programs that run the command after them, possibly after options of their own (sudo -u bob npm install x). */
@@ -261,7 +282,7 @@ function identify(program: string, rest: string[]): { client: Client; rest: stri
     // cargo +nightly add x: the toolchain comes first.
     const args = rest[0]?.startsWith('+') ? rest.slice(1) : rest;
     const { flags, positional } = splitWords(args, VALUE_FLAGS.cargo);
-    if (cargoOtherSource(flags)) return undefined;
+    if (cargoOtherSource(flags) === 'yours') return undefined;
     if (positional[0] === 'add') return { client: 'cargo', rest: args };
     if (positional[0] === 'install') return { client: 'cargo-install', rest: args };
     return undefined;
@@ -403,8 +424,11 @@ function analyzeUvRunWith(words: string[], opts: RawInstallOptions): RawInstall 
   const runAt = positions[0]! + 1;
   const packages: string[] = [];
   let unknown = false;
+  let remote: string | undefined;
   const addPackages = (value: string) => {
-    packages.push(...value.split(',').map((v) => v.trim()).filter((v) => fromRegistry(v, parsePypiSpec, 'pypi')));
+    const values = value.split(',').map((v) => v.trim());
+    remote ??= values.find((v) => REMOTE_SOURCE.test(v));
+    packages.push(...values.filter((v) => fromRegistry(v, parsePypiSpec, 'pypi')));
   };
   // run's own options come before the command it runs.
   for (let k = runAt + 1; k < words.length; k++) {
@@ -416,6 +440,7 @@ function analyzeUvRunWith(words: string[], opts: RawInstallOptions): RawInstall 
       const flag = long[1]!;
       const value = (long[2] ?? words[++k] ?? '').replace(/^=/, '');
       if (flag === 'with-requirements') unknown = true;
+      else if (flag === 'with-editable' && REMOTE_SOURCE.test(value)) remote ??= value;
       else if (flag === 'with' || flag === 'with-executables-from') addPackages(value);
     } else if (short) {
       addPackages((short[1] || words[++k] || '').replace(/^=/, ''));
@@ -423,6 +448,7 @@ function analyzeUvRunWith(words: string[], opts: RawInstallOptions): RawInstall 
       k++; // another option's value, not a package
     }
   }
+  if (remote) return { kind: 'source', client: 'uv', segment: words.join(' '), packages: [], suggestion: '', why: `${remote} is not from the registry` };
   if (packages.length === 0 && !unknown) return undefined;
   const quote = (w: string) => shellWord(w, opts.shell);
   return {
@@ -575,6 +601,8 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
     sub = positional.shift();
   }
   if (sub === undefined || !ADD_COMMANDS[client].has(sub)) return undefined;
+  const why = unverifiableSource(client, found.rest, flags, positional);
+  if (why) return { kind: 'source', client, segment: words.slice(i).join(' '), packages: [], suggestion: '', why };
 
   const ecosystem = ecosystemOf(client);
   const parse =
@@ -607,10 +635,20 @@ export function findRawInstalls(command: string, opts: RawInstallOptions = {}): 
 
 /** Environment variables that turn checks off or change what pkgsniff trusts. */
 const SETTINGS_ENV = /PKGSNIFF_(?:DISABLE|CONFIG|CACHE_DIR|NPM_REGISTRY|PYPI_INDEX|MAVEN_PRIVATE_GROUPS)\b(?:\s*=|['"]\s*,)|\bsetx\s+PKGSNIFF_/i;
+/** Environment variables that point a package manager at another registry or index than the one pkgsniff checked. */
+const REGISTRY_ENV_NAMES =
+  'npm_config_(?:registry|userconfig|globalconfig)|PIP_(?:INDEX_URL|EXTRA_INDEX_URL|FIND_LINKS|CONFIG_FILE)|' +
+  'UV_(?:INDEX_URL|EXTRA_INDEX_URL|DEFAULT_INDEX|INDEX|FIND_LINKS|CONFIG_FILE)|CARGO_REGISTRIES_\\w+_INDEX|' +
+  'YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY';
+const REGISTRY_ENV = new RegExp(`\\b(?:${REGISTRY_ENV_NAMES})\\b(?:\\s*=|['"]\\s*,)|\\bsetx\\s+(?:${REGISTRY_ENV_NAMES})\\b`, 'i');
+/** Package-manager config files that can name the registry or index. */
+const REGISTRY_CONFIG_FILE = /\.npmrc|\.yarnrc|bunfig\.toml|pip\.(?:conf|ini)|uv\.toml|\.cargo[\\/]config/i;
+const CLAUDE_SETTINGS_FILE = /\.claude[\\/]settings(?:\.local)?\.json/i;
 /** pkgsniff options that turn checks off or check against another registry. */
 const LOOSENING_FLAG = /^(?:--disable|--relaxed|--registry|--index|--index-url|--default-index|--extra-index-url|--pypi-mirror|-i)(?:=|$)/;
-/** Shell ways of writing a file. */
-const WRITES_FILE = />|\btee\b|\bsed\b|\b(?:cp|mv|copy|move)\b|-(?:Content|Item)\b|Out-File/i;
+/** Shell ways of writing, replacing or deleting a file (not 2>/dev/null, sed -n or Get-Content, which only read). */
+const WRITES_FILE =
+  /(?<![\d&])>(?!&|\s*(?:\/dev\/null|\$null|nul)\b)|\btee\b|\bsed\b[^|;&]*\s-(?:[a-z]*i|-in-place)|\b(?:cp|mv|copy|move|rm|del|erase|unlink)\b|(?:Set|Add|Clear)-Content|(?:New|Remove|Move|Copy|Rename)-Item|Out-File/i;
 
 /**
  * Why a command loosens pkgsniff, if it does: it turns checks off, points pkgsniff or the
@@ -618,10 +656,14 @@ const WRITES_FILE = />|\btee\b|\bsed\b|\b(?:cp|mv|copy|move)\b|-(?:Content|Item)
  */
 export function loosensPkgsniff(command: string): string | undefined {
   if (SETTINGS_ENV.test(command)) return 'it sets an environment variable that changes what pkgsniff checks';
-  if (/\.pkgsniff\.json|pkgsniff[\\/]config\.json/i.test(command) && WRITES_FILE.test(command)) return "it rewrites pkgsniff's settings";
+  if (REGISTRY_ENV.test(command)) return 'it sets an environment variable that changes where packages are installed from';
+  if (/\.pkgsniff\.json|pkgsniff[\\/](?:config|trusted)\.json/i.test(command) && WRITES_FILE.test(command)) return "it rewrites pkgsniff's settings";
+  if (CLAUDE_SETTINGS_FILE.test(command) && WRITES_FILE.test(command)) return "it changes Claude Code's settings, which run the pkgsniff hook";
+  if (/\bclaude\s+plugins?\s+(?:disable|uninstall|remove|rm)\b.*pkgsniff/i.test(command)) return 'it turns the pkgsniff plugin off';
   if (
-    /registry|index-url/i.test(command) &&
-    (/\bconfig\s+set\b/i.test(command) || (/\.npmrc|pip\.(?:conf|ini)/i.test(command) && WRITES_FILE.test(command)))
+    (/registry|index|replace-with|find-links/i.test(command) &&
+      (/\bconfig\s+set\b/i.test(command) || (REGISTRY_CONFIG_FILE.test(command) && WRITES_FILE.test(command)))) ||
+    /\bpoetry\s+source\s+add\b/i.test(command)
   ) {
     return 'it changes the registry packages are installed from';
   }
@@ -629,7 +671,7 @@ export function loosensPkgsniff(command: string): string | undefined {
     const at = words.findIndex((w) => programNames(w).includes('pkgsniff'));
     if (at === -1) continue;
     const args = words.slice(at + 1);
-    if (args[0] === 'checks' && (args[1] === 'disable' || args[1] === 'reset')) return `it runs "pkgsniff checks ${args[1]}"`;
+    if (args[0] === 'checks' && (args[1] === 'disable' || args[1] === 'reset' || args[1] === 'trust')) return `it runs "pkgsniff checks ${args[1]}"`;
     const flag = args.find((a) => LOOSENING_FLAG.test(a));
     if (flag) return `it runs pkgsniff with ${flag.replace(/=.*/, '')}`;
   }

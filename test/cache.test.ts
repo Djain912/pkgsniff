@@ -57,6 +57,24 @@ describe('FileCache', () => {
   });
 });
 
+describe('registry keys that clash with Object.prototype', () => {
+  it('keeps "__proto__" and "constructor" as plain keys, and never takes them for versions or tags', () => {
+    const doc = JSON.parse(
+      JSON.stringify(packument({ name: 'odd', versions: [{ v: '1.0.0', at: daysAgo(400), dependencies: { constructor: '^1' } }] })),
+    );
+    doc.versions = JSON.parse(`{"__proto__": {"version": "x"}, "1.0.0": ${JSON.stringify(doc.versions['1.0.0'])}}`);
+    doc.time.constructor = daysAgo(1);
+    const slim = slimPackument(doc);
+    expect(Object.keys(slim.versions!)).toEqual(['__proto__', '1.0.0']);
+    expect(slim.versions!['1.0.0']!.deps).toEqual({ constructor: '^1' });
+    expect(Object.keys(slim.time!)).not.toContain('constructor');
+    for (const latest of ['constructor', 'toString', '__proto__']) {
+      expect(resolveNpmVersion({ ...slim, 'dist-tags': { latest } }, 'latest', NOW, 0)).toEqual({ reason: 'there is no "latest" tag' });
+    }
+    expect(resolveNpmVersion(slim, 'constructor', NOW, 0)).toEqual({ reason: 'there is no "constructor" tag' });
+  });
+});
+
 describe('slimPackument', () => {
   const full = packument({
     name: 'demo',

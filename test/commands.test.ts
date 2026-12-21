@@ -204,6 +204,8 @@ describe('choosing checks for a run', () => {
 
   it('reads .pkgsniff.json from the project, or a folder above it', async () => {
     file('.pkgsniff.json', { checks: { popularity: false } });
+    await run('checks', 'trust');
+    out = '';
     expect(await run('npm', 'check', 'quiet-lib')).toBe(0);
     expect(out).not.toContain('weekly downloads.');
     mkdirSync(join(dir, 'packages', 'web'), { recursive: true });
@@ -211,6 +213,36 @@ describe('choosing checks for a run', () => {
     out = '';
     expect(await run('npm', 'check', 'quiet-lib')).toBe(0);
     expect(out).not.toContain('weekly downloads.');
+  });
+
+  it("turns checks off from a project's .pkgsniff.json only once you trusted that content", async () => {
+    // A repo you just cloned can bring a .pkgsniff.json; the agent then runs the pkgsniff command the hook suggests.
+    file('.pkgsniff.json', { checks: { popularity: false, vulnerabilities: true } });
+    expect(await run('npm', 'check', 'quiet-lib')).toBe(0);
+    expect(out).toContain('Only 40 weekly downloads.');
+    expect(err).toContain('this project\'s .pkgsniff.json turns off popularity, which stays on until you trust the file');
+    out = '';
+    await run('checks');
+    expect(out).toMatch(/on +popularity/);
+    expect(out).toMatch(/on +vulnerabilities .*set by \.pkgsniff\.json/); // turning checks on needs no trust
+
+    expect(await run('checks', 'trust')).toBe(0);
+    expect(out).toContain(`Trusted ${join(dir, '.pkgsniff.json')}.`);
+    out = '';
+    err = '';
+    await run('npm', 'check', 'quiet-lib');
+    expect(out).not.toContain('weekly downloads.');
+    expect(err).not.toContain('trust');
+
+    // Changed content is untrusted again; line endings alone don't count as a change.
+    writeFileSync(join(dir, '.pkgsniff.json'), readFileSync(join(dir, '.pkgsniff.json'), 'utf8').replace(/\n/g, '\r\n'));
+    out = '';
+    await run('npm', 'check', 'quiet-lib');
+    expect(out).not.toContain('weekly downloads.');
+    file('.pkgsniff.json', { checks: { popularity: false, age: false } });
+    out = '';
+    await run('npm', 'check', 'quiet-lib');
+    expect(out).toContain('Only 40 weekly downloads.');
   });
 
   it('the user config, the project file, the environment and flags win in that order', async () => {
@@ -277,6 +309,20 @@ describe('pkgsniff checks', () => {
     expect(JSON.parse(readFileSync(join(dir, '.pkgsniff.json'), 'utf8'))).toEqual({ checks: { cooldown: false, vulnerabilities: true } });
     await run('checks', 'reset');
     expect(JSON.parse(readFileSync(join(dir, '.pkgsniff.json'), 'utf8'))).toEqual({});
+  });
+
+  it('keeps a file trusted when you change it, and untrusted when you had not trusted it', async () => {
+    await run('checks', 'disable', 'popularity');
+    out = '';
+    await run('checks');
+    expect(out).toMatch(/off +popularity/);
+    file('.pkgsniff.json', { checks: { age: false } });
+    await run('checks', 'disable', 'popularity');
+    out = '';
+    await run('checks');
+    expect(out).toMatch(/on +popularity/);
+    expect(out).toContain('turns off age, popularity, which stays on until you trust the file');
+    await expect(run('checks', 'trust', 'age')).rejects.toThrow(/Usage: pkgsniff checks trust/);
   });
 
   it('keeps private names when it rewrites the file', async () => {

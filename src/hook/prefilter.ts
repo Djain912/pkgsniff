@@ -23,10 +23,14 @@ export const ASK_THE_USER =
   "Turning checks off, installing from another registry or changing pkgsniff's settings is for the user to decide. " +
   "Ask them to do it themselves; don't do it another way.";
 
-/** pkgsniff's settings, and the files that say where npm and pip install from: only the user changes them. */
-export const SETTINGS_FILE = /(?:^|[\\/])(?:\.pkgsniff\.json|\.npmrc|pip\.(?:conf|ini))$|[\\/]pkgsniff[\\/]config\.json$/i;
-/** Commands that might loosen pkgsniff (hook/raw-installs.ts, loosensPkgsniff). */
-const MENTIONS_SETTINGS = /pkgsniff|npmrc|pip\.(?:conf|ini)|config\s+set/i;
+/** pkgsniff's settings, and the files that say where npm, yarn, bun, pip, uv and cargo install from: only the user changes them. */
+export const SETTINGS_FILE =
+  /(?:^|[\\/])(?:\.pkgsniff\.json|\.npmrc|\.yarnrc(?:\.yml)?|bunfig\.toml|uv\.toml|pip\.(?:conf|ini))$|[\\/]\.cargo[\\/]config(?:\.toml)?$|[\\/]pkgsniff[\\/](?:config|trusted)\.json$/i;
+/** Claude Code's settings files, which run the pkgsniff hook. */
+export const CLAUDE_SETTINGS = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
+/** Commands that might loosen pkgsniff (hook/raw-installs.ts, loosensPkgsniff). Quotes and backslashes are gone by now. */
+const MENTIONS_SETTINGS =
+  /pkgsniff|npmrc|yarnrc|bunfig|pip\.(?:conf|ini)|uv\.toml|\.cargo|config\s+set|source\s+add|npm_config_|(?:pip|uv)_(?:index|extra|default|find|config)|cargo_registr|yarn_npm|bun_config|\.claude|claude\s+plugin/i;
 const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|pyproject\.toml|requirements|pipfile|cargo\.toml/i;
 
 /**
@@ -51,12 +55,14 @@ export function hookRoute(input: string): 'command' | 'edit' | undefined {
   } catch {
     // The full hook reports the bad input. Pass it on only if it could be a command.
     const raw = unquote(input);
-    return PACKAGE_MANAGER.test(raw) || MENTIONS_SETTINGS.test(raw) ? 'command' : MENTIONS_BUILD_FILE.test(raw) ? 'edit' : undefined;
+    return PACKAGE_MANAGER.test(raw) || MENTIONS_SETTINGS.test(raw) || MENTIONS_BUILD_FILE.test(raw) ? 'command' : undefined;
   }
   const toolInput = event?.tool_input;
   if (typeof event?.tool_name === 'string' && EDIT_TOOLS.has(event.tool_name)) {
     const file = toolInput?.file_path;
-    return typeof file === 'string' && (BUILD_FILE.test(file) || MANIFEST_FILE.test(file) || SETTINGS_FILE.test(file)) ? 'edit' : undefined;
+    return typeof file === 'string' && [BUILD_FILE, MANIFEST_FILE, SETTINGS_FILE, CLAUDE_SETTINGS].some((re) => re.test(file))
+      ? 'edit'
+      : undefined;
   }
   const command = toolInput?.command;
   if (typeof command !== 'string') return undefined;

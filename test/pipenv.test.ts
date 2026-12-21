@@ -101,7 +101,7 @@ describe('the hook and raw pipenv commands', () => {
     'pipenv install -e .',
     'pipenv install -r requirements.txt',
     'pipenv install ./dist/mylib-1.0-py3-none-any.whl',
-    'pipenv install git+https://github.com/psf/requests.git',
+    'pipenv install -r requirements/dev.txt',
     'pipenv sync',
     'pipenv lock',
     'pipenv run pytest',

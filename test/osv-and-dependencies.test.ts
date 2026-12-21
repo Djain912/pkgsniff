@@ -149,6 +149,25 @@ describe('dependencies', () => {
     expect(finding.message).toMatch(/^Dependency "flatmap-thing@\^1" \(new in this version\): First published 3 days ago/);
   });
 
+  it('blocks a new dependency it could not check because of an unexpected error', async () => {
+    const routes = {
+      ...pkg('event-thing', [{ v: '3.3.5', deps: { through: '^2' } }, { v: '3.3.6', deps: { through: '^2', 'odd-dep': '^1' } }]),
+      ...pkg('through', [{ v: '2.3.8' }]),
+    };
+    const adapter = {
+      ...npmAdapter,
+      lookup: (req: Parameters<typeof npmAdapter.lookup>[0], c: LookupContext) =>
+        req.name === 'odd-dep' ? Promise.reject(new Error('boom')) : npmAdapter.lookup(req, c),
+    };
+    const result = await checkPackages(adapter, [parseNpmSpec('event-thing')], ctx(mockFetch(routes) as unknown as typeof fetch));
+    expect(result.verdict).toBe('block');
+    expect(result.reports[0]!.findings).toContainEqual({
+      check: 'new-dependencies',
+      severity: 'block',
+      message: 'Dependency "odd-dep@^1" (new in this version): Could not check it (boom), so it is blocked.',
+    });
+  });
+
   it('leaves dependencies the version before already had to the --deep check', async () => {
     const routes = { ...pkg('steady', [{ v: '1.0.0', deps: { 'young-dep': '^1' } }, { v: '1.0.1', deps: { 'young-dep': '^1' } }]), ...young('young-dep') };
     expect((await check(routes, ['steady'])).verdict).toBe('pass');

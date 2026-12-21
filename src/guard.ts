@@ -215,10 +215,13 @@ async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts
   };
   const reports = await mapLimit(checkable, DEPENDENCY_CONCURRENCY, (r) =>
     checkOne(adapter, r.request!, depCtx, osvFor(r)).catch(
+      // checkOne turns registry errors into findings itself; anything else leaves the dependency unchecked, so it blocks.
       (e: unknown): PackageReport => ({
         request: r.request!,
-        findings: [{ check: 'registry', severity: 'info', message: `Could not check it (${e instanceof Error ? e.message : String(e)}).` }],
-        verdict: 'pass',
+        findings: [
+          { check: 'registry', severity: 'block', message: `Could not check it (${e instanceof Error ? e.message : String(e)}), so it is blocked.` },
+        ],
+        verdict: 'block',
       }),
     ),
   );

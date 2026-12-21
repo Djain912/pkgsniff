@@ -1,10 +1,22 @@
 // "pkgsniff checks": which checks run, and turning them on or off.
 
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { ParsedArgs } from './args.js';
 import { CHECKS, GROUP_TITLES, type CheckGroup } from './check-list.js';
-import { findProjectConfig, loadConfig, parseCheckIds, PROJECT_CONFIG, updateConfigFile, userConfigPath } from './config.js';
-import type { CheckId } from './types.js';
+import {
+  findProjectConfig,
+  isTrusted,
+  loadConfig,
+  parseCheckIds,
+  PROJECT_CONFIG,
+  trustFilePath,
+  trustProjectConfig,
+  untrustedNote,
+  updateConfigFile,
+  userConfigPath,
+} from './config.js';
+import { UsageError, type CheckId } from './types.js';
 
 interface Io {
   out(text: string): void;
@@ -21,11 +33,22 @@ function sourceLabel(source: string, cwd: string): string {
 
 export function runChecksCommand(parsed: Extract<ParsedArgs, { command: 'checks' }>, cwd: string, io: Io): number {
   const { options } = parsed;
+  if (parsed.action === 'trust') {
+    const file = findProjectConfig(cwd);
+    if (!file) throw new UsageError(`No ${PROJECT_CONFIG} here or in a folder above.`);
+    loadConfig({ cwd, project: { file, text: readFileSync(file, 'utf8') } }); // refuse a file that doesn't load
+    trustProjectConfig(file);
+    io.out(`Trusted ${file}. If it changes, pkgsniff asks again before it turns checks off.`);
+    return 0;
+  }
   if (parsed.action !== 'list') {
     const ids: CheckId[] =
       parsed.action === 'reset' && parsed.ids.length === 0 ? CHECKS.map((c) => c.id) : parseCheckIds(parsed.ids, 'the command line');
     const file = parsed.global ? userConfigPath() : (findProjectConfig(cwd) ?? join(cwd, PROJECT_CONFIG));
+    // You changed it yourself, so it stays trusted; a file you hadn't trusted stays untrusted.
+    const trusted = !parsed.global && (!existsSync(file) || isTrusted(file, readFileSync(file, 'utf8'), trustFilePath()));
     updateConfigFile(file, ids, parsed.action);
+    if (trusted) trustProjectConfig(file);
     const what = parsed.action === 'reset' ? 'Back to the default' : parsed.action === 'enable' ? 'Turned on' : 'Turned off';
     const shown = parsed.action === 'reset' && parsed.ids.length === 0 ? 'every check' : [...new Set(ids)].join(', ');
     io.out(`${what}: ${shown} (in ${file}).`);
@@ -40,6 +63,7 @@ export function runChecksCommand(parsed: Extract<ParsedArgs, { command: 'checks'
         {
           files: config.files,
           privateNames: config.privateNames,
+          untrusted: config.untrusted,
           checks: CHECKS.map((c) => ({
             id: c.id,
             group: c.group,
@@ -78,6 +102,8 @@ export function runChecksCommand(parsed: Extract<ParsedArgs, { command: 'checks'
     lines.push(`  ${state}  ${c.id.padEnd(width)}  ${c.summary}${notes.length > 0 ? dim(` (${notes.join('; ')})`) : ''}`);
   }
   if (config.privateNames.length > 0) lines.push('', `Private names: ${config.privateNames.join(', ')}`);
+  const note = untrustedNote(config.untrusted);
+  if (note) lines.push('', note);
   lines.push(
     '',
     'Turn checks on or off for this project:  pkgsniff checks enable vulnerabilities   /   pkgsniff checks disable popularity',

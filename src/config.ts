@@ -1,14 +1,17 @@
 // Which checks run. Settings are read in this order, later ones winning:
 //   1. the defaults in check-list.ts
 //   2. your user config: %APPDATA%\pkgsniff\config.json, or ~/.config/pkgsniff/config.json
-//   3. the project's .pkgsniff.json (the nearest one, looking up from the current folder)
+//   3. the project's .pkgsniff.json (the nearest one, looking up from the current folder). It can
+//      always turn checks on; it turns them off only once you ran "pkgsniff checks trust" on
+//      that content, because a repo you just cloned can bring one.
 //   4. PKGSNIFF_ENABLE / PKGSNIFF_DISABLE (comma-separated check ids)
 //   5. --enable / --disable / --deep on the command line
 // A config file looks like: {"checks": {"vulnerabilities": true, "popularity": false}, "privateNames": ["@acme/*"]}
 
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, parse } from 'node:path';
+import { dirname, join, parse, resolve } from 'node:path';
 import { ALL_CHECKS, CHECKS, checkInfo, DEFAULT_CHECKS, isCheckId } from './check-list.js';
 import { UsageError, type CheckId } from './types.js';
 
@@ -26,6 +29,8 @@ export interface LoadedConfig {
   sources: ReadonlyMap<CheckId, string>;
   /** Config files that were read. */
   files: string[];
+  /** Checks the project's .pkgsniff.json turns off that stay on, because you haven't trusted it. */
+  untrusted: CheckId[];
 }
 
 export interface ConfigInputs {
@@ -38,6 +43,8 @@ export interface ConfigInputs {
   userFile?: string | null;
   /** Read this instead of the nearest .pkgsniff.json (ci --base reads the base commit's); null for no project config. */
   project?: { file: string; text: string } | null;
+  /** The list of trusted project files; null trusts none (tests). Default: next to the user config. */
+  trustFile?: string | null;
 }
 
 /** Where the user config lives: %APPDATA%\pkgsniff on Windows, $XDG_CONFIG_HOME or ~/.config elsewhere. */
@@ -45,6 +52,52 @@ export function userConfigPath(env: NodeJS.ProcessEnv = process.env, platform = 
   if (env.PKGSNIFF_CONFIG) return env.PKGSNIFF_CONFIG;
   if (platform === 'win32' && env.APPDATA) return join(env.APPDATA, 'pkgsniff', 'config.json');
   return join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'pkgsniff', 'config.json');
+}
+
+/** Where "pkgsniff checks trust" records the project files you trusted: next to your user config. */
+const trustFileNextTo = (userFile: string): string => join(dirname(userFile), 'trusted.json');
+export const trustFilePath = (env: NodeJS.ProcessEnv = process.env): string => trustFileNextTo(userConfigPath(env));
+
+const trustKey = (file: string): string => (process.platform === 'win32' ? resolve(file).toLowerCase() : resolve(file));
+/** A file's content, BOM and line endings aside: a checkout with other line endings stays trusted. */
+const fingerprint = (text: string): string =>
+  createHash('sha256').update(text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')).digest('hex');
+
+function readTrusted(trustFile: string): Record<string, unknown> {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(trustFile, 'utf8'));
+    return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** True when you trusted exactly this content of `file`. */
+export function isTrusted(file: string, text: string, trustFile: string): boolean {
+  return readTrusted(trustFile)[trustKey(file)] === fingerprint(text);
+}
+
+/** Records the current content of a project's .pkgsniff.json as trusted. */
+export function trustProjectConfig(file: string, trustFile: string = trustFilePath()): void {
+  const trusted = readTrusted(trustFile);
+  trusted[trustKey(file)] = fingerprint(readFileSync(file, 'utf8'));
+  writeJson(trustFile, trusted);
+}
+
+function writeJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  renameSync(tmp, path);
+}
+
+/** What install and check print when the project's .pkgsniff.json turns checks off that you haven't trusted. */
+export function untrustedNote(ids: readonly CheckId[]): string | undefined {
+  if (ids.length === 0) return undefined;
+  return (
+    `Note: this project's ${PROJECT_CONFIG} turns off ${ids.join(', ')}, which stays on until you trust the file: ` +
+    'read it, then run "pkgsniff checks trust".'
+  );
 }
 
 /** The nearest .pkgsniff.json at or above `cwd`. */
@@ -118,6 +171,7 @@ export function loadConfig(inputs: ConfigInputs): LoadedConfig {
   const sources = new Map<CheckId, string>(CHECKS.map((c) => [c.id, 'default']));
   const files: string[] = [];
   const privateNames: string[] = [];
+  const untrusted: CheckId[] = [];
   const set = (id: CheckId, value: boolean, origin: string) => {
     if (!value && checkInfo(id).required) {
       // "--disable all" leaves the required check on; naming it alone is a mistake worth saying.
@@ -127,12 +181,13 @@ export function loadConfig(inputs: ConfigInputs): LoadedConfig {
     else on.delete(id);
     sources.set(id, origin);
   };
-  const apply = (file: string, text?: string) => {
+  const apply = (file: string, text?: string, trusted = true) => {
     const cfg = readConfigFile(file, text);
     files.push(file);
     for (const [id, value] of Object.entries(cfg.checks ?? {}) as Array<[CheckId, boolean]>) {
       if (!value && checkInfo(id).required) throw new UsageError(`"${id}" can't be turned off (in ${file}).`);
-      set(id, value, file);
+      if (!value && !trusted) untrusted.push(id);
+      else set(id, value, file);
     }
     privateNames.push(...(cfg.privateNames ?? []));
   };
@@ -142,7 +197,11 @@ export function loadConfig(inputs: ConfigInputs): LoadedConfig {
   if (inputs.project) apply(inputs.project.file, inputs.project.text);
   else if (inputs.project === undefined) {
     const projectFile = findProjectConfig(inputs.cwd);
-    if (projectFile && projectFile !== userFile) apply(projectFile);
+    if (projectFile && projectFile !== userFile) {
+      const text = readFileSync(projectFile, 'utf8');
+      const trustFile = inputs.trustFile !== undefined ? inputs.trustFile : userFile ? trustFileNextTo(userFile) : null;
+      apply(projectFile, text, trustFile !== null && isTrusted(projectFile, text, trustFile));
+    }
   }
 
   const fromList = (values: string[] | undefined, value: boolean, origin: string) => {
@@ -160,7 +219,7 @@ export function loadConfig(inputs: ConfigInputs): LoadedConfig {
   fromList(inputs.disable, false, '--disable');
   if (inputs.deep) set('dependencies', true, '--deep');
 
-  return { checks: on, privateNames, sources, files };
+  return { checks: on, privateNames, sources, files, untrusted };
 }
 
 /**
@@ -181,9 +240,6 @@ export function updateConfigFile(path: string, ids: CheckId[], action: 'enable' 
   const next: ConfigFile = {};
   if (Object.keys(checks).length > 0) next.checks = checks;
   if (cfg.privateNames && cfg.privateNames.length > 0) next.privateNames = cfg.privateNames;
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
-  renameSync(tmp, path);
+  writeJson(path, next);
   return path;
 }

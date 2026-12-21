@@ -383,7 +383,7 @@ export function pypiHistory(
  * ("; extra == 'socks'") are left out: installing the package alone doesn't pull them in.
  */
 export function parseRequiresDist(lines: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null); // names come from the index
   if (!Array.isArray(lines)) return out;
   for (const line of lines) {
     if (typeof line !== 'string') continue;
