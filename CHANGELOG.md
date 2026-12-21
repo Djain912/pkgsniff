@@ -4,6 +4,30 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+Upgrading: if your project's `.pkgsniff.json` turns checks off, read it and run `pkgsniff checks trust` in the project once. Until then those checks stay on.
+
+### Security
+
+- A project's `.pkgsniff.json` turns checks off only after you trust it with the new `pkgsniff checks trust`. A cloned repository could ship one that turned the checks off, which then applied to the pkgsniff command the hook told the agent to run. Turning checks on needs no trust; a changed file needs trusting again; `pkgsniff checks disable` keeps a trusted file trusted. Until then install and check say which turn-offs are ignored.
+- The hook blocks installs it can't check, instead of letting them through: `-r`/`--requirement` with a file other than `requirements*.txt` (whose changes it checks), and packages from a URL or git repository (`pip install git+...`, `npm install github:user/repo`, `pip install -e git+...`, `uv run --with git+...`, `cargo add --git`). The `pkgsniff` command refuses the same `-r` and `-e` values. Local paths still pass.
+- The hook blocks manifest edits that add a source it can't check: a git or URL dependency, another index (`[[tool.uv.index]]`, Poetry and Pipfile sources, `--extra-index-url` in a requirements file) or `-r` of another file.
+- The hook blocks the agent from turning it off: edits to `.claude/settings.json` and `.claude/settings.local.json` that remove the pkgsniff hook, turn the plugin off or set `disableAllHooks`, and `claude plugin disable pkgsniff`.
+- The hook blocks the agent from changing the registry in `.yarnrc.yml`, `bunfig.toml`, `uv.toml` and `.cargo/config.toml` (as it did for `.npmrc` and `pip.conf`), from `poetry source add`, and from setting `NPM_CONFIG_REGISTRY`, `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL`, `UV_INDEX_URL`, `UV_DEFAULT_INDEX` and similar variables.
+- A dependency that can't be checked because of an unexpected error now blocks, like a registry error, instead of passing.
+- A redirect from HTTPS to plain HTTP is refused.
+- Registry keys such as `constructor` or `__proto__` can no longer pass for a dist-tag or version.
+
+### Fixed
+
+- Input the hook can't read as JSON is reported as a hook error (exit 1) instead of failing in the edit check (exit 2).
+- The hook no longer takes reading a settings file (`cat .pkgsniff.json 2>/dev/null`, `sed -n`, `Get-Content`) for writing it.
+
+### Added
+
+- Website guides for the MCP server and the GitHub Action, a comparison with npm audit, Dependabot, Socket and Snyk, and `llms-full.txt`, a complete reference for AI assistants.
+
 ## [0.2.8] - 2026-12-20
 
 ### Security
@@ -157,7 +181,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Djain912/pkgsniff/compare/v0.2.8...v0.3.0
 [0.2.8]: https://github.com/Djain912/pkgsniff/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Djain912/pkgsniff/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Djain912/pkgsniff/compare/v0.2.5...v0.2.6
