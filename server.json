@@ -1,0 +1,38 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Djain912/pkgsniff",
+  "title": "pkgsniff",
+  "description": "Checks npm, PyPI, crates.io and Maven packages before an AI agent installs them; blocks bad ones.",
+  "repository": {
+    "url": "https://github.com/Djain912/pkgsniff",
+    "source": "github"
+  },
+  "websiteUrl": "https://djain912.github.io/pkgsniff/mcp-server/",
+  "icons": [
+    {
+      "src": "https://djain912.github.io/pkgsniff/assets/logo-256.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "256x256"
+      ]
+    }
+  ],
+  "version": "0.3.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "pkgsniff",
+      "version": "0.3.1",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

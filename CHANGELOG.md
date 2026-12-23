@@ -4,6 +4,13 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
+### Added
+
+- Listed in the official MCP Registry as `io.github.Djain912/pkgsniff`: `package.json` has the `mcpName` the registry checks, and `server.json` describes the server (`npx -y pkgsniff mcp`, stdio).
+- Website guides on typosquatting on npm and PyPI, and on the pip package names for Python imports such as `cv2`, `sklearn` and `PIL`.
+
 ## [0.3.0] - 2026-12-21
 
 Upgrading: if your project's `.pkgsniff.json` turns checks off, read it and run `pkgsniff checks trust` in the project once. Until then those checks stay on.
@@ -181,7 +188,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Djain912/pkgsniff/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Djain912/pkgsniff/compare/v0.2.8...v0.3.0
 [0.2.8]: https://github.com/Djain912/pkgsniff/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Djain912/pkgsniff/compare/v0.2.6...v0.2.7

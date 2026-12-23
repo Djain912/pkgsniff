@@ -108,3 +108,15 @@ describe('GitHub Action', () => {
     expect(user).not.toBe(global);
   });
 });
+
+describe('MCP Registry entry', () => {
+  it('names the npm package and version it is released with', () => {
+    // The registry checks package.json's mcpName against server.json's name in the published package.
+    const pkg = json(path.join(repo, 'package.json'));
+    const server = json(path.join(repo, 'server.json'));
+    expect(server.name).toBe(pkg.mcpName);
+    expect(server.version).toBe(pkg.version);
+    expect(server.packages[0]).toMatchObject({ registryType: 'npm', identifier: pkg.name, version: pkg.version });
+    expect(server.description.length).toBeLessThanOrEqual(100);
+  });
+});

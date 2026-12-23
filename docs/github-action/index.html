@@ -160,7 +160,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Djain912/pkgsniff@v0.3.0</pre>
+      - uses: Djain912/pkgsniff@v0.3.1</pre>
           <p>That is the whole setup. It is also listed on <a href="https://github.com/marketplace/actions/pkgsniff">GitHub Marketplace</a>.</p>
         </div>
 
@@ -198,7 +198,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
           </tbody>
         </table>
         <p>The output <code>verdict</code> is <code>pass</code>, <code>warn</code> or <code>block</code>, so later steps can branch on it.</p>
-        <pre class="code">      - uses: Djain912/pkgsniff@v0.3.0
+        <pre class="code">      - uses: Djain912/pkgsniff@v0.3.1
         id: sniff
       - if: steps.sniff.outputs.verdict != 'pass'
         run: echo "pkgsniff found something to review"</pre>
@@ -232,7 +232,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
 <span class="p">$</span> pkgsniff audit                   <span class="c"># known-malware audit of lockfiles</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/marketplace/actions/pkgsniff">GitHub Marketplace</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 21 December 2026 · pkgsniff 0.3.0</p>
+        <p class="doc-meta">Updated 21 December 2026 · pkgsniff 0.3.1</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">

@@ -14,7 +14,7 @@ This file is the complete reference. A shorter version is at https://djain912.gi
 - Registries: npm (registry.npmjs.org), PyPI (pypi.org), crates.io, Maven Central.
 - Package managers: npm, pnpm, yarn, bun; pip, uv, poetry, pipenv; cargo; Maven, Gradle.
 - Checks: 21, each switchable; 17 on by default; existence is always on.
-- Version: 0.3.0 (latest as of 2026-12-21; the live number is at https://registry.npmjs.org/pkgsniff/latest).
+- Version: 0.3.1 (latest as of 2026-12-23; the live number is at https://registry.npmjs.org/pkgsniff/latest).
 - Install: `npm install -g pkgsniff`
 - npm: https://www.npmjs.com/package/pkgsniff
 - Source: https://github.com/Djain912/pkgsniff
@@ -239,7 +239,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Djain912/pkgsniff@v0.3.0
+      - uses: Djain912/pkgsniff@v0.3.1
 ```
 
 It reads what the pull request adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml, Gradle build files and version catalogs, and checks those packages with the project's checks. A blocked package fails the job and is marked on the line that added it; the job summary lists every package and why. People's changes are checked too, not only an agent's.
@@ -313,7 +313,7 @@ Registry answers are cached for 24 hours and revalidated with ETags. Repeat chec
 - Does pkgsniff send my code anywhere? No. No telemetry, no servers. Only package names and versions go to the registry and OSV.dev. Private names are never sent to OSV.dev.
 - Is pkgsniff free? Yes, MIT, one runtime dependency (semver), Node.js 20.3 or newer.
 - Is there an MCP server? Yes: `pkgsniff mcp` exposes check_packages, audit_lockfiles and list_checks.
-- Is there a GitHub Action? Yes: `uses: Djain912/pkgsniff@v0.3.0`, listed on GitHub Marketplace.
+- Is there a GitHub Action? Yes: `uses: Djain912/pkgsniff@v0.3.1`, listed on GitHub Marketplace.
 
 ## Links
 
