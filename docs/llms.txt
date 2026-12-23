@@ -64,7 +64,9 @@ Blocked: nothing was installed.
 
 ## Pages
 
-- [What is slopsquatting?](https://djain912.github.io/pkgsniff/slopsquatting/): how the attack works, how often AI models invent package names, and how to block it.
+- [What is slopsquatting?](https://djain912.github.io/pkgsniff/slopsquatting/): how the attack works, the huggingface-cli example, how often AI models invent package names, and how to block it.
+- [Typosquatting on npm and PyPI](https://djain912.github.io/pkgsniff/typosquatting/): how lookalike names are made, the crossenv and jeIlyfish attacks, and how to detect them.
+- [pip install cv2, sklearn, PIL?](https://djain912.github.io/pkgsniff/pip-install-import-names/): the PyPI package to install for 57 Python import names, and the standard-library modules there is nothing to install for.
 - [Stop Claude Code installing made-up or malicious packages](https://djain912.github.io/pkgsniff/claude-code/): the PreToolUse hook that `pkgsniff init` adds, and what it blocks.
 - [MCP server for package checks](https://djain912.github.io/pkgsniff/mcp-server/): `pkgsniff mcp` and the `check_packages` tool for Cursor, VS Code, Claude Desktop and Codex.
 - [GitHub Action for pull requests](https://djain912.github.io/pkgsniff/github-action/): block hallucinated, typosquatted and malicious packages in every PR.

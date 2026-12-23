@@ -319,6 +319,8 @@ Registry answers are cached for 24 hours and revalidated with ETags. Repeat chec
 
 - Website: https://djain912.github.io/pkgsniff/
 - What is slopsquatting: https://djain912.github.io/pkgsniff/slopsquatting/
+- Typosquatting on npm and PyPI: https://djain912.github.io/pkgsniff/typosquatting/
+- pip install import names (cv2, sklearn, PIL): https://djain912.github.io/pkgsniff/pip-install-import-names/
 - Claude Code hook: https://djain912.github.io/pkgsniff/claude-code/
 - MCP server: https://djain912.github.io/pkgsniff/mcp-server/
 - GitHub Action: https://djain912.github.io/pkgsniff/github-action/

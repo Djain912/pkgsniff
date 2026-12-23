@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>What is slopsquatting? Stop AI agents installing hallucinated packages</title>
-  <meta name="description" content="Slopsquatting: attackers register the package names AI coding assistants make up. How it works, how often models invent names, and how to block it on npm, PyPI, crates.io and Maven.">
+  <title>What is slopsquatting? A real example and how to block it</title>
+  <meta name="description" content="Slopsquatting: attackers register package names AI assistants make up. The huggingface-cli example, how often models invent names, and how to block it.">
   <meta name="author" content="Djain912">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <link rel="canonical" href="https://djain912.github.io/pkgsniff/slopsquatting/">
@@ -12,17 +12,17 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://djain912.github.io/pkgsniff/slopsquatting/">
-  <meta property="og:title" content="What is slopsquatting, and how do you block it?">
-  <meta property="og:description" content="Slopsquatting: attackers register the package names AI coding assistants make up. How it works, how often models invent names, and how to block it on npm, PyPI, crates.io and Maven.">
+  <meta property="og:title" content="What is slopsquatting? A real example and how to block it">
+  <meta property="og:description" content="Slopsquatting: attackers register package names AI assistants make up. The huggingface-cli example, how often models invent names, and how to block it.">
   <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
   <meta property="article:published_time" content="2026-12-11">
-  <meta property="article:modified_time" content="2026-12-21">
+  <meta property="article:modified_time" content="2026-12-23">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="What is slopsquatting, and how do you block it?">
-  <meta name="twitter:description" content="Slopsquatting: attackers register the package names AI coding assistants make up. How it works, how often models invent names, and how to block it on npm, PyPI, crates.io and Maven.">
+  <meta name="twitter:title" content="What is slopsquatting? A real example and how to block it">
+  <meta name="twitter:description" content="Slopsquatting: attackers register package names AI assistants make up. The huggingface-cli example, how often models invent names, and how to block it.">
   <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta name="theme-color" content="#0B100E">
   <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
@@ -32,125 +32,141 @@
   <link rel="alternate" type="text/plain" title="pkgsniff for AI assistants" href="../llms.txt">
   <script type="application/ld+json">
   {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "TechArticle",
-        "@id": "https://djain912.github.io/pkgsniff/slopsquatting/#article",
-        "headline": "What is slopsquatting?",
-        "description": "Slopsquatting: attackers register the package names AI coding assistants make up. How it works, how often models invent names, and how to block it on npm, PyPI, crates.io and Maven.",
-        "url": "https://djain912.github.io/pkgsniff/slopsquatting/",
-        "mainEntityOfPage": "https://djain912.github.io/pkgsniff/slopsquatting/",
-        "datePublished": "2026-12-11",
-        "dateModified": "2026-12-21",
-        "inLanguage": "en",
-        "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
-        "keywords": "slopsquatting, package hallucination, hallucinated packages, AI coding assistant security, AI agent supply chain attack, typosquatting, npm, PyPI, pkgsniff",
-        "about": [
-          {
-            "@type": "Thing",
-            "name": "Slopsquatting"
-          },
-          {
-            "@type": "Thing",
-            "name": "Package hallucination"
-          },
-          {
-            "@type": "Thing",
-            "name": "Software supply chain security"
-          },
-          {
-            "@type": "Thing",
-            "name": "AI coding assistants"
-          }
-        ],
-        "mentions": {
-          "@type": "SoftwareApplication",
-          "@id": "https://djain912.github.io/pkgsniff/#software",
-          "name": "pkgsniff",
-          "url": "https://djain912.github.io/pkgsniff/"
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://djain912.github.io/pkgsniff/slopsquatting/#article",
+      "headline": "What is slopsquatting?",
+      "description": "Slopsquatting: attackers register package names AI assistants make up. The huggingface-cli example, how often models invent names, and how to block it.",
+      "url": "https://djain912.github.io/pkgsniff/slopsquatting/",
+      "mainEntityOfPage": "https://djain912.github.io/pkgsniff/slopsquatting/",
+      "datePublished": "2026-12-11",
+      "dateModified": "2026-12-23",
+      "inLanguage": "en",
+      "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+      "keywords": "slopsquatting, slopsquatting example, slopsquatting checker, huggingface-cli, package hallucination, hallucinated packages, AI coding assistant security, AI agent supply chain attack, typosquatting, npm, PyPI, pkgsniff",
+      "about": [
+        {
+          "@type": "Thing",
+          "name": "Slopsquatting"
         },
-        "author": {
-          "@type": "Person",
-          "@id": "https://github.com/Djain912#person",
-          "name": "Djain912",
-          "url": "https://github.com/Djain912"
+        {
+          "@type": "Thing",
+          "name": "Package hallucination"
         },
-        "publisher": {
-          "@id": "https://github.com/Djain912#person"
+        {
+          "@type": "Thing",
+          "name": "Software supply chain security"
         },
-        "isPartOf": {
-          "@type": "WebSite",
-          "@id": "https://djain912.github.io/pkgsniff/#website",
-          "name": "pkgsniff",
-          "url": "https://djain912.github.io/pkgsniff/"
+        {
+          "@type": "Thing",
+          "name": "AI coding assistants"
         }
+      ],
+      "mentions": {
+        "@type": "SoftwareApplication",
+        "@id": "https://djain912.github.io/pkgsniff/#software",
+        "name": "pkgsniff",
+        "url": "https://djain912.github.io/pkgsniff/"
       },
-      {
-        "@type": "BreadcrumbList",
-        "itemListElement": [
-          {
-            "@type": "ListItem",
-            "position": 1,
-            "name": "pkgsniff",
-            "item": "https://djain912.github.io/pkgsniff/"
-          },
-          {
-            "@type": "ListItem",
-            "position": 2,
-            "name": "Slopsquatting",
-            "item": "https://djain912.github.io/pkgsniff/slopsquatting/"
-          }
-        ]
+      "author": {
+        "@type": "Person",
+        "@id": "https://github.com/Djain912#person",
+        "name": "Djain912",
+        "url": "https://github.com/Djain912"
       },
-      {
-        "@type": "FAQPage",
-        "@id": "https://djain912.github.io/pkgsniff/slopsquatting/#faq",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "Is slopsquatting only a Python problem?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Any registry where anyone can publish a package is open to it: npm, PyPI, crates.io, RubyGems and others. pkgsniff covers npm, PyPI, crates.io and Maven Central."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Does a lockfile protect me from slopsquatting?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Only for packages that are already locked. The attack happens when a new package is added, and a lockfile doesn't check that. pkgsniff checks the new name before it is added, and pkgsniff audit checks the lockfile for known malware."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can't I just tell the AI to double-check its packages?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "It helps, but an agent can still forget, or run the install anyway. A hook that blocks the install command is enforced every time. pkgsniff init adds one for Claude Code."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Does pkgsniff send my code anywhere?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. It sends package names to the public registry (npm, PyPI, crates.io or Maven Central) and to OSV.dev. Your code stays on your machine."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Is pkgsniff free?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes. It is open source under the MIT license: npm install -g pkgsniff."
-            }
-          }
-        ]
+      "publisher": {
+        "@id": "https://github.com/Djain912#person"
+      },
+      "isPartOf": {
+        "@type": "WebSite",
+        "@id": "https://djain912.github.io/pkgsniff/#website",
+        "name": "pkgsniff",
+        "url": "https://djain912.github.io/pkgsniff/"
       }
-    ]
-  }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "pkgsniff",
+          "item": "https://djain912.github.io/pkgsniff/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Slopsquatting",
+          "item": "https://djain912.github.io/pkgsniff/slopsquatting/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://djain912.github.io/pkgsniff/slopsquatting/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is an example of slopsquatting?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The best-known case is huggingface-cli. AI models suggested pip install huggingface-cli, a package that didn't exist. A researcher registered the name with an empty package, and it was downloaded more than 30,000 times in three months."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Who coined the term slopsquatting?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Seth Larson, the Python Software Foundation's Security Developer-in-Residence, in April 2025. It joins \"AI slop\" and \"typosquatting\"."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is slopsquatting only a Python problem?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Any registry where anyone can publish a package is open to it: npm, PyPI, crates.io, RubyGems and others. pkgsniff covers npm, PyPI, crates.io and Maven Central."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does a lockfile protect me from slopsquatting?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Only for packages that are already locked. The attack happens when a new package is added, and a lockfile doesn't check that. pkgsniff checks the new name before it is added, and pkgsniff audit checks the lockfile for known malware."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Can't I just tell the AI to double-check its packages?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "It helps, but an agent can still forget, or run the install anyway. A hook that blocks the install command is enforced every time. pkgsniff init adds one for Claude Code."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does pkgsniff send my code anywhere?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. It sends package names to the public registry (npm, PyPI, crates.io or Maven Central) and to OSV.dev. Your code stays on your machine."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is pkgsniff free?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. It is open source under the MIT license: npm install -g pkgsniff."
+          }
+        }
+      ]
+    }
+  ]
+}
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -191,7 +207,7 @@
       <article>
         <p class="kicker">Guide</p>
         <h1>What is <em>slopsquatting</em>?</h1>
-        <p class="lead">Slopsquatting is a supply-chain attack on AI-written code. An AI coding assistant suggests a package that doesn't exist, an attacker registers that name with malware inside, and the next install of it runs the attacker's code. The name joins "AI slop" and "typosquatting".</p>
+        <p class="lead">Slopsquatting is a supply-chain attack on AI-written code. An AI coding assistant suggests a package that doesn't exist, an attacker registers that name with malware inside, and the next install of it runs the attacker's code. The name joins "AI slop" and "typosquatting". It was coined in April 2025 by Seth Larson, the Python Software Foundation's Security Developer-in-Residence.</p>
 
         <div class="card answer">
           <p class="label">Short answer</p>
@@ -210,6 +226,10 @@
         <p>Often enough to matter. In <a href="https://arxiv.org/abs/2406.10279" rel="noopener">a study presented at USENIX Security 2025</a>, researchers had 16 code-generating models write 576,000 Python and JavaScript samples. At least <strong>5.2%</strong> of the packages that commercial models used didn't exist, and <strong>21.7%</strong> for open-source models: <strong>205,474</strong> different made-up names in all.</p>
         <p>Every one of those names is free for anyone to register.</p>
 
+        <h2>A real example: <code>huggingface-cli</code></h2>
+        <p>In 2023 the security researcher Bar Lanyado noticed that AI models kept telling people to <code>pip install huggingface-cli</code>. That is the name of Hugging Face's command, not of a package: the real install is <code>pip install -U "huggingface_hub[cli]"</code>. He uploaded an empty package under the made-up name to see what would happen. In three months it was downloaded more than 30,000 times, and the name had made it into the README of a research project from Alibaba (<a href="https://www.lasso.security/blog/ai-package-hallucinations" rel="noopener">Lasso Security</a>).</p>
+        <p>The package was empty, so nothing ran. An attacker's package under the same name would have run on every one of those machines. Public reports so far describe experiments like this one rather than a confirmed attack, but the names AI models make up stay free for anyone to register.</p>
+
         <h2>Why AI agents make it worse</h2>
         <p>When a person copies a suggestion, there's a chance they notice the name looks off. A coding agent like Claude Code, Cursor or Codex runs <code>npm install</code> or <code>pip install</code> itself. Nobody reads the name, and install scripts run the moment the package lands, so the damage is done before any code review.</p>
 
@@ -218,7 +238,7 @@
           <thead><tr><th>Attack</th><th>The name comes from</th><th>Example</th></tr></thead>
           <tbody>
             <tr><td><strong>Slopsquatting</strong></td><td>An AI model that invented it</td><td><code>reqeusts</code>, <code>react-auth-turbo</code></td></tr>
-            <tr><td><strong>Typosquatting</strong></td><td>A person's typo of a popular name</td><td><code>expresss</code>, <code>rnoment</code>, <code>lodash-utils</code></td></tr>
+            <tr><td><strong><a href="../typosquatting/">Typosquatting</a></strong></td><td>A person's typo of a popular name</td><td><code>expresss</code>, <code>rnoment</code>, <code>lodash-utils</code></td></tr>
             <tr><td><strong>Dependency confusion</strong></td><td>Your company's private package name, published on the public registry</td><td><code>@acme/billing</code> on npmjs.com</td></tr>
           </tbody>
         </table>
@@ -235,7 +255,7 @@
         </ul>
         <p>Doing these by hand takes a few minutes per package: see <a href="../check-package-before-install/">how to check a package before you install it</a>.</p>
 
-        <h2>What it looks like with pkgsniff</h2>
+        <h2>A free slopsquatting checker for npm, PyPI, crates.io and Maven</h2>
         <p>Put <code>pkgsniff</code> in front of the install command. It looks every name up first and installs only if they all pass:</p>
         <pre class="code"><span class="p">$</span> pkgsniff pip install reqeusts six
 <span class="c">pkgsniff: checked 2 pypi packages in 233 ms</span>
@@ -258,6 +278,10 @@ BLOCK  expresss@0.0.0
 
 Blocked.</pre>
       <h2 id="faq">Questions</h2>
+      <h3>What is an example of slopsquatting?</h3>
+      <p>The best-known case is <code>huggingface-cli</code>. AI models suggested <code>pip install huggingface-cli</code>, a package that didn't exist. A researcher registered the name with an empty package, and it was downloaded more than 30,000 times in three months.</p>
+      <h3>Who coined the term slopsquatting?</h3>
+      <p>Seth Larson, the Python Software Foundation's Security Developer-in-Residence, in April 2025. It joins "AI slop" and "typosquatting".</p>
       <h3>Is slopsquatting only a Python problem?</h3>
       <p>No. Any registry where anyone can publish a package is open to it: npm, PyPI, crates.io, RubyGems and others. pkgsniff covers npm, PyPI, crates.io and Maven Central.</p>
       <h3>Does a lockfile protect me from slopsquatting?</h3>
@@ -277,12 +301,14 @@ Blocked.</pre>
 <span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 21 December 2026 · pkgsniff 0.3.0</p>
+        <p class="doc-meta">Updated 23 December 2026 · pkgsniff 0.3.0</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">
         <h2>More guides</h2>
         <div class="grid3">
+        <a class="card" href="../typosquatting/"><h3>Typosquatting on npm and PyPI</h3><p>Lookalike names of popular packages, real attacks, and how to catch them.</p></a>
+        <a class="card" href="../pip-install-import-names/"><h3>pip install cv2, sklearn, PIL?</h3><p>The right PyPI package for 57 Python import names.</p></a>
         <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>Stop Claude Code installing made-up or malicious packages, with one command.</p></a>
         <a class="card" href="../mcp-server/"><h3>MCP server</h3><p>Let Cursor, VS Code and Claude Desktop check packages through <code>check_packages</code>.</p></a>
         <a class="card" href="../github-action/"><h3>GitHub Action</h3><p>Block hallucinated, typosquatted and malicious packages in pull requests.</p></a>
@@ -299,6 +325,8 @@ Blocked.</pre>
       <a class="brand" href="../"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
       <nav aria-label="Links">
         <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../typosquatting/">Typosquatting</a>
+        <a href="../pip-install-import-names/">pip import names</a>
         <a href="../claude-code/">Claude Code hook</a>
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/">GitHub Action</a>

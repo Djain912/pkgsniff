@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pip install cv2, sklearn, PIL? The right pip package names</title>
+  <meta name="description" content="cv2 is opencv-python, sklearn is scikit-learn, PIL is pillow, yaml is pyyaml: the PyPI package to install for 57 Python import names, and why agents get it wrong.">
+  <meta name="author" content="Djain912">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <link rel="canonical" href="https://djain912.github.io/pkgsniff/pip-install-import-names/">
+  <meta property="og:site_name" content="pkgsniff">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://djain912.github.io/pkgsniff/pip-install-import-names/">
+  <meta property="og:title" content="pip install cv2, sklearn, PIL? Install the package, not the import name">
+  <meta property="og:description" content="cv2 is opencv-python, sklearn is scikit-learn, PIL is pillow, yaml is pyyaml: the PyPI package to install for 57 Python import names, and why agents get it wrong.">
+  <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
+  <meta property="article:published_time" content="2026-12-23">
+  <meta property="article:modified_time" content="2026-12-23">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="pip install cv2, sklearn, PIL? Install the package, not the import name">
+  <meta name="twitter:description" content="cv2 is opencv-python, sklearn is scikit-learn, PIL is pillow, yaml is pyyaml: the PyPI package to install for 57 Python import names, and why agents get it wrong.">
+  <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
+  <meta name="theme-color" content="#0B100E">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="../assets/icon-180.png">
+  <link rel="manifest" href="../site.webmanifest">
+  <link rel="alternate" type="text/plain" title="pkgsniff for AI assistants" href="../llms.txt">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://djain912.github.io/pkgsniff/pip-install-import-names/#article",
+      "headline": "pip install cv2? Install the package, not the import name",
+      "description": "cv2 is opencv-python, sklearn is scikit-learn, PIL is pillow, yaml is pyyaml: the PyPI package to install for 57 Python import names, and why agents get it wrong.",
+      "url": "https://djain912.github.io/pkgsniff/pip-install-import-names/",
+      "mainEntityOfPage": "https://djain912.github.io/pkgsniff/pip-install-import-names/",
+      "datePublished": "2026-12-23",
+      "dateModified": "2026-12-23",
+      "inLanguage": "en",
+      "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
+      "keywords": "pip install cv2, opencv-python, pip install sklearn, scikit-learn, pip install PIL, pillow, pip install yaml, pyyaml, bs4, beautifulsoup4, python-dotenv, Python import name, PyPI package name, pkgsniff",
+      "about": [
+        {
+          "@type": "Thing",
+          "name": "Python packaging"
+        },
+        {
+          "@type": "Thing",
+          "name": "PyPI"
+        },
+        {
+          "@type": "Thing",
+          "name": "pip"
+        },
+        {
+          "@type": "Thing",
+          "name": "Package name confusion"
+        }
+      ],
+      "mentions": {
+        "@type": "SoftwareApplication",
+        "@id": "https://djain912.github.io/pkgsniff/#software",
+        "name": "pkgsniff",
+        "url": "https://djain912.github.io/pkgsniff/"
+      },
+      "author": {
+        "@type": "Person",
+        "@id": "https://github.com/Djain912#person",
+        "name": "Djain912",
+        "url": "https://github.com/Djain912"
+      },
+      "publisher": {
+        "@id": "https://github.com/Djain912#person"
+      },
+      "isPartOf": {
+        "@type": "WebSite",
+        "@id": "https://djain912.github.io/pkgsniff/#website",
+        "name": "pkgsniff",
+        "url": "https://djain912.github.io/pkgsniff/"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "pkgsniff",
+          "item": "https://djain912.github.io/pkgsniff/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "pip install import names",
+          "item": "https://djain912.github.io/pkgsniff/pip-install-import-names/"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://djain912.github.io/pkgsniff/pip-install-import-names/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is the pip package for cv2?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "pip install opencv-python. Use opencv-python-headless on a server without a display, or opencv-contrib-python for the extra modules. In code you still write import cv2."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Why does pip install sklearn not work?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The sklearn name on PyPI is a separate placeholder project, not scikit-learn, and it has no wheel, so installing it runs its build script. Install scikit-learn; in code you still write import sklearn."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I pip install PIL?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "pip install pillow. Pillow is the maintained fork of PIL and provides import PIL."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is the pip package for yaml?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "pip install pyyaml. It provides import yaml."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Should I pip install bs4 or beautifulsoup4?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "beautifulsoup4. The bs4 name on PyPI is a placeholder that installs beautifulsoup4, so it works, but the real name is the one to put in your requirements."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is the pip package for dotenv?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "pip install python-dotenv. It provides from dotenv import load_dotenv."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need to pip install sqlite3?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. sqlite3 is part of the Python standard library. pip install sqlite3 fails because there is nothing to install."
+          }
+        }
+      ]
+    }
+  ]
+}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css?v=3">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="backdrop" aria-hidden="true">
+    <div class="grid"></div>
+    <div class="glow glow-a"></div>
+  </div>
+
+  <header class="nav solid">
+    <div class="wrap nav-inner">
+      <a class="brand" href="../" aria-label="pkgsniff home"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav class="nav-links" aria-label="Guides">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../mcp-server/">MCP server</a>
+        <a href="../github-action/">GitHub Action</a>
+        <a href="../compare/">Compare</a>
+        <a href="../checks/">All 21 checks</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a class="btn btn-primary btn-sm" href="../#start">Install</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="doc">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">pkgsniff</a> <span aria-hidden="true">/</span> <span>pip install import names</span></nav>
+      <article>
+        <p class="kicker">Guide</p>
+        <h1>pip install <em>cv2</em>? Install the package, not the import name.</h1>
+        <p class="lead">In Python the name you <code>import</code> is often not the name you install. <code>import cv2</code> comes from <code>opencv-python</code>, <code>import sklearn</code> from <code>scikit-learn</code> and <code>import PIL</code> from <code>pillow</code>. Running <code>pip install</code> with the import name fails, or installs a different project that happens to own that name on PyPI.</p>
+
+        <div class="card answer">
+          <p class="label">Short answer</p>
+          <p><code>pip install opencv-python</code> for cv2, <code>pip install scikit-learn</code> for sklearn, <code>pip install pillow</code> for PIL, <code>pip install pyyaml</code> for yaml, <code>pip install beautifulsoup4</code> for bs4 and <code>pip install python-dotenv</code> for dotenv. The full table is below. Modules such as <code>sqlite3</code> and <code>json</code> come with Python, so there is nothing to install.</p>
+        </div>
+
+        <h2>Why <code>pip install cv2</code> doesn't work</h2>
+        <p>On PyPI an import name is one of three things, and none of them is the library you wanted:</p>
+        <ul>
+          <li><strong>A name with nothing to install.</strong> <code>cv2</code> and <code>PIL</code> have no releases, so pip fails.</li>
+          <li><strong>A different project.</strong> <code>sklearn</code> on PyPI is not scikit-learn. It has no wheel, so installing it runs its build script on your machine.</li>
+          <li><strong>A name anyone could take.</strong> Any free name can be registered tomorrow by someone else. That is how <a href="../typosquatting/">typosquatting</a> and <a href="../slopsquatting/">slopsquatting</a> work.</li>
+        </ul>
+        <p>You still write <code>import cv2</code> after installing <code>opencv-python</code>; only the install name is different.</p>
+
+        <h2>Import name → pip package</h2>
+        <p>57 common import names that are not the name to install. Most are missing on PyPI or belong to another project; a few, such as <code>bs4</code>, <code>dotenv</code> and <code>discord</code>, are placeholders that install the right package. This is the list pkgsniff uses.</p>
+        <table>
+          <thead><tr><th>In your code</th><th>Install</th></tr></thead>
+          <tbody>
+            <tr><td><code>import cv2</code></td><td><code>pip install opencv-python</code></td></tr>
+            <tr><td><code>import PIL</code></td><td><code>pip install pillow</code></td></tr>
+            <tr><td><code>import yaml</code></td><td><code>pip install pyyaml</code></td></tr>
+            <tr><td><code>import ruamel</code></td><td><code>pip install ruamel.yaml</code></td></tr>
+            <tr><td><code>import sklearn</code></td><td><code>pip install scikit-learn</code></td></tr>
+            <tr><td><code>import skimage</code></td><td><code>pip install scikit-image</code></td></tr>
+            <tr><td><code>import umap</code></td><td><code>pip install umap-learn</code></td></tr>
+            <tr><td><code>import faiss</code></td><td><code>pip install faiss-cpu</code></td></tr>
+            <tr><td><code>import Bio</code></td><td><code>pip install biopython</code></td></tr>
+            <tr><td><code>import bs4</code></td><td><code>pip install beautifulsoup4</code></td></tr>
+            <tr><td><code>import dotenv</code></td><td><code>pip install python-dotenv</code></td></tr>
+            <tr><td><code>import jwt</code></td><td><code>pip install pyjwt</code></td></tr>
+            <tr><td><code>import jose</code></td><td><code>pip install python-jose</code></td></tr>
+            <tr><td><code>import attr</code></td><td><code>pip install attrs</code></td></tr>
+            <tr><td><code>import dateutil</code></td><td><code>pip install python-dateutil</code></td></tr>
+            <tr><td><code>import slugify</code></td><td><code>pip install python-slugify</code></td></tr>
+            <tr><td><code>import magic</code></td><td><code>pip install python-magic</code></td></tr>
+            <tr><td><code>import jinja</code></td><td><code>pip install jinja2</code></td></tr>
+            <tr><td><code>import Crypto</code></td><td><code>pip install pycryptodome</code></td></tr>
+            <tr><td><code>import Cryptodome</code></td><td><code>pip install pycryptodomex</code></td></tr>
+            <tr><td><code>import OpenSSL</code></td><td><code>pip install pyopenssl</code></td></tr>
+            <tr><td><code>import nacl</code></td><td><code>pip install pynacl</code></td></tr>
+            <tr><td><code>import dns</code></td><td><code>pip install dnspython</code></td></tr>
+            <tr><td><code>import socks</code></td><td><code>pip install pysocks</code></td></tr>
+            <tr><td><code>import websocket</code></td><td><code>pip install websocket-client</code></td></tr>
+            <tr><td><code>import zmq</code></td><td><code>pip install pyzmq</code></td></tr>
+            <tr><td><code>import kafka</code></td><td><code>pip install kafka-python</code></td></tr>
+            <tr><td><code>import ldap</code></td><td><code>pip install python-ldap</code></td></tr>
+            <tr><td><code>import git</code></td><td><code>pip install gitpython</code></td></tr>
+            <tr><td><code>import MySQLdb</code></td><td><code>pip install mysqlclient</code></td></tr>
+            <tr><td><code>import mysql</code></td><td><code>pip install mysql-connector-python</code></td></tr>
+            <tr><td><code>import rest_framework</code></td><td><code>pip install djangorestframework</code></td></tr>
+            <tr><td><code>import pkg_resources</code></td><td><code>pip install setuptools</code></td></tr>
+            <tr><td><code>import distutils</code></td><td><code>pip install setuptools</code></td></tr>
+            <tr><td><code>import googleapiclient</code></td><td><code>pip install google-api-python-client</code></td></tr>
+            <tr><td><code>import apiclient</code></td><td><code>pip install google-api-python-client</code></td></tr>
+            <tr><td><code>import telegram</code></td><td><code>pip install python-telegram-bot</code></td></tr>
+            <tr><td><code>import telebot</code></td><td><code>pip install pytelegrambotapi</code></td></tr>
+            <tr><td><code>import discord</code></td><td><code>pip install discord.py</code></td></tr>
+            <tr><td><code>import docx</code></td><td><code>pip install python-docx</code></td></tr>
+            <tr><td><code>import pptx</code></td><td><code>pip install python-pptx</code></td></tr>
+            <tr><td><code>import fitz</code></td><td><code>pip install pymupdf</code></td></tr>
+            <tr><td><code>import serial</code></td><td><code>pip install pyserial</code></td></tr>
+            <tr><td><code>import usb</code></td><td><code>pip install pyusb</code></td></tr>
+            <tr><td><code>import bluetooth</code></td><td><code>pip install pybluez</code></td></tr>
+            <tr><td><code>import RPi</code></td><td><code>pip install rpi-gpio</code></td></tr>
+            <tr><td><code>import speech_recognition</code></td><td><code>pip install speechrecognition</code></td></tr>
+            <tr><td><code>import cairo</code></td><td><code>pip install pycairo</code></td></tr>
+            <tr><td><code>import gi</code></td><td><code>pip install pygobject</code></td></tr>
+            <tr><td><code>import OpenGL</code></td><td><code>pip install pyopengl</code></td></tr>
+            <tr><td><code>import wx</code></td><td><code>pip install wxpython</code></td></tr>
+            <tr><td><code>import Xlib</code></td><td><code>pip install python-xlib</code></td></tr>
+            <tr><td><code>import win32api</code></td><td><code>pip install pywin32</code></td></tr>
+            <tr><td><code>import win32con</code></td><td><code>pip install pywin32</code></td></tr>
+            <tr><td><code>import win32gui</code></td><td><code>pip install pywin32</code></td></tr>
+            <tr><td><code>import win32com</code></td><td><code>pip install pywin32</code></td></tr>
+            <tr><td><code>import pythoncom</code></td><td><code>pip install pywin32</code></td></tr>
+          </tbody>
+        </table>
+        <p>For OpenCV there are variants: <code>opencv-python-headless</code> for servers without a display, and <code>opencv-contrib-python</code> for the extra modules. Install one of them, not several.</p>
+
+        <h2>Modules that come with Python</h2>
+        <p><code>sqlite3</code>, <code>json</code>, <code>os</code>, <code>re</code>, <code>datetime</code>, <code>asyncio</code>, <code>tkinter</code> and the rest of the standard library are part of Python. <code>pip install sqlite3</code> fails, and any package that does install under such a name is not the module you import. Two exceptions: if Python was installed without <code>tkinter</code>, add it with the system package manager (<code>python3-tk</code> on Debian and Ubuntu), and on Windows <code>curses</code> comes from <code>windows-curses</code>.</p>
+
+        <h2>Why AI coding agents run <code>pip install cv2</code></h2>
+        <p>A coding agent sees <code>import cv2</code> in the code it wrote and installs that name. Nobody checks the command, and whatever is on PyPI under that name runs its install code. It is the same mistake as a hallucinated package name, just with a real-looking name.</p>
+
+        <h2>Catch it before it installs</h2>
+        <p>pkgsniff knows these names. It blocks the import name and says which package to install:</p>
+<pre class="code"><span class="p">$</span> pkgsniff pip check cv2 sklearn PIL sqlite3
+<span class="c">pkgsniff: checked 4 pypi packages in 807 ms</span>
+
+BLOCK  cv2
+       x Cannot be installed: it has no releases. Did you mean "opencv-python"? You import cv2 from it.
+
+BLOCK  sklearn==0.0.post12
+       first published 11 years ago, 382k weekly downloads
+       ! Runs code at install time (source build: no wheel for win32/x64 on Python 3.12.10, so its setup.py or build backend runs). Common for packages with native binaries; make sure that is expected.
+       x "import sklearn" comes from scikit-learn, and this sklearn is a different project. Did you mean "scikit-learn"?
+
+BLOCK  PIL
+       x Cannot be installed: it has no releases. Did you mean "pillow"? You import PIL from it.
+
+BLOCK  sqlite3
+       x Not found on pypi.org. sqlite3 comes with Python (it is in the standard library), so there is nothing to install.
+
+Blocked.</pre>
+        <p>Put <code>pkgsniff</code> in front of <code>pip install</code>, <code>uv add</code> or <code>poetry add</code>, and <code>pkgsniff init</code> makes a <a href="../claude-code/">Claude Code agent</a> go through it too.</p>
+
+      <h2 id="faq">Questions</h2>
+      <h3>What is the pip package for cv2?</h3>
+      <p><code>pip install opencv-python</code>. Use <code>opencv-python-headless</code> on a server without a display, or <code>opencv-contrib-python</code> for the extra modules. In code you still write <code>import cv2</code>.</p>
+      <h3>Why does pip install sklearn not work?</h3>
+      <p>The <code>sklearn</code> name on PyPI is a separate placeholder project, not scikit-learn, and it has no wheel, so installing it runs its build script. Install <code>scikit-learn</code>; in code you still write <code>import sklearn</code>.</p>
+      <h3>How do I pip install PIL?</h3>
+      <p><code>pip install pillow</code>. Pillow is the maintained fork of PIL and provides <code>import PIL</code>.</p>
+      <h3>What is the pip package for yaml?</h3>
+      <p><code>pip install pyyaml</code>. It provides <code>import yaml</code>.</p>
+      <h3>Should I pip install bs4 or beautifulsoup4?</h3>
+      <p><code>beautifulsoup4</code>. The <code>bs4</code> name on PyPI is a placeholder that installs beautifulsoup4, so it works, but the real name is the one to put in your requirements.</p>
+      <h3>What is the pip package for dotenv?</h3>
+      <p><code>pip install python-dotenv</code>. It provides <code>from dotenv import load_dotenv</code>.</p>
+      <h3>Do I need to pip install sqlite3?</h3>
+      <p>No. <code>sqlite3</code> is part of the Python standard library. <code>pip install sqlite3</code> fails because there is nothing to install.</p>
+
+        <aside class="card doc-cta">
+          <h2>Try pkgsniff</h2>
+          <p>Free and open source (MIT), for Windows, macOS and Linux. Needs Node.js 20.3 or newer.</p>
+          <pre class="code"><span class="p">$</span> npm install -g pkgsniff
+<span class="p">$</span> pkgsniff npm install zod        <span class="c"># check, then install</span>
+<span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
+          <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
+        </aside>
+        <p class="doc-meta">Updated 23 December 2026 · pkgsniff 0.3.0</p>
+      </article>
+
+      <nav class="doc-more" aria-label="More guides">
+        <h2>More guides</h2>
+        <div class="grid3">
+        <a class="card" href="../slopsquatting/"><h3>What is slopsquatting?</h3><p>Attackers register the package names AI assistants make up.</p></a>
+        <a class="card" href="../typosquatting/"><h3>Typosquatting on npm and PyPI</h3><p>Lookalike names of popular packages, real attacks, and how to catch them.</p></a>
+        <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>Stop Claude Code installing made-up or malicious packages, with one command.</p></a>
+        <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
+        <a class="card" href="../checks/"><h3>All 21 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+        </div>
+      </nav>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand" href="../"><img class="brand-logo" src="../assets/icon.svg" width="30" height="30" alt="">pkgsniff</a>
+      <nav aria-label="Links">
+        <a href="../slopsquatting/">Slopsquatting</a>
+        <a href="../typosquatting/">Typosquatting</a>
+        <a href="../pip-install-import-names/">pip import names</a>
+        <a href="../claude-code/">Claude Code hook</a>
+        <a href="../mcp-server/">MCP server</a>
+        <a href="../github-action/">GitHub Action</a>
+        <a href="../compare/">Compare</a>
+        <a href="../check-package-before-install/">Check a package</a>
+        <a href="../checks/">All 21 checks</a>
+        <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
+        <a href="../llms.txt">llms.txt</a>
+        <a href="https://github.com/Djain912/pkgsniff/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/Djain912" target="_blank" rel="noopener">Made by Djain912</a>
+      </nav>
+      <p class="privacy">This site sets no cookies and has no analytics. It loads fonts from Google Fonts.</p>
+    </div>
+  </footer>
+</body>
+</html>
