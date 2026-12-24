@@ -11,6 +11,7 @@
 [![CI](https://github.com/Djain912/pkgsniff/actions/workflows/ci.yml/badge.svg)](https://github.com/Djain912/pkgsniff/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20.3-brightgreen.svg)](package.json)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/djain912/pkgsniff)
 
 **[Website](https://djain912.github.io/pkgsniff/)** · [npm](https://www.npmjs.com/package/pkgsniff) · [GitHub Marketplace](https://github.com/marketplace/actions/pkgsniff) · [AI agents guide](docs/agents.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [llms.txt](https://djain912.github.io/pkgsniff/llms.txt)
 
