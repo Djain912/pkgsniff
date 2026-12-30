@@ -7,6 +7,8 @@ name: Release
 on:
   release:
     types: [published]
+  # Run it again on a release tag (gh workflow run release.yml --ref vX.Y.Z), e.g. after npm refused the login.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -49,6 +51,11 @@ jobs:
         run: npm ci
       # prepublishOnly runs the typecheck, the tests and the build.
       - if: steps.published.outputs.skip != 'true'
-        run: npm publish --provenance --access public
+        run: npm --version && npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # npm logs why it refused a trusted-publishing login only in its debug log.
+      - name: Show why npm refused the login
+        if: failure() && steps.published.outputs.skip != 'true'
+        shell: bash
+        run: grep -h -i 'oidc' ~/.npm/_logs/*-debug-0.log || echo "npm's debug log says nothing about trusted publishing"
