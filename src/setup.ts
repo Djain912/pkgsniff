@@ -18,6 +18,11 @@ export async function adapterFor(client: Client, cwd: string, passthrough: strin
   const ecosystem = ecosystemOf(client);
   if (ecosystem === 'npm') return (await import('./adapters/npm.js')).npmAdapter;
   if (ecosystem === 'maven') return (await import('./adapters/maven.js')).createMavenAdapter(cwd);
+  if (ecosystem === 'rubygems') {
+    const [{ createRubygemsAdapter }, { installedRuby }] = await Promise.all([import('./adapters/rubygems.js'), import('./ruby.js')]);
+    let ruby: Promise<string | undefined> | undefined;
+    return createRubygemsAdapter({ rubyVersion: (ctx) => (ruby ??= installedRuby(ctx.cache, ctx.now)) });
+  }
   if (ecosystem === 'crates') {
     const { installedRust, projectRustVersion } = await import('./rust.js');
     const { createCratesAdapter } = await import('./adapters/crates.js');
@@ -39,8 +44,48 @@ export async function adapterFor(client: Client, cwd: string, passthrough: strin
 }
 
 /** The policy: defaults, then config files and environment, then this run's flags. */
-export function policyFor(options: Pick<Options, 'strict' | 'relaxed'>, config: LoadedConfig): Policy {
-  return { ...DEFAULT_POLICY, strict: options.strict, relaxed: options.relaxed, checks: config.checks, privateNames: config.privateNames };
+export function policyFor(options: Pick<Options, 'strict' | 'relaxed'> & { agent?: string }, config: LoadedConfig): Policy {
+  // An agent installs the versions it remembers; unless the user chose otherwise, it gets told about their fixed holes.
+  // The organization's policy turning it off is a starting point, as the defaults are.
+  const from = config.sources.get('vulnerabilities');
+  const stale = options.agent !== undefined && !config.checks.has('vulnerabilities') && (from === 'default' || from === config.managed);
+  return {
+    ...DEFAULT_POLICY,
+    ...config.thresholds,
+    strict: options.strict,
+    relaxed: options.relaxed,
+    agent: options.agent,
+    ...(stale ? { staleVersions: true } : {}),
+    checks: stale ? new Set([...config.checks, 'vulnerabilities']) : config.checks,
+    privateNames: config.privateNames,
+    allow: config.allow,
+  };
+}
+
+/** Variables AI coding agents set in the shells they run commands in, and the agent each one means. */
+const AGENT_ENV: ReadonlyArray<[string, string]> = [
+  ['CLAUDECODE', 'Claude Code'],
+  ['CODEX_SANDBOX', 'Codex'],
+  ['CODEX_THREAD_ID', 'Codex'],
+  ['GEMINI_CLI', 'Gemini CLI'],
+  ['COPILOT_CLI', 'GitHub Copilot'],
+  ['CURSOR_AGENT', 'Cursor'],
+  ['CLINE_ACTIVE', 'Cline'],
+  ['WINDSURF_CASCADE_TERMINAL', 'Windsurf'],
+];
+const isSet = (value: string | undefined): value is string => value !== undefined && value !== '' && !/^(?:0|false)$/i.test(value);
+
+/**
+ * The AI agent running pkgsniff, if one is ("agent mode": warnings block). PKGSNIFF_AGENT=1 turns
+ * agent mode on and PKGSNIFF_AGENT=0 off; otherwise the agents' own variables and AI_AGENT decide.
+ */
+export function agentOf(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const forced = env.PKGSNIFF_AGENT;
+  if (forced !== undefined && forced !== '') return isSet(forced) ? 'an AI agent (PKGSNIFF_AGENT)' : undefined;
+  for (const [name, agent] of AGENT_ENV) if (isSet(env[name])) return agent;
+  const named = env.AI_AGENT;
+  if (!isSet(named)) return undefined;
+  return /^(?:1|true|yes|on)$/i.test(named) ? 'an AI agent' : named;
 }
 
 export function configFor(cwd: string, options: Pick<Options, 'enable' | 'disable' | 'deep'>, project?: ConfigInputs['project']): LoadedConfig {

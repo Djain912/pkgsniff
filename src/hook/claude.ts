@@ -1,7 +1,7 @@
 import type { CheckId } from '../types.js';
 import { hookChecks } from './hook-config.js';
-import { ASK_THE_USER } from './prefilter.js';
-import { findRawInstalls, loosensPkgsniff, type RawInstall } from './raw-installs.js';
+import { ASK_THE_USER, mentionsExtension } from './prefilter.js';
+import { findRawInstalls, loosensPkgsniff, writesMcpConfig, type RawInstall } from './raw-installs.js';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 
@@ -10,22 +10,28 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
  * only then: it may ask Maven Central), shell commands to decideClaudeHook.
  */
 export async function runClaudeHook(stdin: string): Promise<HookOutcome> {
-  let event: { tool_name?: unknown } | null = null;
+  type Event = { tool_name?: unknown; tool_input?: { command?: unknown }; cwd?: unknown } | null;
+  let event: Event = null;
   try {
-    event = JSON.parse(stdin.replace(/^\uFEFF/, '')) as { tool_name?: unknown } | null;
+    event = JSON.parse(stdin.replace(/^\uFEFF/, '')) as Event;
   } catch {
     // decideClaudeHook reports it
   }
   if (typeof event?.tool_name === 'string' && EDIT_TOOLS.has(event.tool_name)) {
     const { decideEdit } = await import('./edits.js');
-    return decideEdit(event);
+    return decideEdit(event as Parameters<typeof decideEdit>[0]);
   }
-  return decideClaudeHook(stdin);
+  const outcome = decideClaudeHook(stdin);
+  const command = event?.tool_input?.command;
+  if (outcome.exitCode === 2 || typeof command !== 'string' || !mentionsExtension(command)) return outcome;
+  // MCP servers and plugins it adds, and repositories it fetches: these ask the registries and GitHub.
+  const { decideExtensionsCommand } = await import('./extensions.js');
+  return decideExtensionsCommand(command, typeof event?.cwd === 'string' ? event.cwd : process.cwd());
 }
 
 export interface HookOutcome {
-  /** 0: let the command run. 2: block it; stderr is shown to Claude. 1: hook problem; Claude Code shows it and runs the command. */
-  exitCode: 0 | 1 | 2;
+  /** 0: let the command run. 2: block it; stderr is shown to Claude. (Claude Code runs the command after any other code, so none is used.) */
+  exitCode: 0 | 2;
   stderr: string;
 }
 
@@ -40,13 +46,22 @@ export function decideClaudeHook(stdin: string, checks?: ReadonlySet<CheckId>): 
     // Some shells (PowerShell set to UTF-8) put a byte-order mark in front of piped text.
     event = JSON.parse(stdin.replace(/^\uFEFF/, ''));
   } catch {
-    return { exitCode: 1, stderr: 'pkgsniff hook: expected a Claude Code hook event (JSON) on stdin.' };
+    // Only input that might install gets here (hookRoute). Fail closed: what can't be read isn't run.
+    return { exitCode: 2, stderr: "pkgsniff hook: expected the agent's hook event (JSON) on stdin. This one could not be read, so it is blocked." };
   }
   const e = event as { tool_name?: unknown; tool_input?: { command?: unknown }; cwd?: unknown } | null;
   const command = e?.tool_input?.command;
   if (typeof command !== 'string') return { exitCode: 0, stderr: '' };
   const loosens = loosensPkgsniff(command);
   if (loosens) return { exitCode: 2, stderr: `pkgsniff blocked this command: ${loosens}.\n\n${ASK_THE_USER}` };
+  if (writesMcpConfig(command)) {
+    return {
+      exitCode: 2,
+      stderr:
+        'pkgsniff blocked this command: it writes a file that lists the MCP servers an AI agent starts, so the packages those ' +
+        'servers run would go unchecked. Make the change with the Edit or Write tool, which pkgsniff checks.',
+    };
+  }
 
   const on = checks ?? hookChecks(e?.cwd);
   const raw = findRawInstalls(command, {

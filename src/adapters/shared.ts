@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { HttpResponse } from '../http.js';
 import { RegistryError, type LookupContext, type Policy } from '../types.js';
 import { USER_AGENT } from '../version.js';
@@ -35,16 +36,50 @@ export function errorText(err: unknown): string {
   return String(err);
 }
 
-export function request(
+/** Answers worth one more try: a rate limit, or a server or gateway having a bad moment. */
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
+const RETRY_DELAY_MS = 250;
+/** A Retry-After longer than this means "not soon", so the first answer stands. */
+const MAX_RETRY_DELAY_MS = 2_000;
+
+/** The wait a Retry-After header asks for (seconds, or an HTTP date); 0 when there is none. */
+export function retryAfterMs(value: string | null, now = Date.now()): number {
+  if (value === null) return 0;
+  const seconds = Number(value);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - now;
+  return ms > 0 ? ms : 0;
+}
+
+/**
+ * A GET with one retry, inside the same time limit, after a rate limit, a 5xx or a dropped
+ * connection, so one bad moment of a registry doesn't block a package.
+ */
+export async function request(
   ctx: LookupContext,
   url: string,
   opts: { cancel?: AbortSignal; headers?: Record<string, string>; timeoutMs?: number } = {},
 ): Promise<HttpResponse> {
   const timeout = AbortSignal.timeout(Math.min(ctx.timeoutMs, opts.timeoutMs ?? ctx.timeoutMs));
-  return ctx.fetch(url, {
-    headers: { accept: 'application/json', 'user-agent': USER_AGENT, ...opts.headers },
-    signal: opts.cancel ? AbortSignal.any([timeout, opts.cancel]) : timeout,
-  });
+  const signal = opts.cancel ? AbortSignal.any([timeout, opts.cancel]) : timeout;
+  const send = () => ctx.fetch(url, { headers: { accept: 'application/json', 'user-agent': USER_AGENT, ...opts.headers }, signal });
+  let wait = RETRY_DELAY_MS;
+  let first: HttpResponse | undefined;
+  try {
+    first = await send();
+    if (!RETRY_STATUSES.has(first.status)) return first;
+    wait = Math.max(wait, retryAfterMs(first.headers.get('retry-after')));
+    if (wait > MAX_RETRY_DELAY_MS) return first;
+    await first.arrayBuffer().catch(() => undefined); // read to the end, which frees the connection
+  } catch (err) {
+    if (signal.aborted) throw err; // timed out or cancelled: no time left for another try
+  }
+  try {
+    await sleep(wait, undefined, { signal });
+    return await send();
+  } catch (err) {
+    if (first) return first; // out of time: "HTTP 503" says more than "timed out"
+    throw signal.aborted ? signal.reason : err;
+  }
 }
 
 /** What the cache keeps per package: a slimmed document, or the fact that it was missing. */
@@ -98,6 +133,7 @@ export async function fetchCount(
   pick: (body: unknown) => unknown,
 ): Promise<number | null> {
   try {
+    // Retried too: without a count a package with install scripts isn't "established", and is blocked.
     const res = await request(ctx, url, { cancel, timeoutMs: DOWNLOADS_TIMEOUT_MS });
     if (res.status === 404) return 0; // no download data yet
     if (!res.ok) return null;

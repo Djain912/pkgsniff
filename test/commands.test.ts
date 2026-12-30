@@ -54,6 +54,8 @@ const PACKAGES: Record<string, Pkg> = {
   app: { versions: [{ v: '1.0.0', deps: { 'left-pad': '^1.3.0' } }] },
   fresh: { versions: [{ v: '1.0.0', at: realHoursAgo(24 * 100) }, { v: '1.0.1', at: realHoursAgo(5) }] },
   'acme-secret': { versions: [{ v: '99.0.0' }] },
+  'young-lib': { created: realHoursAgo(24 * 10), versions: [{ v: '1.0.0', at: realHoursAgo(24 * 10) }] },
+  'young-too': { created: realHoursAgo(24 * 10), versions: [{ v: '1.0.0', at: realHoursAgo(24 * 10) }] },
 };
 const MAL = { 'evil-pkg': [{ id: 'MAL-2026-9' }] };
 const MAL_REPORT: Record<string, Route> = {
@@ -286,7 +288,7 @@ describe('choosing checks for a run', () => {
 describe('pkgsniff checks', () => {
   it('lists every check with what is on', async () => {
     expect(await run('checks')).toBe(0);
-    expect(out).toContain('pkgsniff checks: 17 of 21 on');
+    expect(out).toContain('pkgsniff checks: 18 of 22 on');
     expect(out).toMatch(/on +existence +The package exists.*\(always on\)/);
     expect(out).toMatch(/off +vulnerabilities/);
     expect(out).toMatch(/on +malware .*one request alongside the registry's/);
@@ -301,7 +303,7 @@ describe('pkgsniff checks', () => {
     await run('checks', 'enable', 'vulnerabilities');
     out = '';
     await run('checks');
-    expect(out).toContain('pkgsniff checks: 16 of 21 on');
+    expect(out).toContain('pkgsniff checks: 17 of 22 on');
     expect(out).toMatch(/off +popularity .*set by \.pkgsniff\.json/);
     expect(out).toMatch(/on +vulnerabilities .*set by \.pkgsniff\.json/);
 
@@ -347,7 +349,7 @@ describe('pkgsniff checks', () => {
   it('--json lists the checks for scripts', async () => {
     await run('checks', '--json', '--enable', 'vulnerabilities');
     const list = json().checks as Array<{ id: string; on: boolean; default: boolean; setBy: string }>;
-    expect(list).toHaveLength(21);
+    expect(list).toHaveLength(22);
     expect(list.find((c) => c.id === 'vulnerabilities')).toMatchObject({ on: true, default: false, setBy: '--enable' });
     expect(list.find((c) => c.id === 'malware')).toMatchObject({ on: true, default: true, setBy: 'default' });
   });
@@ -504,5 +506,73 @@ describe('other commands', () => {
     out = '';
     await run('cache', 'clear');
     expect(out).toMatch(/removed [1-9]\d* cached entries/);
+  });
+});
+
+describe('turning checks off for one package', () => {
+  it('blocks a young package, says how to allow it, and allows only that package once the user does', async () => {
+    expect(await run('npm', 'check', 'young-lib')).toBe(1);
+    expect(out).toContain('pkgsniff checks allow npm:young-lib age');
+
+    out = '';
+    expect(await run('checks', 'allow', 'npm:young-lib', 'age')).toBe(0);
+    expect(out).toContain('Allowed for npm:young-lib: age');
+    expect(JSON.parse(readFileSync(join(dir, '.pkgsniff.json'), 'utf8'))).toEqual({ allow: { 'npm:young-lib': ['age'] } });
+
+    out = '';
+    expect(await run('npm', 'check', 'young-lib')).toBe(0);
+    expect(out).toContain('Not checked for this package: age (allowed in');
+    expect(await run('npm', 'check', 'young-too')).toBe(1);
+
+    out = '';
+    await run('checks');
+    expect(out).toMatch(/Turned off for one package:\n {2}npm:young-lib {2}age/);
+  });
+
+  it('refuses checks a later, hijacked release must still set off, and malformed entries', async () => {
+    await expect(run('checks', 'allow', 'npm:left-pad', 'cooldown')).rejects.toThrow(/can't be turned off for one package/);
+    await expect(run('checks', 'allow', 'npm:left-pad', 'malware')).rejects.toThrow(UsageError);
+    await expect(run('checks', 'allow', 'left-pad', 'age')).rejects.toThrow(/<ecosystem>:<name>/);
+    await expect(run('checks', 'allow', 'npm:left-pad')).rejects.toThrow(/Name the package and the checks/);
+    expect(existsSync(join(dir, '.pkgsniff.json'))).toBe(false);
+  });
+
+  it("applies a project's allow list and lowered thresholds only once trusted, and raised thresholds at once", async () => {
+    file('.pkgsniff.json', { allow: { 'npm:young-lib': ['age'] }, thresholds: { minPackageAgeDays: 5 } });
+    expect(await run('npm', 'check', 'young-lib')).toBe(1);
+    expect(err).toContain('loosens pkgsniff (allows npm:young-lib; sets minPackageAgeDays to 5)');
+    await run('checks', 'trust');
+    err = '';
+    expect(await run('npm', 'check', 'young-too')).toBe(0); // 10 days old, the trusted limit is 5
+    expect(err).toBe('');
+
+    file('.pkgsniff.json', { thresholds: { minPackageAgeDays: 3000 } });
+    out = '';
+    expect(await run('npm', 'check', 'left-pad')).toBe(1); // stricter needs no trust
+    expect(out).toContain('(less than 3000 days)');
+  });
+});
+
+describe('agent mode', () => {
+  const AGENT_VARS = ['PKGSNIFF_AGENT', 'CLAUDECODE', 'AI_AGENT', 'CODEX_SANDBOX', 'CODEX_THREAD_ID', 'GEMINI_CLI', 'COPILOT_CLI', 'CURSOR_AGENT', 'CLINE_ACTIVE', 'WINDSURF_CASCADE_TERMINAL'];
+  beforeEach(() => {
+    for (const name of AGENT_VARS) vi.stubEnv(name, undefined);
+  });
+
+  it('blocks warnings when an AI agent runs pkgsniff, and says why and what the user can do', async () => {
+    vi.stubEnv('CLAUDECODE', '1');
+    expect(await run('npm', 'check', 'quiet-lib')).toBe(1);
+    expect(out).toContain('Claude Code is checking it, so warnings block');
+    expect(out).toContain('pkgsniff checks allow npm:quiet-lib popularity');
+    out = '';
+    expect(await run('npm', 'check', 'quiet-lib', '--json')).toBe(1);
+    expect(json()).toMatchObject({ verdict: 'block', mode: 'agent', agent: 'Claude Code' });
+  });
+
+  it('is off for a person, and PKGSNIFF_AGENT=0 turns it off in an agent\'s terminal', async () => {
+    expect(await run('npm', 'check', 'quiet-lib')).toBe(0);
+    vi.stubEnv('CLAUDECODE', '1');
+    vi.stubEnv('PKGSNIFF_AGENT', '0');
+    expect(await run('npm', 'check', 'quiet-lib')).toBe(0);
   });
 });

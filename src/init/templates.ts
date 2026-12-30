@@ -18,20 +18,22 @@ export function hookTools(clients: Client[], manifestEdits = true): string[] {
   return manifestEdits || clients.some((c) => CLIENTS[c].ecosystem === 'maven') ? [...tools, ...EDIT_TOOLS] : tools;
 }
 
-const LANGUAGE: Record<Ecosystem, string> = { npm: 'JavaScript', pypi: 'Python', crates: 'Rust', maven: 'Java' };
+const LANGUAGE: Record<Ecosystem, string> = { npm: 'JavaScript', pypi: 'Python', crates: 'Rust', maven: 'Java', rubygems: 'Ruby' };
 const MANAGERS: Record<Ecosystem, string[]> = {
   npm: ['npm', 'pnpm', 'yarn', 'bun'],
   pypi: ['pip', 'uv', 'poetry', 'pipenv'],
   crates: ['cargo'],
   maven: [],
+  rubygems: ['gem', 'bundle'],
 };
 const MANIFESTS: Record<Ecosystem, string[]> = {
   npm: ['package.json'],
   pypi: ['pyproject.toml', 'requirements files', 'Pipfile'],
   crates: ['Cargo.toml'],
   maven: [],
+  rubygems: ['the Gemfile'],
 };
-const EXAMPLE: Record<Ecosystem, string> = { npm: 'zod', pypi: 'requests', crates: 'serde', maven: 'com.google.guava:guava' };
+const EXAMPLE: Record<Ecosystem, string> = { npm: 'zod', pypi: 'requests', crates: 'serde', maven: 'com.google.guava:guava', rubygems: 'rails' };
 const DEV_EXAMPLE: Partial<Record<Client, string>> = {
   npm: '-D vitest',
   pnpm: '-D vitest',
@@ -41,6 +43,7 @@ const DEV_EXAMPLE: Partial<Record<Client, string>> = {
   poetry: '--group dev pytest',
   pipenv: '--dev pytest',
   cargo: '--dev insta',
+  bundle: '--group test rspec',
 };
 const BUILD_FILE: Partial<Record<Client, string>> = { maven: 'pom.xml', gradle: 'build.gradle(.kts) or the version catalog' };
 
@@ -76,6 +79,9 @@ export function rulesBody(clients: Client[]): string {
     if (ecosystems.includes('crates')) {
       bullets.push('Install Rust command-line tools with `pkgsniff cargo install <crate>` instead of `cargo install <crate>`.');
     }
+    if (ecosystems.includes('rubygems')) {
+      bullets.push('Install Ruby command-line tools with `pkgsniff gem install <gem>` instead of `gem install <gem>`.');
+    }
     if (ecosystems.includes('npm')) {
       bullets.push(
         'Run one-off tools with `pkgsniff npx <package> [args]` instead of `npx <package>` (likewise `pkgsniff pnpm dlx`, `pkgsniff yarn dlx`, `pkgsniff bunx`), and start projects with `pkgsniff npm create <name>` instead of `npm create <name>` or `npm init <name>` (likewise `pkgsniff pnpm create`, `pkgsniff yarn create`, `pkgsniff bun create`). It checks the package, then runs it at the version checked.',
@@ -103,7 +109,8 @@ export function rulesBody(clients: Client[]): string {
   const checkArg = (c: Client) => (isJava(c) ? '<groupId:artifactId>' : '<package>');
   bullets.push(
     `To check a package without installing it: ${either(clients.map((c) => command(c, `check ${checkArg(c)}`)))}.`,
-    "If pkgsniff blocks a package, don't install it another way. Choose a well-known alternative you are sure exists, or ask the user.",
+    "If pkgsniff blocks a package, don't install it another way. Choose a well-known alternative you are sure exists, or ask the user. When pkgsniff detects an AI agent, warnings block too.",
+    "If a block shows a `pkgsniff checks allow ...` command, don't run it or add the same entry to `.pkgsniff.json` yourself: show the command to the user, who decides whether to accept the package.",
     "Don't add `--relaxed` or `--disable`, or turn checks off in `.pkgsniff.json`, to get past a block. Only do that when the user asks for it.",
     'If pkgsniff prints a warning, tell the user about it in your reply.',
     'Call `pkgsniff` itself, not `npx pkgsniff`, `uvx pkgsniff` or `pipx run pkgsniff`: a package with that name on another registry may not be this tool. If the command is missing, ask the user to install it.',

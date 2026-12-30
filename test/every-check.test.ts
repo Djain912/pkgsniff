@@ -11,6 +11,7 @@ import { NPM_POPULAR } from '../src/data/npm-popular.js';
 import { checkPackages } from '../src/guard.js';
 import { decideClaudeHook } from '../src/hook/claude.js';
 import { decideManifestEdit } from '../src/hook/edits.js';
+import { decideExtensionsCommand } from '../src/hook/extensions.js';
 import { OSV_API } from '../src/osv.js';
 import type { CheckId, Finding, PackageFacts, Policy, ReleaseFacts } from '../src/types.js';
 import { ctx, daysAgo, DL, facts, hoursAgo, mockFetch, mockOsv, NOW, packument, policy, REG, type MockPost, type Route } from './helpers.js';
@@ -96,6 +97,23 @@ const onEdit =
       },
     );
     return outcome.exitCode === 2 ? ['hook-manifest-edits:block'] : [];
+  };
+
+/** A command that adds an MCP server, through the hook, with its package checked against the stand-in registry. */
+const onMcpAdd =
+  (command: string): Run =>
+  async (checks) => {
+    const routes = registry({ lodash: { versions: [{ v: '4.17.21' }] } });
+    const outcome = await decideExtensionsCommand(command, '/app', {
+      read: () => '',
+      checks: () => checks,
+      check: async (_client, raws) => ({
+        result: await checkPackages(npmAdapter, raws.map(parseNpmSpec), ctx(mockFetch(routes) as unknown as typeof globalThis.fetch, { policy: policy({ checks }) })),
+        unreadable: [],
+      }),
+      repo: async () => [],
+    });
+    return outcome.exitCode === 2 ? ['hook-extensions:block'] : [];
   };
 
 // --- the cases -------------------------------------------------------------------------------
@@ -223,6 +241,11 @@ const CASES: Record<CheckId, { fires: Run; quiet: Run; expected: string }> = {
     fires: onEdit('"left-pad": "^1.3.0"', '"left-pad": "^1.3.0",\n    "lodahs": "^1.0.0"'),
     quiet: onEdit('"left-pad": "^1.3.0"', '"left-pad": "^1.3.0",\n    "lodash": "^4.17.21"'),
     expected: 'hook-manifest-edits:block',
+  },
+  'hook-extensions': {
+    fires: onMcpAdd('claude mcp add l -- npx -y lodash'),
+    quiet: onMcpAdd('claude mcp add l -- npx -y lodash@4.17.21'),
+    expected: 'hook-extensions:block',
   },
   'hook-updates': {
     fires: onCommand('hook-updates', 'npm update'),

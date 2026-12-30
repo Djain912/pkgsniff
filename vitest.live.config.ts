@@ -6,5 +6,7 @@ export default defineConfig({
     include: ['test/live/**/*.live.ts'],
     testTimeout: 300_000,
     hookTimeout: 60_000,
+    // Agent mode follows the shell the tests run in: off, as in vitest.config.ts.
+    env: { PKGSNIFF_AGENT: '0' },
   },
 });

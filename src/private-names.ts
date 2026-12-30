@@ -17,7 +17,7 @@ const normalize = (ecosystem: Ecosystem, name: string): string =>
     ? name.toLowerCase().replace(/[-_.]+/g, '-')
     : ecosystem === 'crates'
       ? name.toLowerCase().replace(/-/g, '_')
-      : ecosystem === 'maven'
+      : ecosystem === 'maven' || ecosystem === 'rubygems'
         ? name.toLowerCase()
         : name;
 
@@ -36,8 +36,8 @@ function patternRe(ecosystem: Ecosystem, pattern: string): RegExp {
   return re;
 }
 
-/** Whether `name` is one of your private names ("@acme/*" and "acme-*" style patterns). */
-export function matchesPrivateName(ecosystem: Ecosystem, name: string, patterns: readonly string[]): boolean {
+/** Whether `name` matches one of the names or patterns ("@acme/*", "acme-*"), spelled the way the ecosystem compares names. */
+export function matchesNamePattern(ecosystem: Ecosystem, name: string, patterns: readonly string[]): boolean {
   if (patterns.length === 0) return false;
   const n = normalize(ecosystem, name);
   return patterns.some((p) => patternRe(ecosystem, p).test(n));

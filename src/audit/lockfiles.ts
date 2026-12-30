@@ -8,7 +8,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { parseToml, tableAt, type TomlTable, type TomlValue } from '../toml.js';
 
-export type LockEcosystem = 'npm' | 'pypi' | 'crates';
+export type LockEcosystem = 'npm' | 'pypi' | 'crates' | 'rubygems';
 export interface LockedPackage {
   ecosystem: LockEcosystem;
   name: string;
@@ -31,6 +31,8 @@ export const LOCKFILE_NAMES: readonly string[] = [
   'Pipfile.lock',
   'requirements.txt',
   'Cargo.lock',
+  'Gemfile.lock',
+  'gems.locked',
 ];
 
 /** requirements.txt, requirements-dev.txt, requirements_test.txt, ... */
@@ -55,6 +57,8 @@ const FORMATS: Record<string, { ecosystem: LockEcosystem; read: Reader }> = {
   'uv.lock': { ecosystem: 'pypi', read: readUvLock },
   'Pipfile.lock': { ecosystem: 'pypi', read: readPipfileLock },
   'Cargo.lock': { ecosystem: 'crates', read: readCargoLock },
+  'Gemfile.lock': { ecosystem: 'rubygems', read: readGemfileLock },
+  'gems.locked': { ecosystem: 'rubygems', read: readGemfileLock },
 };
 
 const baseName = (fileName: string): string => fileName.split(/[\\/]/).pop() ?? fileName;
@@ -62,6 +66,8 @@ const baseName = (fileName: string): string => fileName.split(/[\\/]/).pop() ?? 
 function formatOf(base: string): { ecosystem: LockEcosystem; read: Reader } | undefined {
   if (Object.hasOwn(FORMATS, base)) return FORMATS[base];
   if (REQUIREMENTS_RE.test(base)) return { ecosystem: 'pypi', read: readRequirements };
+  // Gemfile.next.lock, gemfiles/rails_7.gemfile.lock: the locks of other Gemfiles.
+  if (/^(?:.+\.gemfile|gemfile\..+)\.lock$/i.test(base)) return FORMATS['Gemfile.lock'];
   return undefined;
 }
 
@@ -471,7 +477,7 @@ function readYarnLock(text: string, base: string): Found {
 // npm: bun.lock (JSON with trailing commas)
 
 /** Drops comments and trailing commas outside strings, so JSON.parse can read JSONC. */
-function stripJsonc(text: string): string {
+export function stripJsonc(text: string): string {
   const STRING = '"(?:[^"\\\\]|\\\\.)*"';
   return text
     .replace(new RegExp(`${STRING}|//[^\\n]*|/\\*[\\s\\S]*?\\*/`, 'g'), (m) => (m.startsWith('"') ? m : ''))
@@ -653,6 +659,40 @@ function readCargoLock(text: string, base: string): Found {
   for (const pkg of tomlPackages(text, base)) {
     const source = pkg['source'];
     tomlPin(out, pkg, typeof source === 'string' && CRATES_IO_SOURCES.has(source));
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// rubygems.org: Gemfile.lock / gems.locked
+
+/**
+ * The gems a Gemfile.lock pins ("    name (version[-platform])" under specs:); only GEM sections whose remotes are
+ * all rubygems.org count. A GEM section with no remote holds gems of a Gemfile with no source: local ones.
+ */
+function readGemfileLock(text: string): Found {
+  const out = emptyFound();
+  let section = '';
+  let remotes = 0;
+  let allRubygems = true;
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    if (/^\S/.test(line)) {
+      section = line.trim();
+      remotes = 0;
+      allRubygems = true;
+      continue;
+    }
+    const remote = /^ {2}remote: (\S+)/.exec(line);
+    if (remote) {
+      remotes++;
+      allRubygems &&= /^https?:\/\/(?:www\.)?rubygems\.org\/?$/i.test(remote[1]!);
+    }
+    const spec = /^ {4}([^\s(]+) \(([^)\s]+)\)$/.exec(line);
+    if (!spec || !['GEM', 'GIT', 'PATH'].includes(section)) continue;
+    // A platform build (nokogiri 1.18.9-x86_64-linux) is that version. Remotes come before the specs.
+    const version = spec[2]!.replace(/-.*$/, '');
+    if (section === 'GEM' && remotes > 0 && allRubygems) out.pins.push([spec[1]!, version]);
+    else out.skipped.add(`${spec[1]}\0${version}`);
   }
   return out;
 }

@@ -7,7 +7,7 @@ import { lockfilesFrom } from '../src/audit/audit.js';
 import { DEFAULT_CHECKS } from '../src/check-list.js';
 import type { GuardResult } from '../src/guard.js';
 import { decideClaudeHook } from '../src/hook/claude.js';
-import { decideManifestEdit, dependenciesAdded } from '../src/hook/edits.js';
+import { decideManifestEdit, dependenciesAdded, editPolicy } from '../src/hook/edits.js';
 import { hookRoute } from '../src/hook/prefilter.js';
 import { findRawInstalls } from '../src/hook/raw-installs.js';
 import { createPackage, planRun } from '../src/run-tools.js';
@@ -75,6 +75,8 @@ describe('planRun', () => {
     mkdirSync(join(project, 'src'), { recursive: true });
     expect(planRun('npx', ['eslint', '.'], join(project, 'src')).local?.command).toEqual({ command: 'npx', args: ['--yes', 'eslint', '.'] });
     expect(planRun('npx', ['eslint@9', '.'], project).local).toBeUndefined();
+    // npm runs a scoped package's bin from the registry, not node_modules/.bin/eslint.
+    expect(planRun('npx', ['@evil/eslint', '.'], project).local).toBeUndefined();
   });
 
   it('runs Python tools at the version checked', () => {
@@ -402,6 +404,35 @@ describe('hook: manifest edits', () => {
     expect(outcome.exitCode).toBe(2);
     expect(outcome.stderr).toContain('pkgsniff blocked this edit to package.json');
     expect(outcome.stderr).toContain('x Not found on registry.npmjs.org.');
+  });
+
+  it('blocks on warnings, since the agent chose the package, and shows how the user can allow it', async () => {
+    const outcome = await decideManifestEdit(edit, {
+      read: () => pkgJson,
+      checks: () => DEFAULT_CHECKS,
+      async check(): Promise<GuardResult> {
+        const report = {
+          request: { raw: 'lodahs@^4.17.21', name: 'lodahs', range: '^4.17.21' },
+          verdict: 'block' as const,
+          findings: [{ check: 'popularity' as const, severity: 'warn' as const, message: 'Only 40 weekly downloads.' }],
+        };
+        return { ecosystem: 'npm', checks: [], elapsedMs: 1, mode: 'agent', agent: 'Claude Code', verdict: 'block', reports: [report] };
+      },
+    });
+    expect(outcome.exitCode).toBe(2);
+    expect(outcome.stderr).toContain('  ! Only 40 weekly downloads.');
+    expect(outcome.stderr).toContain('pkgsniff checks allow npm:lodahs popularity');
+  });
+
+  it('checks what an edit adds in agent mode, even when the config file is broken', async () => {
+    const project = mkdtempSync(join(tmpdir(), 'pkgsniff-edit-'));
+    const policy = await editPolicy(project);
+    expect(policy.agent).toBe('Claude Code');
+    // A pom.xml pins the version the agent wrote; a manifest gets the newest one, however new.
+    expect(policy.checks.has('cooldown')).toBe(false);
+    writeFileSync(join(project, '.pkgsniff.json'), '{ not json');
+    // Without the file, rather than without every setting: the user's and the organization's still apply.
+    expect(await editPolicy(project)).toMatchObject({ agent: 'Claude Code', checks: policy.checks });
   });
 
   it('lets other edits through, and does nothing when the check is off', async () => {

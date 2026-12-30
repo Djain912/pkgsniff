@@ -1,5 +1,5 @@
 name: pkgsniff
-description: Block hallucinated, typosquatted and malicious npm, PyPI, crates.io and Maven packages that a pull request adds.
+description: Block hallucinated, typosquatted and malicious npm, PyPI, crates.io, Maven and RubyGems packages that a pull request adds.
 author: Djain912
 branding:
   icon: shield

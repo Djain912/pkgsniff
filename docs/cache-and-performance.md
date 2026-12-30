@@ -81,7 +81,7 @@ The table below was measured before 0.2.0, without the OSV.dev lookup. With it, 
 | Maven artifact (`guava`, `androidx.core`) | 0.4–0.8 s | ~0.15 s | ~0.4–0.8 s |
 | Name that doesn't exist | ~0.3–0.6 s | ~0.15–0.25 s (for 1 hour) | the same as the first check |
 
-After 24 hours the registry only has to confirm nothing changed. Download counts are asked for again, though, so that column depends on each registry's download statistics. A PyPI check waits for Python to report its version (~0.1 s), which is why it is a little slower than the others from the cache.
+After 24 hours the registry only has to confirm nothing changed. Download counts are asked for again, though, so that column depends on each registry's download statistics. Outside a virtualenv, a PyPI check waits for Python to report its version (~0.1 s), which is why it is a little slower than the others from the cache.
 
 What makes a first check slow is the network: the size of the registry's answer (npm sends every version's metadata) and how quickly each service answers from where you are. pkgsniff keeps its own overhead small:
 - It loads only the code the command needs.

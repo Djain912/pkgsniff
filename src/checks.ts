@@ -2,21 +2,18 @@ import { DEFAULT_CHECKS } from './check-list.js';
 import { ago, count, DAY_MS, HOUR_MS } from './format.js';
 import { crateKey } from './adapters/crate-spec.js';
 import { normalizePypiName } from './adapters/pypi.js';
+import { gemSpelling } from './adapters/rubygems.js';
 import { importHintText, importNameHint } from './import-names.js';
 import { findLookalikeDetailed, findMavenLookalike, suggestMavenName, suggestName, type Lookalike } from './similarity.js';
-import type { CheckId, Finding, PackageFacts, Policy, Severity, Verdict } from './types.js';
+import { DEFAULT_THRESHOLDS, type CheckId, type Finding, type PackageFacts, type Policy, type Severity, type Verdict } from './types.js';
 
 export const DEFAULT_POLICY: Policy = {
   strict: false,
   relaxed: false,
-  minPackageAgeDays: 30,
-  versionCooldownHours: 72,
-  lowDownloads: 1_000,
-  establishedAgeDays: 180,
-  establishedDownloads: 10_000,
-  lookalikeTrustedDownloads: 100_000,
+  ...DEFAULT_THRESHOLDS,
   checks: DEFAULT_CHECKS,
   privateNames: [],
+  allow: [],
 };
 
 /** A release after this long without one counts as a dormant package waking up. */
@@ -29,9 +26,9 @@ const SIZE_MIN_GROWTH = 1_000_000;
 
 const hostOf = (url: string): string => url.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
 
-/** The name as the registry compares it: PyPI ignores case and - _ . differences, crates.io case and - _. */
+/** The name as the registry compares it: PyPI ignores case and - _ . differences, crates.io case and - _, rubygems.org case. */
 const comparableName = (f: PackageFacts): string =>
-  f.ecosystem === 'pypi' ? normalizePypiName(f.name) : f.ecosystem === 'crates' ? crateKey(f.name) : f.name;
+  f.ecosystem === 'pypi' ? normalizePypiName(f.name) : f.ecosystem === 'crates' ? crateKey(f.name) : f.ecosystem === 'rubygems' ? f.name.toLowerCase() : f.name;
 
 /** "Maven Central", "pypi.org". */
 const registryLabel = (f: PackageFacts): string => f.registryName ?? hostOf(f.registry);
@@ -44,13 +41,16 @@ function checkExistence(f: PackageFacts, popular: ReadonlySet<string>, extended?
     return [{ check: 'existence', severity: 'block', message: `Not found on ${registryLabel(f)}.${importHintText(hint)}` }];
   }
   if (!f.exists) {
-    const guess =
+    const found =
       f.ecosystem === 'maven'
         ? suggestMavenName(f.name, popular)
         : (suggestName(comparableName(f), popular) ??
           (extended ? suggestName(comparableName(f), extended, true) : undefined) ??
           // "numpy-py", "env-cross": a known name with a word added or moved.
           findLookalikeDetailed(comparableName(f), popular, extended, f.ecosystem)?.target);
+    // Gems are compared in lower case, but installed as published: "redcloth" is a 404, "RedCloth" isn't.
+    const spelled = f.ecosystem === 'rubygems' ? (gemSpelling(found ?? f.name) ?? found) : found;
+    const guess = spelled === f.name ? undefined : spelled;
     return [
       {
         check: 'existence',
@@ -80,7 +80,7 @@ function checkExistence(f: PackageFacts, popular: ReadonlySet<string>, extended?
   return [];
 }
 
-const isYoung = (f: PackageFacts, policy: Policy, now: Date): boolean =>
+export const isYoung = (f: PackageFacts, policy: Policy, now: Date): boolean =>
   f.createdAt !== undefined && now.getTime() - f.createdAt.getTime() < policy.minPackageAgeDays * DAY_MS;
 
 /** The package has been public long enough. */
@@ -193,7 +193,8 @@ function checkInstallScripts(f: PackageFacts, policy: Policy, now: Date): Findin
       : f.installScripts['build script'] !== undefined
         ? 'Many crates have one (to detect the compiler or build native code); make sure that is expected.'
         : 'Derive and attribute macros work this way; make sure that is expected.';
-    return policy.relaxed
+    // Many everyday packages do (esbuild, serde): no reason to stop an agent, which blocks on warnings.
+    return policy.relaxed || policy.agent !== undefined
       ? finding('info', `Runs code ${when} (${list}).`)
       : finding('warn', `Runs code ${when} (${list}). ${usual}`);
   }

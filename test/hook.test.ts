@@ -252,9 +252,9 @@ describe('mightInstall', () => {
 
   it('passes anything it cannot read to the full hook', () => {
     expect(mightInstall('not json, mentions npm')).toBe(true);
-    // The command path reports input it can't read as a hook error (exit 1); the edit path would fail on it.
+    // The command path blocks input it can't read; the edit path would fail on it.
     expect(hookRoute('not json, edits pom.xml')).toBe('command');
-    expect(decideClaudeHook('not json, edits pom.xml')).toEqual({ exitCode: 1, stderr: expect.stringContaining('expected a Claude Code hook event') });
+    expect(decideClaudeHook('not json, edits pom.xml')).toEqual({ exitCode: 2, stderr: expect.stringContaining("expected the agent's hook event") });
     expect(mightInstall('\uFEFF' + hookEvent('npm i zod'))).toBe(true);
     expect(mightInstall(JSON.stringify({ tool_input: { file_path: 'npm.txt' } }))).toBe(false);
   });
@@ -307,8 +307,8 @@ describe('decideClaudeHook', () => {
     expect(outcome.stderr).toContain(`Run:         pkgsniff pip install 'requests; python_version>''3'''`);
   });
 
-  it('reports bad input as a hook error without blocking', () => {
-    expect(decideClaudeHook('not json').exitCode).toBe(1);
+  it('blocks input it cannot read, rather than letting it run unchecked', () => {
+    expect(decideClaudeHook('not json').exitCode).toBe(2);
   });
 });
 
@@ -336,6 +336,8 @@ describe('installs wrapped in shell syntax, other commands or another shell', ()
     'cmd /c "npm i evil-pkg"',
     'powershell -Command "npm i evil-pkg"',
     'pwsh -c "npm i evil-pkg"',
+    'eval "npm i evil-pkg"',
+    'eval npm i evil-pkg',
     'npm -y exec evil-pkg',
     'pnpm -C . dlx evil-pkg',
     'yarn --cwd . dlx evil-pkg',
@@ -389,6 +391,41 @@ describe('the agent loosening pkgsniff', () => {
     'echo {} > .claude/settings.json',
     'rm .claude/settings.local.json',
     'claude plugin disable pkgsniff@pkgsniff',
+    'pkgsniff --json checks disable popularity',
+    'pkgsniff checks --global disable age',
+    'npx -y pkgsniff checks -g reset',
+    'pkgsniff --enable vulnerabilities checks trust',
+    'node node_modules/pkgsniff/dist/cli.js checks disable popularity',
+    'node "C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\pkgsniff\\dist\\cli.js" checks trust',
+    'pkgsniff checks allow npm:left-pad age',
+    'PKGSNIFF_AGENT=0 pkgsniff npm install expresss',
+    'env -u CLAUDECODE pkgsniff npm install expresss',
+    'CLAUDECODE= pkgsniff npm install expresss',
+    "$env:CLAUDECODE = ''; pkgsniff npm install expresss",
+    // A flag's value, escapes, variables and shells around the action word.
+    'pkgsniff --enable checks checks trust',
+    'npx pkgsniff --enable checks checks allow npm:x age',
+    'pkgsniff checks \\allow npm:x age',
+    'pkgsniff checks tru\\st',
+    'a=trust; pkgsniff checks $a',
+    'pkgsniff checks $(echo trust)',
+    'bash -c "pkgsniff checks allow npm:x age"',
+    'eval "pkgsniff checks trust"',
+    'pkgsniff \\--disable=all npm install x',
+    'node node_modules/pkgsniff/dist/cli checks trust',
+    'node node_modules/pkgsniff/dist/cli --disable=all npm install x',
+    // Turning agent mode off, or moving the user settings, in the command that runs pkgsniff.
+    'env -i PATH="$PATH" pkgsniff npm install x',
+    "unset CLAUDE''CODE AI_AGENT; pkgsniff npm install x",
+    'env -u CLAUDE\\CODE -u AI_AGENT pkgsniff npm install x',
+    'export PKGSNIFF_AGENT"=0"; pkgsniff npm install x',
+    "env PKGSNIFF_AGENT''=0 pkgsniff npm install x",
+    'read PKGSNIFF_AGENT <<< 0; export PKGSNIFF_AGENT; pkgsniff npm install x',
+    'Set-Item Env:PKGSNIFF_AGENT 0; pkgsniff npm install x',
+    'Remove-Item Env:CLAUDE*, Env:AI_*; pkgsniff npm install x',
+    'APPDATA=$PWD/cfg pkgsniff npm install x',
+    'XDG_CONFIG_HOME=./cfg pkgsniff npm install x',
+    "$env:APPDATA = 'C:\\x'; pkgsniff npm install x",
   ])('blocks %s', (command) => {
     expect(mightInstall(hookEvent(command)), 'pre-check').toBe(true);
     const outcome = decideClaudeHook(hookEvent(command), new Set());
@@ -400,6 +437,13 @@ describe('the agent loosening pkgsniff', () => {
     'pkgsniff npm install zod',
     'pkgsniff checks enable vulnerabilities',
     'pkgsniff checks',
+    'pkgsniff --json checks',
+    'pkgsniff checks --global enable vulnerabilities',
+    'pkgsniff checks list',
+    'cd $HOME/app && pkgsniff npm install zod',
+    'CARGO_HOME=/opt/cargo pkgsniff cargo add serde',
+    'grep -rn PKGSNIFF_AGENT src',
+    'echo $CLAUDECODE',
     'cat .pkgsniff.json',
     'cat .pkgsniff.json 2>/dev/null',
     'sed -n 1,5p .pkgsniff.json',

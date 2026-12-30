@@ -4,10 +4,12 @@
 //   src/data/npm-extended.ts     up to 10,000 names from the npm-high-impact package (MIT, wooorm)
 //   src/data/pypi-extended.ts    the 5,000 most downloaded PyPI projects (hugovk/top-pypi-packages)
 //   src/data/crates-extended.ts  the 3,000 most downloaded crates (crates.io API)
+//   src/data/rubygems-extended.ts the 3,000 most downloaded gems (ecosyste.ms; rubygems.org has no JSON ranking)
 //
 // Run from anywhere with Node >= 20.3 (uses the global fetch, no dependencies):
 //
-//   node scripts/update-popular-lists.mjs
+//   node scripts/update-popular-lists.mjs            (all of them)
+//   node scripts/update-popular-lists.mjs rubygems   (only the lists named)
 //
 // Everything is fetched into memory first; the three files are only written once all
 // sources have been read, so a network failure never leaves a half-updated set. The script
@@ -19,6 +21,7 @@ import { writeFileSync } from 'node:fs';
 const NPM_LIMIT = 10_000;
 const PYPI_LIMIT = 5_000;
 const CRATES_LIMIT = 3_000;
+const RUBYGEMS_LIMIT = 3_000;
 
 // crates.io asks API clients for a descriptive User-Agent and at most one request a second.
 const USER_AGENT = 'pkgsniff popular-list generator (https://github.com/Djain912/pkgsniff)';
@@ -197,6 +200,29 @@ async function fetchCrates() {
 }
 
 // ---------------------------------------------------------------------------------------
+// rubygems.org: ecosyste.ms, sorted by all-time downloads
+
+async function fetchRubygems() {
+  const names = new Set();
+  let page = 0;
+  while (names.size < RUBYGEMS_LIMIT && page < 35) {
+    page++;
+    const url = `https://packages.ecosyste.ms/api/v1/registries/rubygems.org/packages?sort=downloads&order=desc&per_page=100&page=${page}`;
+    const data = await (await get(url)).json();
+    if (!Array.isArray(data) || data.length === 0) break;
+    addNames(names, data.map((p) => p.name), RUBYGEMS_LIMIT);
+  }
+  console.log(`rubygems: ecosyste.ms (${page} pages)`);
+  return {
+    names: [...names],
+    sourceLines: [
+      `Names from ecosyste.ms (registries/rubygems.org/packages?sort=downloads): the ${names.size} gems with the`,
+      'most all-time downloads on rubygems.org, in that order (names as published).',
+    ],
+  };
+}
+
+// ---------------------------------------------------------------------------------------
 // Output
 
 /** The names go inside a template literal, so they must not be able to end or escape it. */
@@ -224,11 +250,17 @@ export function ${fn}(): ReadonlySet<string> {
 `;
 }
 
-const outputs = [
-  { file: 'npm-extended.ts', fn: 'npmExtended', registry: 'npm', ...(await fetchNpm()) },
-  { file: 'pypi-extended.ts', fn: 'pypiExtended', registry: 'PyPI', ...(await fetchPypi()) },
-  { file: 'crates-extended.ts', fn: 'cratesExtended', registry: 'crates.io', ...(await fetchCrates()) },
+const SOURCES = [
+  { key: 'npm', file: 'npm-extended.ts', fn: 'npmExtended', registry: 'npm', fetch: fetchNpm },
+  { key: 'pypi', file: 'pypi-extended.ts', fn: 'pypiExtended', registry: 'PyPI', fetch: fetchPypi },
+  { key: 'crates', file: 'crates-extended.ts', fn: 'cratesExtended', registry: 'crates.io', fetch: fetchCrates },
+  { key: 'rubygems', file: 'rubygems-extended.ts', fn: 'rubygemsExtended', registry: 'rubygems.org', fetch: fetchRubygems },
 ];
+const wanted = process.argv.slice(2);
+const unknown = wanted.filter((w) => !SOURCES.some((s) => s.key === w));
+if (unknown.length > 0) throw new Error(`Unknown list ${unknown.join(', ')}; choose from ${SOURCES.map((s) => s.key).join(', ')}.`);
+const outputs = [];
+for (const { fetch: read, ...out } of SOURCES.filter((s) => wanted.length === 0 || wanted.includes(s.key))) outputs.push({ ...out, ...(await read()) });
 
 for (const out of outputs) {
   if (out.names.length === 0) throw new Error(`${out.registry}: no names fetched`);

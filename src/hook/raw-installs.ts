@@ -1,8 +1,9 @@
 import { parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parsePypiSpec } from '../adapters/pypi.js';
-import { REMOTE_SOURCE, runToolAt, sourceFlagProblem, VALUE_FLAGS, type RunTool } from '../args.js';
-import { planRun, readCreate, runsNpmPackage } from '../run-tools.js';
+import { parseGemSpec, RUBYGEMS_URL } from '../adapters/rubygems.js';
+import { isGemfile, REMOTE_SOURCE, runToolAt, sourceFlagProblem, VALUE_FLAGS, type RunTool } from '../args.js';
+import { planRun, readCreate, runsNpmPackage, type RunPlan } from '../run-tools.js';
 import { CLIENTS, ecosystemOf, type Client, type PackageRequest } from '../types.js';
 
 /** A package install, one-off tool run or update in a shell command that bypasses pkgsniff. */
@@ -19,6 +20,8 @@ export interface RawInstall {
   /** The pkgsniff command to run instead. */
   suggestion: string;
   why?: string;
+  /** run: how pkgsniff would run it, to write the command with the versions it checked. */
+  plan?: RunPlan;
 }
 
 export type HookShell = 'bash' | 'powershell';
@@ -42,6 +45,7 @@ const UPDATE_COMMANDS: Partial<Record<Client, ReadonlySet<string>>> = {
   bun: new Set(['update']),
   poetry: new Set(['update']),
   pipenv: new Set(['update', 'upgrade']),
+  gem: new Set(['update', 'up']),
 };
 
 /** Subcommands that add packages, per package manager. */
@@ -64,6 +68,10 @@ const ADD_COMMANDS: Record<Client, ReadonlySet<string>> = {
   // Maven and Gradle have no command that adds a dependency; build-file edits are checked instead (build-files.ts).
   maven: new Set(),
   gradle: new Set(),
+  // gem takes any unique prefix of a command, and "i" for install.
+  gem: new Set(['install', 'i', 'ins', 'inst', 'insta', 'instal']),
+  // Bundler (Thor) takes any unique prefix too: add is the only command starting with "a".
+  bundle: new Set(['add', 'ad', 'a']),
 };
 
 /**
@@ -83,6 +91,21 @@ function cargoOtherSource(flags: string[]): 'remote' | 'yours' | undefined {
   return found;
 }
 
+/**
+ * Where gem or bundle takes gems from when not from rubygems.org: "remote" (another source, git) or "yours"
+ * (this machine). --source https://rubygems.org is rubygems.org; bundle add --glob alone changes nothing.
+ */
+function gemOtherSource(flags: string[]): 'remote' | 'yours' | undefined {
+  let found: 'yours' | undefined;
+  for (let k = 0; k < flags.length; k++) {
+    const [name, attached] = flags[k]!.split(/=(.*)/s) as [string, string | undefined];
+    if ((name === '-s' || name === '--source') && RUBYGEMS_URL.test(attached ?? flags[k + 1] ?? '')) continue;
+    if (['-s', '--source', '--git', '--github', '--config-file'].includes(name)) return 'remote';
+    if (['--path', '-l', '--local'].includes(name)) found = 'yours';
+  }
+  return found;
+}
+
 /** Local folders and files: the user's own code, installed as it is. */
 const LOCAL_SOURCE = /^(?:\.{1,2}(?:[\\/]|$)|[\\/~]|[A-Za-z]:[\\/]|(?:file|link|portal|workspace):)|@(?:file|link|portal|workspace):/i;
 /** npm's GitHub shorthand, user/repo. */
@@ -94,12 +117,23 @@ function unverifiableSource(client: Client, rest: string[], flags: string[], pos
   const remote = positional.find((p) => !LOCAL_SOURCE.test(p) && (REMOTE_SOURCE.test(p) || (ecosystem === 'npm' && NPM_SHORTHAND.test(p))));
   if (remote) return `${remote} is not from the registry`;
   if (ecosystem === 'crates') return cargoOtherSource(flags) === 'remote' ? 'it takes the crate from outside crates.io' : undefined;
+  if (ecosystem === 'rubygems') {
+    if (gemOtherSource(flags) === 'remote') return 'it takes the gem from outside rubygems.org';
+    // gem install -g deps.rb, like pip install -r: fine for a Gemfile the hook checks when it changes.
+    const list = flagValues(flags, ['-g', '--file']).find((f) => !isGemfile(f));
+    return list === undefined ? undefined : `it installs what ${list} lists, which pkgsniff hasn't checked (it checks Gemfiles when they change)`;
+  }
   return sourceFlagProblem(client, rest);
 }
 
-/** Programs that run the command after them, possibly after options of their own (sudo -u bob npm install x). */
+/**
+ * Programs that run the command after them, possibly after options of their own (sudo -u bob npm install x),
+ * including version managers (rbenv exec, asdf exec, mise exec --, chruby-exec 3.3 --, rvm 3.3 do), wsl and
+ * Windows' start (cmd /c start /b npx x).
+ */
 const WRAPPERS = new Set([
   'sudo', 'doas', 'env', 'command', 'exec', 'time', 'nohup', 'call', 'corepack', 'timeout', 'nice', 'stdbuf', 'xargs', 'watch',
+  'rbenv', 'pyenv', 'nodenv', 'asdf', 'mise', 'rvm', 'chruby-exec', 'wsl', 'start',
 ]);
 /** Shell keywords that can start a simple command (if ! npm ls x; then npm i x; fi). */
 const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!']);
@@ -220,7 +254,7 @@ const NOT_FROM_REGISTRY = [
   /^[A-Za-z]:[\\/]/, // C:\x
   /^(?:git\+|git:|git@|https?:|ssh:|file:|link:|portal:|workspace:|github:|gitlab:|bitbucket:|gist:)/i,
   /@(?:file|link|portal|workspace):/i, // pnpm "pkg@workspace:*"
-  /\.(?:tgz|tar|tar\.gz|tar\.bz2|zip|whl)$/i,
+  /\.(?:tgz|tar|tar\.gz|tar\.bz2|zip|whl|gem)$/i,
   /^[^@\s][^/\s]*\/[^/\s]+$/, // npm's GitHub shorthand, user/repo
 ];
 
@@ -258,19 +292,40 @@ function splitWords(
 
 const isPip = (name: string): boolean => /^pip\d*(?:\.\d+)?$/.test(name);
 const isPython = (name: string): boolean => /^(?:python\d*(?:\.\d+)?|py)$/.test(name);
+/** gem3.3 and bundle3.3 (Debian's versioned binaries), and bundler, the same program as bundle. */
+const rubyTool = (name: string): 'gem' | 'bundle' | undefined =>
+  /^gem\d*(?:\.\d+)?$/.test(name) ? 'gem' : /^bundler?\d*(?:\.\d+)?$/.test(name) ? 'bundle' : undefined;
+const isRuby = (name: string): boolean => /^(?:j|truffle)?ruby\d*(?:\.\d+)?$/.test(name);
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'poetry', 'pipenv', 'uv', 'cargo']);
+/** ruby's options that take the next word as their value. */
+const RUBY_VALUE_FLAGS = new Set(['-I', '-r', '-C', '-E', '-F', '-K', '-x']);
 
 /** Which package manager a command runs, and the words that are its own arguments. */
 function identify(program: string, rest: string[]): { client: Client; rest: string[] } | undefined {
   let name: string | undefined;
   for (const candidate of programNames(program)) {
-    if (PACKAGE_MANAGERS.has(candidate) || isPip(candidate) || isPython(candidate)) name = candidate;
+    if (PACKAGE_MANAGERS.has(candidate) || isPip(candidate) || isPython(candidate) || isRuby(candidate)) name = candidate;
+    name = rubyTool(candidate) ?? name;
   }
   if (name === undefined) return undefined;
   if (name === 'npm' || name === 'pnpm' || name === 'yarn' || name === 'bun' || name === 'poetry' || name === 'pipenv') {
     return { client: name, rest };
   }
   if (isPip(name)) return { client: 'pip', rest };
+  if (name === 'gem' || name === 'bundle') {
+    return gemOtherSource(splitWords(rest, VALUE_FLAGS[name]).flags) === 'yours' ? undefined : { client: name, rest };
+  }
+  if (isRuby(name)) {
+    // ruby -S gem install x, ruby /usr/bin/bundle add x: the script it runs.
+    for (let j = 0; j < rest.length; j++) {
+      const w = rest[j]!;
+      if (w === '-S') return rest[j + 1] === undefined ? undefined : identify(rest[j + 1]!, rest.slice(j + 2));
+      if (w === '-e' || w === '--') return undefined;
+      if (!w.startsWith('-')) return programNames(w).some((n) => rubyTool(n)) ? identify(w, rest.slice(j + 1)) : undefined;
+      if (RUBY_VALUE_FLAGS.has(w)) j++;
+    }
+    return undefined;
+  }
   if (name === 'uv') {
     // "uv pip install x" (possibly with global flags first) is uv's pip interface.
     const { positional, positions } = splitWords(rest, VALUE_FLAGS.uv);
@@ -315,6 +370,8 @@ const RUNNERS: Record<string, ReadonlySet<string>> = {
   pipenv: VALUE_FLAGS.pipenv,
   pdm: new Set(),
   hatch: new Set(),
+  bundle: new Set(['--gemfile']),
+  bundler: new Set(['--gemfile']),
 };
 
 const RUN_PROGRAMS = new Set(['npx', 'npm', 'bunx', 'bun', 'pnpx', 'pnpm', 'yarn', 'uvx', 'uv', 'pipx']);
@@ -324,7 +381,8 @@ function runnerCommand(words: string[]): string[] | undefined {
   const valueFlags = programNames(words[0]!).map((name) => RUNNERS[name]).find((flags) => flags !== undefined);
   if (!valueFlags) return undefined;
   const { positional, positions } = splitWords(words.slice(1), valueFlags);
-  if (positional[0] !== 'run') return undefined;
+  // bundle exec gem install x (Bundler also takes e, ex and exe for exec)
+  if (!['run', 'exec', 'e', 'ex', 'exe'].includes(positional[0] ?? '')) return undefined;
   const runAt = positions[0]! + 1;
   // run's own options come first; the command is the first word that names a package manager or Python.
   for (let k = runAt + 1; k < words.length; k++) {
@@ -395,8 +453,9 @@ function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | unde
   }
   let packages: string[] = [];
   let suggestion = RUN_HINTS[run.tool];
+  let plan: RunPlan | undefined;
   try {
-    const plan = planRun(run.tool, args, opts.cwd ?? process.cwd());
+    plan = planRun(run.tool, args, opts.cwd ?? process.cwd());
     if (plan.local) return undefined; // the project's own copy, checked when it was installed
     // "npx pkgsniff npm install x": pkgsniff itself, which then checks x.
     if (plan.specs.length === 1 && /^pkgsniff(?:@|$)/.test(plan.specs[0]!)) return undefined;
@@ -413,6 +472,7 @@ function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | unde
     segment,
     packages,
     suggestion,
+    ...(plan ? { plan } : {}),
   };
 }
 
@@ -505,10 +565,12 @@ function analyzeUpdate(words: string[], opts: RawInstallOptions): RawInstall | u
     const found = identify(words[0]!, rest);
     if (!found) return undefined;
     const updates = UPDATE_COMMANDS[found.client];
-    const { positional } = splitWords(found.rest, VALUE_FLAGS[found.client]);
+    const { flags, positional } = splitWords(found.rest, VALUE_FLAGS[found.client]);
     if (!updates || !updates.has(positional[0] ?? '')) return undefined;
     client = found.client;
     packages = positional.slice(1);
+    // gem update --system [version] installs the rubygems-update gem.
+    if (client === 'gem' && flags.includes('--system')) packages = [`rubygems-update${packages[0] ? `:${packages[0]}` : ''}`];
   }
   const { display, addVerb } = CLIENTS[client];
   const pm = ['pkgsniff', ...display.split(' '), addVerb];
@@ -524,8 +586,9 @@ function analyzeUpdate(words: string[], opts: RawInstallOptions): RawInstall | u
   };
 }
 
-/** The command line a shell is told to run: bash -c "npm i x", cmd /c npm i x, pwsh -Command "npm i x". */
+/** The command line a shell is told to run: bash -c "npm i x", cmd /c npm i x, pwsh -Command "npm i x", eval "npm i x". */
 function shellScript(name: string, args: string[]): string | undefined {
+  if (name === 'eval') return args.join(' ');
   if (/^(?:ba|z|da|k)?sh$/.test(name)) {
     const at = args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a));
     return at === -1 ? undefined : args[at + 1];
@@ -541,7 +604,7 @@ function shellScript(name: string, args: string[]): string | undefined {
 }
 
 /** The script a shell program runs, trying every spelling the first word can have. */
-function shellScriptFrom(program: string, args: string[]): string | undefined {
+export function shellScriptFrom(program: string, args: string[]): string | undefined {
   for (const name of programNames(program)) {
     const script = shellScript(name, args);
     if (script !== undefined) return script;
@@ -554,12 +617,17 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
   while (i < words.length && (SHELL_KEYWORDS.has(words[i]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]!))) i++;
   const program = words[i];
   if (program === undefined) return undefined;
-  if (programNames(program).some((name) => WRAPPERS.has(name))) {
+  const wrapper = programNames(program).find((name) => WRAPPERS.has(name));
+  if (wrapper) {
+    // rvm 3.3,jruby do gem install x / mise x node@20 -- npm i x: the command comes after "do" or "--".
+    const start = wrapper === 'rvm' ? words.indexOf('do', i) : wrapper === 'mise' ? words.indexOf('--', i) : -1;
+    if (start !== -1) return analyze(words.slice(start + 1), opts);
     // The wrapped command follows the wrapper's options, some of which take a value (sudo -u bob, timeout -s KILL 300).
     let afterFlag = false;
     for (let k = i + 1; k < words.length; k++) {
       const w = words[k]!;
-      if (w.startsWith('-')) {
+      if (w === '') continue; // start "" npx x: an empty window title
+      if (w.startsWith('-') || (wrapper === 'start' && /^\/[a-z]+$/i.test(w))) {
         afterFlag = !w.includes('=');
         continue;
       }
@@ -590,8 +658,11 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
   if (!found) return undefined;
   const { client } = found;
 
+  // gem install pg -- --with-pg-config=...: the words after "--" are build options, kept last.
+  const cut = ecosystemOf(client) === 'rubygems' ? found.rest.indexOf('--') : -1;
+  const build = cut === -1 ? [] : found.rest.slice(cut);
   // Flags may come before the subcommand (npm --prefix web install x, pnpm -F web add x).
-  const { flags, positional } = splitWords(found.rest, VALUE_FLAGS[client]);
+  const { flags, positional } = splitWords(cut === -1 ? found.rest : found.rest.slice(0, cut), VALUE_FLAGS[client]);
 
   // yarn global add x / yarn workspace web add x
   let sub = positional.shift();
@@ -599,6 +670,10 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
   if (client === 'yarn' && sub === 'workspace') {
     positional.shift(); // workspace name; the suggestion can't keep it, the agent runs it from that folder
     sub = positional.shift();
+  }
+  if (client === 'bundle' && sub === 'plugin' && positional[0] === 'install') {
+    const why = 'it installs Bundler plugins, which run inside every later bundle command, and pkgsniff has no command that checks them';
+    return { kind: 'source', client, segment: words.slice(i).join(' '), packages: [], suggestion: '', why };
   }
   if (sub === undefined || !ADD_COMMANDS[client].has(sub)) return undefined;
   const why = unverifiableSource(client, found.rest, flags, positional);
@@ -610,7 +685,9 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
       ? parseNpmSpec
       : ecosystem === 'pypi'
         ? parsePypiSpec
-        : (raw: string) => parseCrateSpec(raw, client === 'cargo-install' ? 'install' : 'add');
+        : ecosystem === 'rubygems'
+          ? parseGemSpec
+          : (raw: string) => parseCrateSpec(raw, client === 'cargo-install' ? 'install' : 'add');
   const packages = positional.filter((p) => fromRegistry(p, parse, ecosystem));
   if (packages.length === 0) return undefined; // installing what's already listed, or local files
 
@@ -620,11 +697,14 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
     client,
     segment: words.slice(i).join(' '),
     packages,
-    suggestion: ['pkgsniff', ...display.split(' '), addVerb, ...flags, ...positional]
+    suggestion: ['pkgsniff', ...display.split(' '), addVerb, ...flags, ...positional, ...build]
       .map((w) => shellWord(w, opts.shell))
       .join(' '),
   };
 }
+
+/** The install or tool run in one command given as words (an MCP server's command and args), if it has one. */
+export const rawInstallIn = (words: string[], opts: RawInstallOptions = {}): RawInstall | undefined => analyze(words, opts);
 
 /** Every package install (and tool run, and update when asked) in `command` that doesn't go through pkgsniff. */
 export function findRawInstalls(command: string, opts: RawInstallOptions = {}): RawInstall[] {
@@ -634,44 +714,131 @@ export function findRawInstalls(command: string, opts: RawInstallOptions = {}): 
 }
 
 /** Environment variables that turn checks off or change what pkgsniff trusts. */
-const SETTINGS_ENV = /PKGSNIFF_(?:DISABLE|CONFIG|CACHE_DIR|NPM_REGISTRY|PYPI_INDEX|MAVEN_PRIVATE_GROUPS)\b(?:\s*=|['"]\s*,)|\bsetx\s+PKGSNIFF_/i;
-/** Environment variables that point a package manager at another registry or index than the one pkgsniff checked. */
+const SETTINGS_ENV = /PKGSNIFF_(?:DISABLE|CONFIG|CACHE_DIR|NPM_REGISTRY|PYPI_INDEX|MAVEN_PRIVATE_GROUPS|AGENT)\b(?:\s*=|['"]\s*,)|\bsetx\s+PKGSNIFF_/i;
+/**
+ * In a command that runs pkgsniff: the variables that say an agent is installing (agent mode), set, unset or
+ * emptied in any way, or the whole environment cleared. Read with quotes and escapes removed.
+ */
+const AGENT_ENV = /\b(?:CLAUDECODE|AI_AGENT|PKGSNIFF_AGENT)\b|\benv\b[^;&|]*\s(?:-[a-z]*i[a-z]*|--ignore-environment|-)(?=\s|$)|Env:\S*\*/i;
+/** The folders pkgsniff's settings are read from: the user's (always trusted), and on Windows the organization's policy. */
+const SETTINGS_HOMES = 'APPDATA|XDG_CONFIG_HOME|HOME|USERPROFILE|PROGRAMDATA|ALLUSERSPROFILE';
+/** In a command that runs pkgsniff: moving one of those folders. */
+const CONFIG_HOME_ENV = new RegExp(`\\b(?:${SETTINGS_HOMES})(?:\\s*=|['"]\\s*,)|Env:(?:${SETTINGS_HOMES})\\b|-Name\\s+['"]?(?:${SETTINGS_HOMES})\\b`, 'i');
+/** In any command: moving one of them for every later session, the hook's included (read with / for a backslash). */
+const CONFIG_HOME_SAVED = new RegExp(
+  `\\bsetx\\s+['"]?(?:${SETTINGS_HOMES})\\b|SetEnvironmentVariable\\W+(?:${SETTINGS_HOMES})\\b|HK(?:CU|EY_CURRENT_USER):?/Environment\\b[^;&|]*\\b(?:${SETTINGS_HOMES})\\b`,
+  'i',
+);
+/** pkgsniff's settings files, and the folders they are in (rm -rf /etc/pkgsniff, cd C:/ProgramData/pkgsniff), read with / for a backslash. */
+const SETTINGS_PATH = /\.pkgsniff\.json|pkgsniff\/(?:config|trusted|policy)\.json/i;
+const SETTINGS_FOLDER = /(?:ProgramData|ALLUSERSPROFILE|\/etc|Application Support|(?<![a-z])APPDATA|Roaming|\.config|XDG_CONFIG_HOME)%?\/pkgsniff(?![\w.-])|PKGSNI~\d/i;
+/** Ways to replace or break a file besides writing it, for those folders only ("install" would match npm install elsewhere). */
+const BREAKS_FILE = /\b(?:ln|mklink|truncate|chmod|chown|icacls|install|shred|dd)\b/i;
+/**
+ * Environment variables that point a package manager at another registry or index than the one pkgsniff checked,
+ * or at a config file that can (GEMRC, Bundler's config folders). Bundler's mirror names hold a URL
+ * (BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/), so they run up to the "=".
+ */
 const REGISTRY_ENV_NAMES =
   'npm_config_(?:registry|userconfig|globalconfig)|PIP_(?:INDEX_URL|EXTRA_INDEX_URL|FIND_LINKS|CONFIG_FILE)|' +
   'UV_(?:INDEX_URL|EXTRA_INDEX_URL|DEFAULT_INDEX|INDEX|FIND_LINKS|CONFIG_FILE)|CARGO_REGISTRIES_\\w+_INDEX|' +
-  'YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY';
-const REGISTRY_ENV = new RegExp(`\\b(?:${REGISTRY_ENV_NAMES})\\b(?:\\s*=|['"]\\s*,)|\\bsetx\\s+(?:${REGISTRY_ENV_NAMES})\\b`, 'i');
+  'YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY|GEMRC|BUNDLE_(?:CONFIG|USER_CONFIG|USER_HOME|APP_CONFIG)';
+const REGISTRY_ENV = new RegExp(
+  `\\b(?:(?:${REGISTRY_ENV_NAMES})\\b|BUNDLE_MIRROR__[^\\s='"]+)(?:\\s*=|['"]\\s*,)|\\bsetx\\s+(?:${REGISTRY_ENV_NAMES}|BUNDLE_MIRROR__)`,
+  'i',
+);
+const REGISTRY_ENV_NAME = new RegExp(`^(?:${REGISTRY_ENV_NAMES}|BUNDLE_MIRROR__.+)$`, 'i');
+
+/**
+ * Why an environment variable set in an agent's or an MCP server's settings loosens pkgsniff, if it does.
+ * registryOnly: for a server's own variables, which reach only the programs it starts, never the hook.
+ */
+export function envNameProblem(name: string, registryOnly = false): string | undefined {
+  if (REGISTRY_ENV_NAME.test(name)) return 'it sets an environment variable that changes where packages are installed from';
+  if (registryOnly) return undefined;
+  if (/^(?:PKGSNIFF_\w+|CLAUDECODE|AI_AGENT)$/i.test(name)) return 'it sets an environment variable that changes what pkgsniff checks';
+  return new RegExp(`^(?:${SETTINGS_HOMES})$`, 'i').test(name) ? 'it moves the folder pkgsniff reads its settings from' : undefined;
+}
+
+/** The Gemfile a command points Bundler at: BUNDLE_GEMFILE=x, --gemfile x, bundle config set gemfile x. */
+const BUNDLE_GEMFILE =
+  /\bBUNDLE_GEMFILE['"]?\s*=\s*['"]?([^\s'";&|]+)|\bsetx\s+BUNDLE_GEMFILE\s+['"]?([^\s'";&|]+)|\bbundler?\b[^;&|]*\s--gemfile(?:=|\s+)['"]?([^\s'";&|]+)|\bbundler?\s+config\b[^;&|]*\bgemfile\s+['"]?([^\s'";&|]+)/i;
 /** Package-manager config files that can name the registry or index. */
-const REGISTRY_CONFIG_FILE = /\.npmrc|\.yarnrc|bunfig\.toml|pip\.(?:conf|ini)|uv\.toml|\.cargo[\\/]config/i;
-const CLAUDE_SETTINGS_FILE = /\.claude[\\/]settings(?:\.local)?\.json/i;
+const REGISTRY_CONFIG_FILE = /\.npmrc|\.yarnrc|bunfig\.toml|pip\.(?:conf|ini)|uv\.toml|\.cargo[\\/]config|\.gemrc|\.bundle[\\/]config/i;
+/** Claude Code's settings and the other agents' hook files (prefilter.ts, AGENT_SETTINGS). */
+const AGENT_SETTINGS_FILE = new RegExp(
+  [
+    String.raw`\.claude[\\/]settings(?:\.local)?\.json|\.codex[\\/](?:hooks\.json|config\.toml)|\.gemini[\\/]settings\.json`,
+    String.raw`\.github[\\/](?:hooks(?:[\\/][^\\/\s'"]*\.json|(?![\\/][\w.-]))|copilot[\\/]settings)|\.cursor[\\/]hooks\.json`,
+    String.raw`\.devin[\\/](?:hooks\.v1|config)|\.windsurf[\\/]hooks\.json|(?:\.clinerules|cline)[\\/]hooks|\.opencode[\\/]plugins?\b|opencode\.jsonc?`,
+    // The whole folder: rm -rf .codex, mv .opencode x, rm .codex/*.json, cd .codex && rm hooks.json.
+    String.raw`(?:^|[\s"'=;&|(\\/])\.(?:claude|codex|gemini|cursor|devin|windsurf|clinerules|opencode|github)(?![\w.-]|[\\/][\w.-])`,
+  ].join('|'),
+  'i',
+);
 /** pkgsniff options that turn checks off or check against another registry. */
 const LOOSENING_FLAG = /^(?:--disable|--relaxed|--registry|--index|--index-url|--default-index|--extra-index-url|--pypi-mirror|-i)(?:=|$)/;
+/** A word that runs pkgsniff: the command, or its script run by node ("node node_modules/pkgsniff/dist/cli.js", or .../dist/cli). */
+const isPkgsniff = (word: string): boolean => programNames(word).includes('pkgsniff') || /pkgsniff\S*(?:\.[cm]?js|[\\/]cli)$/i.test(word);
+/** Files that list the MCP servers an agent starts (prefilter.ts, MCP_CONFIG), as a command names them. */
+const MCP_CONFIG_WORD =
+  /(?:^|[\s'"=\/\\])(?:\.?mcp\.json|mcp_config(?:\.local)?\.json|mcp-config\.json|(?:cline_)?mcp_settings\.json|claude_desktop_config\.json|\.claude\.json)(?![\w.-])/i;
 /** Shell ways of writing, replacing or deleting a file (not 2>/dev/null, sed -n or Get-Content, which only read). */
 const WRITES_FILE =
   /(?<![\d&])>(?!&|\s*(?:\/dev\/null|\$null|nul)\b)|\btee\b|\bsed\b[^|;&]*\s-(?:[a-z]*i|-in-place)|\b(?:cp|mv|copy|move|rm|del|erase|unlink)\b|(?:Set|Add|Clear)-Content|(?:New|Remove|Move|Copy|Rename)-Item|Out-File/i;
+
+/** Whether a command writes a file of MCP servers, where the servers it adds go unchecked; the Edit and Write tools are checked. */
+export const writesMcpConfig = (command: string): boolean => MCP_CONFIG_WORD.test(command) && WRITES_FILE.test(command);
 
 /**
  * Why a command loosens pkgsniff, if it does: it turns checks off, points pkgsniff or the
  * package manager at another registry, or rewrites pkgsniff's settings. Only the user decides that.
  */
 export function loosensPkgsniff(command: string): string | undefined {
-  if (SETTINGS_ENV.test(command)) return 'it sets an environment variable that changes what pkgsniff checks';
-  if (REGISTRY_ENV.test(command)) return 'it sets an environment variable that changes where packages are installed from';
-  if (/\.pkgsniff\.json|pkgsniff[\\/](?:config|trusted)\.json/i.test(command) && WRITES_FILE.test(command)) return "it rewrites pkgsniff's settings";
-  if (CLAUDE_SETTINGS_FILE.test(command) && WRITES_FILE.test(command)) return "it changes Claude Code's settings, which run the pkgsniff hook";
+  // As the shell reads it: "export PKGSNIFF_AGENT\"=0\"" and "unset CLAUDE''CODE" set and unset those variables.
+  const flat = command.replace(/['"`\\^]/g, '');
+  const runsPkgsniff = /pkgsniff(?!_)/i.test(flat);
+  if (SETTINGS_ENV.test(command) || SETTINGS_ENV.test(flat)) return 'it sets an environment variable that changes what pkgsniff checks';
+  if (runsPkgsniff && AGENT_ENV.test(flat)) return 'it changes the variables that tell pkgsniff an AI agent is installing';
+  // Paths as the file system reads them: quotes gone, \ as /, doubled separators and ./ parts collapsed.
+  const paths = command.replace(/['"`^]/g, '').replace(/[\\/]+(?:\.[\\/]+)*/g, '/');
+  if ((runsPkgsniff && (CONFIG_HOME_ENV.test(flat) || CONFIG_HOME_ENV.test(command))) || CONFIG_HOME_SAVED.test(paths)) {
+    return 'it moves the folder pkgsniff reads its settings from';
+  }
+  if (REGISTRY_ENV.test(command) || REGISTRY_ENV.test(flat)) return 'it sets an environment variable that changes where packages are installed from';
+  const gemfile = BUNDLE_GEMFILE.exec(command)?.slice(1).find(Boolean);
+  if (gemfile !== undefined && !isGemfile(gemfile)) return `it points Bundler at ${gemfile}, a list of gems pkgsniff doesn't check (it checks Gemfiles when they change)`;
+  if ((SETTINGS_PATH.test(paths) && WRITES_FILE.test(command)) || (SETTINGS_FOLDER.test(paths) && (WRITES_FILE.test(command) || BREAKS_FILE.test(command)))) {
+    return "it rewrites pkgsniff's settings";
+  }
+  if (AGENT_SETTINGS_FILE.test(command) && WRITES_FILE.test(command)) return "it changes an AI agent's settings, which run the pkgsniff hook";
   if (/\bclaude\s+plugins?\s+(?:disable|uninstall|remove|rm)\b.*pkgsniff/i.test(command)) return 'it turns the pkgsniff plugin off';
   if (
-    (/registry|index|replace-with|find-links/i.test(command) &&
+    (/registry|index|replace-with|find-links|source|mirror/i.test(command) &&
       (/\bconfig\s+set\b/i.test(command) || (REGISTRY_CONFIG_FILE.test(command) && WRITES_FILE.test(command)))) ||
-    /\bpoetry\s+source\s+add\b/i.test(command)
+    // gem takes any unique prefix of a command (gem sou -a), and -ahttps://... or --append/--prepend.
+    /\bpoetry\s+source\s+add\b|\bgem\s+so\w*\b[^;&|]*\s(?:-[a-z]*[ap]|--(?:add|append|prepend))|\bbundler?\s+config\b(?!\s+(?:get|unset)\b).*\bmirror\./i.test(command)
   ) {
     return 'it changes the registry packages are installed from';
   }
   for (const words of splitCommands(command)) {
-    const at = words.findIndex((w) => programNames(w).includes('pkgsniff'));
+    // bash -c "pkgsniff checks trust", eval "...": the command the shell is told to run.
+    for (let i = 0; i < words.length; i++) {
+      const script = shellScriptFrom(words[i]!, words.slice(i + 1));
+      const why = script === undefined ? undefined : loosensPkgsniff(script);
+      if (why) return why;
+    }
+    const at = words.findIndex(isPkgsniff);
     if (at === -1) continue;
-    const args = words.slice(at + 1);
-    if (args[0] === 'checks' && (args[1] === 'disable' || args[1] === 'reset' || args[1] === 'trust')) return `it runs "pkgsniff checks ${args[1]}"`;
+    const args = words.slice(at + 1).map((a) => a.replace(/\\/g, ''));
+    // pkgsniff reads its flags anywhere ("pkgsniff --json checks disable x", "pkgsniff checks -g disable x"), and a
+    // flag can take the next word ("--enable checks checks trust", "checks --reason enable allow x age"): after any
+    // "checks", only list, enable or nothing is safe, and no later word may be an action that loosens.
+    const positional = args.filter((a) => !a.startsWith('-'));
+    const action =
+      positional.find((a, i) => positional[i - 1] === 'checks' && a !== 'enable' && a !== 'list') ??
+      (positional.includes('checks') ? positional.slice(positional.indexOf('checks') + 1).find((a) => /^(?:disable|reset|trust|allow)$/.test(a)) : undefined);
+    if (action !== undefined) return `it runs "pkgsniff checks ${action}"`;
     const flag = args.find((a) => LOOSENING_FLAG.test(a));
     if (flag) return `it runs pkgsniff with ${flag.replace(/=.*/, '')}`;
   }

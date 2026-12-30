@@ -122,11 +122,56 @@ describe('known vulnerabilities (off by default)', () => {
     expect(finding.message).toBe('1 known vulnerability in 1.1.0: GHSA-aaaa (high, fixed in 1.2.0).');
   });
 
+  it('shows only fixes newer than the version checked, and none counts as a way out under the stale-version check', async () => {
+    // Two ranges: fixed in 1.2.0 for 1.x, reopened in 2.0.0 with no fix yet.
+    const split = [
+      {
+        id: 'GHSA-bbbb',
+        database_specific: { severity: 'HIGH' },
+        affected: [{ package: { name: 'lib' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '1.2.0' }, { introduced: '2.0.0' }, { fixed: '2.1.0' }] }] }],
+      },
+    ];
+    const post = mockOsv({ lib: split, 'lib@2.0.0': split });
+    const result = await check(pkg('lib', [{ v: '2.0.0' }]), ['lib'], { post, policy: policy({ checks: checksWith(['vulnerabilities']) }) });
+    expect(result.reports[0]!.findings.find((f) => f.check === 'vulnerabilities')!.message).toBe('1 known vulnerability in 2.0.0: GHSA-bbbb (high, fixed in 2.1.0).');
+    const stale = policy({ checks: checksWith(['vulnerabilities']), agent: 'Codex', staleVersions: true });
+    const open = [{ ...split[0]!, affected: [{ package: { name: 'lib' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '1.2.0' }, { introduced: '2.0.0' }] }] }] }];
+    const none = await check(pkg('lib', [{ v: '2.0.0' }]), ['lib'], { post: mockOsv({ lib: open, 'lib@2.0.0': open }), policy: stale });
+    expect(none.reports[0]!.findings.filter((f) => f.check === 'vulnerabilities')).toEqual([]);
+  });
+
+  it('notes, for an agent, a hole whose fix pkgsniff passed over for the cooldown', () => {
+    const stale = policy({ checks: checksWith(['vulnerabilities']), agent: 'Codex', staleVersions: true });
+    const [finding] = advisoryFindings(stale, '1.0.0', [{ id: 'GHSA-new', severity: 'HIGH', malware: false, fixed: ['1.0.1'] }], [], '1.0.1');
+    expect(finding).toEqual({ check: 'vulnerabilities', severity: 'info', message: '1 known vulnerability in 1.0.0: GHSA-new (high, fixed in 1.0.1). 1.0.1 is newer, but still in its cooldown.' });
+  });
+
+  it('counts an advisory that says the version is a backdoor as malware', async () => {
+    const backdoor = [{ id: 'GHSA-333g-rpr4-7hxq', summary: 'rest-client Gem Contains Malicious Code', affected: [{ package: { name: 'lib' }, versions: ['1.6.13'] }] }];
+    const post = mockOsv({ lib: backdoor, 'lib@1.6.13': backdoor });
+    const result = await check(pkg('lib', [{ v: '1.6.13' }]), ['lib'], { post, policy: policy({ checks: checksWith(['vulnerabilities']) }) });
+    expect(result.reports[0]!.findings).toContainEqual(expect.objectContaining({ check: 'malware', severity: 'block' }));
+  });
+
   it('blocks critical ones', () => {
     const findings = advisoryFindings(policy({ checks: checksWith(['vulnerabilities']) }), '1.0.0', [
       { id: 'GHSA-crit', severity: 'CRITICAL', malware: false, fixed: ['1.0.1'] },
     ]);
     expect(findings).toEqual([expect.objectContaining({ check: 'vulnerabilities', severity: 'block' })]);
+  });
+
+  it('flags only holes a newer release fixes when the check is on for an agent', () => {
+    const stale = policy({ checks: checksWith(['vulnerabilities']), agent: 'Codex', staleVersions: true });
+    expect(advisoryFindings(stale, '1.0.0', [{ id: 'GHSA-open', severity: 'HIGH', malware: false }])).toEqual([]);
+    const [finding] = advisoryFindings(stale, '1.0.0', [
+      { id: 'GHSA-open', severity: 'HIGH', malware: false },
+      { id: 'GHSA-old', severity: 'MODERATE', malware: false, fixed: ['1.4.2'] },
+    ]);
+    expect(finding).toEqual({
+      check: 'vulnerabilities',
+      severity: 'warn',
+      message: '1 known vulnerability in 1.0.0: GHSA-old (moderate, fixed in 1.4.2). Ask for a fixed version (the newest is usually best).',
+    });
   });
 });
 
@@ -175,6 +220,17 @@ describe('dependencies', () => {
     expect(deep.verdict).toBe('block');
     expect(deep.reports[0]!.findings.map((f) => `${f.check}:${f.severity}`)).toEqual(['dependencies:block', 'dependencies:info']);
     expect(deep.reports[0]!.findings[1]!.message).toBe('Checked 1 direct dependency: 1 blocked.');
+  });
+
+  it('leaves a dependency’s known holes out of the stale-version check, which is about the version the agent asked for', async () => {
+    const holes = [{ id: 'GHSA-dep', database_specific: { severity: 'CRITICAL' }, affected: [{ package: { name: 'through' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '9.0.0' }] }] }] }];
+    const routes = pkg('event-thing', [{ v: '3.3.6', deps: { through: '^2' } }]);
+    Object.assign(routes, pkg('through', [{ v: '2.3.8' }]));
+    const stale = policy({ checks: checksWith(['vulnerabilities', 'dependencies']), agent: 'Codex', staleVersions: true });
+    const result = await check(routes, ['event-thing'], { post: mockOsv({ through: holes, 'through@2.3.8': holes }), policy: stale });
+    expect(result.verdict).toBe('pass');
+    const deep = await check(routes, ['event-thing'], { post: mockOsv({ through: holes, 'through@2.3.8': holes }), policy: { ...stale, staleVersions: false } });
+    expect(deep.verdict).toBe('block');
   });
 
   it('blocks a new dependency that comes from a URL or git instead of the registry', async () => {

@@ -1,9 +1,11 @@
-import { combineVerdicts, evaluate, verdictOf, wantsExtendedNames } from './checks.js';
+import { combineVerdicts, evaluate, isYoung, verdictOf, wantsExtendedNames } from './checks.js';
+import { versionKey } from './adapters/pep440.js';
 import { importNameHint } from './import-names.js';
 import { osvFindings, osvWanted, startOsv, type OsvResult } from './osv.js';
-import { matchesPrivateName, privateScopeOf } from './private-names.js';
+import { matchesNamePattern, privateScopeOf } from './private-names.js';
 import {
   RegistryError,
+  type AllowRule,
   type CheckId,
   type Ecosystem,
   type EcosystemAdapter,
@@ -16,7 +18,7 @@ import {
   type Verdict,
 } from './types.js';
 
-export type Mode = 'default' | 'strict' | 'relaxed';
+export type Mode = 'default' | 'strict' | 'agent' | 'relaxed';
 
 export interface GuardResult {
   ecosystem: Ecosystem;
@@ -24,6 +26,8 @@ export interface GuardResult {
   verdict: Verdict;
   elapsedMs: number;
   mode: Mode;
+  /** The AI agent installing, in agent mode. */
+  agent?: string;
   /** The checks that ran. */
   checks: CheckId[];
 }
@@ -37,12 +41,18 @@ const DEPENDENCY_CONCURRENCY = 8;
 const LOOKUP_CONCURRENCY = 16;
 
 const comparable = (ecosystem: Ecosystem, name: string): string =>
-  ecosystem === 'pypi' ? name.toLowerCase().replace(/[-_.]+/g, '-') : ecosystem === 'crates' ? name.toLowerCase().replace(/-/g, '_') : name;
+  ecosystem === 'pypi'
+    ? name.toLowerCase().replace(/[-_.]+/g, '-')
+    : ecosystem === 'crates'
+      ? name.toLowerCase().replace(/-/g, '_')
+      : ecosystem === 'rubygems'
+        ? name.toLowerCase()
+        : name;
 
 /** Names kept on a private registry: never sent to OSV.dev. */
 const isPrivate = (ecosystem: Ecosystem, name: string, ctx: LookupContext): boolean =>
   ctx.policy.checks.has('private-names') &&
-  ((ecosystem === 'npm' && privateScopeOf(name, ctx.privateScopes) !== undefined) || matchesPrivateName(ecosystem, name, ctx.policy.privateNames));
+  ((ecosystem === 'npm' && privateScopeOf(name, ctx.privateScopes) !== undefined) || matchesNamePattern(ecosystem, name, ctx.policy.privateNames));
 
 /** The long list of popular names, loaded only when it could change the outcome. */
 async function extendedFor(adapter: EcosystemAdapter, facts: PackageFacts, policy: Policy): Promise<ReadonlySet<string> | undefined> {
@@ -71,7 +81,7 @@ async function privateReport(
     };
   }
   // With another registry set, that registry is the private one and is checked normally.
-  if (ctx.registry || !matchesPrivateName(adapter.ecosystem, request.name, ctx.policy.privateNames)) return undefined;
+  if (ctx.registry || !matchesNamePattern(adapter.ecosystem, request.name, ctx.policy.privateNames)) return undefined;
   let facts: PackageFacts;
   try {
     facts = await adapter.lookup(request, ctx);
@@ -128,9 +138,16 @@ async function checkOne(
 ): Promise<PackageReport> {
   const privately = await privateReport(adapter, request, ctx);
   if (privately) return privately;
+  // Checks a config file allows for this package are off for it alone, not for its dependencies. An entry
+  // for some versions waits for the version: until then its checks run, so the lookup has what they need.
+  const matching = ctx.policy.allow.filter((rule) => rule.ecosystem === adapter.ecosystem && matchesNamePattern(rule.ecosystem, request.name, [rule.name]));
+  const without = (policy: Policy, off: ReadonlySet<CheckId>): Policy =>
+    off.size === 0 ? policy : { ...policy, checks: new Set([...policy.checks].filter((id) => !off.has(id))) };
+  const always = new Set(matching.filter((rule) => !rule.versions).flatMap((rule) => rule.checks));
+  const own: LookupContext = always.size === 0 ? ctx : { ...ctx, policy: without(ctx.policy, always) };
   let facts: PackageFacts;
   try {
-    facts = await adapter.lookup(request, ctx);
+    facts = await adapter.lookup(request, own);
   } catch (err) {
     if (!(err instanceof RegistryError)) throw err;
     // Fail closed: what can't be verified isn't installed.
@@ -140,26 +157,54 @@ async function checkOne(
       verdict: 'block',
     };
   }
-  await loadImportNameDependencies(adapter, facts, ctx);
-  const findings = evaluate(facts, ctx.policy, ctx.now, adapter.popularNames, await extendedFor(adapter, facts, ctx.policy), !ctx.nested);
+  await loadImportNameDependencies(adapter, facts, own);
+  // PyPI spells one version several ways (2.0, 2.0.0).
+  const same = (v: string) => facts.version !== undefined && (adapter.ecosystem === 'pypi' ? versionKey(v) === versionKey(facts.version) : v === facts.version);
+  const allowed = matching.filter((rule) => !rule.versions || rule.versions.some(same));
+  const off = new Set(allowed.flatMap((rule) => rule.checks));
+  // Allowing age accepts a new package and so its first release: cooldown is quiet about it, as where age blocks it.
+  // A later release is checked as any other: a brand-new one is how a hijack shows.
+  const first = facts.previous === undefined && (facts.releaseCount ?? 1) <= 1;
+  const judged = without(own.policy, new Set([...off, ...(off.has('age') && first && isYoung(facts, ctx.policy, ctx.now) ? (['cooldown'] as const) : [])]));
+  const findings = evaluate(facts, judged, ctx.now, adapter.popularNames, await extendedFor(adapter, facts, own.policy), !ctx.nested);
   // The known-malware answer and the dependency checks are awaited together, not one after the other.
   const known = async (): Promise<Finding[]> => {
-    if (!facts.exists || facts.version === undefined || !osvWanted(ctx.policy)) return [];
+    if (!facts.exists || facts.version === undefined || !osvWanted(own.policy)) return [];
     // The registry's spelling may differ from what was typed (crates.io, PyPI): ask again under it.
     const step1 =
       comparable(facts.ecosystem, facts.name) === comparable(facts.ecosystem, request.name)
         ? await osv
         : (await startOsv(ctx, facts.ecosystem, [facts.name]))[0]!;
-    return osvFindings(ctx, facts, step1);
+    return osvFindings(own, facts, step1);
   };
-  const dependencies = !ctx.nested && verdictOf(findings, false) !== 'block' ? dependencyFindings(adapter, facts, ctx) : Promise.resolve([]);
+  const dependencies = !ctx.nested && verdictOf(findings, false) !== 'block' ? dependencyFindings(adapter, facts, ctx, off.has('age')) : Promise.resolve([]);
   const [knownFindings, dependencyResults] = await Promise.all([known(), dependencies]);
   findings.push(...knownFindings, ...dependencyResults);
-  const verdict = verdictOf(findings, ctx.policy.strict);
+  if (allowed.length > 0) {
+    const ids = [...off].filter((id) => ctx.policy.checks.has(id));
+    const from = [...new Set(allowed.filter((r) => r.checks.some((id) => ids.includes(id))).map(acceptedBy))].join('; ');
+    if (ids.length > 0) findings.push({ check: 'allow', severity: 'info', message: `Not checked for this package: ${ids.join(', ')} (allowed in ${from}).` });
+  }
+  // Entries for other versions, that would have turned off something still on.
+  const elsewhere = matching.filter((rule) => !allowed.includes(rule) && rule.checks.some((id) => !off.has(id)));
+  if (elsewhere.length > 0 && facts.version !== undefined) {
+    const versions = [...new Set(elsewhere.flatMap((rule) => rule.versions ?? []))].join(', ');
+    const checks = [...new Set(elsewhere.flatMap((rule) => rule.checks.filter((id) => !off.has(id))))].join(', ');
+    findings.push({
+      check: 'allow',
+      severity: 'info',
+      message: `${checks} allowed in ${[...new Set(elsewhere.map((r) => r.from))].join(', ')} for ${versions} only, not ${facts.version}.`,
+    });
+  }
+  const verdict = verdictOf(findings, ctx.policy.strict || ctx.policy.agent !== undefined);
   const report: PackageReport = { request, facts, findings, verdict };
   if (verdict !== 'block') report.installSpec = adapter.pinnedSpec(request, facts);
   return report;
 }
+
+/** "<file>: <reason>, until <day>", for the report's note. */
+const acceptedBy = (rule: AllowRule): string =>
+  `${rule.from}${rule.reason ? `: ${rule.reason}` : ''}${rule.expires ? `${rule.reason ? ',' : ':'} until ${rule.expires}` : ''}`;
 
 /** Runs `work` over `items`, at most `limit` at a time. */
 async function mapLimit<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
@@ -180,10 +225,14 @@ async function mapLimit<T, R>(items: T[], limit: number, work: (item: T) => Prom
  * all of them (dependencies, --deep). Each is checked like a package of its own, at the
  * version the package manager would pick, and only its blocking findings are reported.
  */
-async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts, ctx: LookupContext): Promise<Finding[]> {
+async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts, ctx: LookupContext, ageAllowed: boolean): Promise<Finding[]> {
   const all = ctx.policy.checks.has('dependencies');
   const added = ctx.policy.checks.has('new-dependencies');
   if ((!all && !added) || !adapter.dependencyRequest || !facts.exists || facts.version === undefined) return [];
+  // A first release has nothing to compare with: the age check covers new packages. Where age is
+  // allowed for this one, nothing did, so all its dependencies are checked.
+  const firstRelease = facts.previous === undefined;
+  if (!all && firstRelease && !ageAllowed) return [];
 
   let deps = facts.release?.dependencies;
   let before = facts.previous?.dependencies;
@@ -198,12 +247,13 @@ async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts
   if (deps === undefined) return [];
   const isNew = (name: string) =>
     before !== undefined && !Object.keys(before).some((b) => comparable(facts.ecosystem, b) === comparable(facts.ecosystem, name));
-  const picked = Object.entries(deps).filter(([name]) => all || isNew(name));
-  // A first release has nothing to compare with; the age check covers new packages.
-  if (picked.length === 0 || (!all && facts.previous === undefined)) return [];
+  const picked = Object.entries(deps).filter(([name]) => all || firstRelease || isNew(name));
+  if (picked.length === 0) return [];
 
   const checks = new Set(ctx.policy.checks);
   checks.delete('cooldown'); // the package manager picks the newest matching version, however new
+  // The stale-version check is about the version the agent asked for; a dependency's version isn't its choice.
+  if (ctx.policy.staleVersions) checks.delete('vulnerabilities');
   const depCtx: LookupContext = { ...ctx, nested: true, policy: { ...ctx.policy, checks } };
   const requests = picked.map(([name, req]) => ({ name, req, request: adapter.dependencyRequest!(name, req) }));
   const checkable = requests.filter((r) => r.request !== undefined);
@@ -244,7 +294,8 @@ async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts
     }
   });
   if (all) {
-    const blocked = reports.filter((r) => r.verdict === 'block').length;
+    // Warnings a dependency has don't block the package, even where they would block the dependency itself.
+    const blocked = reports.filter((r) => r.findings.some((f) => f.severity === 'block')).length;
     findings.push({
       check,
       severity: 'info',
@@ -273,7 +324,8 @@ export async function checkPackages(
     reports,
     verdict: combineVerdicts(reports.map((r) => r.verdict)),
     elapsedMs: Math.round(performance.now() - started),
-    mode: ctx.policy.strict ? 'strict' : ctx.policy.relaxed ? 'relaxed' : 'default',
+    mode: ctx.policy.strict ? 'strict' : ctx.policy.agent !== undefined ? 'agent' : ctx.policy.relaxed ? 'relaxed' : 'default',
+    ...(ctx.policy.agent !== undefined ? { agent: ctx.policy.agent } : {}),
     checks: [...ctx.policy.checks],
   };
 }

@@ -1,6 +1,6 @@
 ---
 name: check
-description: Check npm, PyPI, crates.io or Maven packages with pkgsniff before installing, adding or running them, and install exactly the version checked. Use whenever you add a dependency, run a package with npx, uvx or pipx, scaffold a project with npm create, or the user asks whether a package is safe or real.
+description: Check npm, PyPI, crates.io, Maven or RubyGems packages with pkgsniff before installing, adding or running them, and install exactly the version checked. Use whenever you add a dependency, run a package with npx, uvx or pipx, scaffold a project with npm create, or the user asks whether a package is safe or real.
 argument-hint: "[package...]"
 ---
 
@@ -23,13 +23,14 @@ pkgsniff maven add com.google.guava:guava   # prints the <dependency> to add to 
 
 To check without installing: `pkgsniff npm check <package>` (or `pip check`, `cargo check`, `maven check`), or the `check_packages` tool from the pkgsniff MCP server.
 
-The plugin's hook blocks installs that skip pkgsniff and checks the dependencies an edit adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml or build.gradle. When it blocks a command, run the pkgsniff command it suggests instead.
+The plugin's hook blocks installs that skip pkgsniff and checks the dependencies an edit adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, Gemfile, pom.xml or build.gradle. When it blocks a command, run the pkgsniff command it suggests instead.
 
 ## Reading the result
 
 - **PASS**: installed (or fine to install) at the version shown.
-- **WARN**: installed, with something worth telling the user (few downloads, deprecated, install scripts). Mention it.
+- **WARN**: installed, with something worth telling the user (few downloads, deprecated). Mention it. In Claude Code, warnings block instead: the report says "Claude Code is checking it, so warnings block" (or "installing" for an install).
 - **BLOCK**: nothing was installed. Do not install it another way: not with the package manager directly, not with another tool, not by editing a manifest. If pkgsniff says `Did you mean "X"?`, that is usually the package you wanted (for Python, the name you import is often not the name you install: `cv2` comes from `opencv-python`). Otherwise pick a well-known package you are sure exists, or ask the user.
+- If a block shows a `pkgsniff checks allow ...` command, don't run it or add the same entry to `.pkgsniff.json` yourself: show the command to the user, who decides whether to accept the package.
 
 Never turn checks off (`pkgsniff checks disable`, `--disable`, `--relaxed`) to get a package through unless the user asks for it. `pkgsniff checks` lists which checks are on for this project and why.
 

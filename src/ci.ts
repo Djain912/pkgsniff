@@ -1,19 +1,22 @@
 // "pkgsniff ci": for pull requests and CI. The dependencies a change adds to package.json,
-// pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml, build.gradle(.kts) or a
-// Gradle version catalog are checked, and every public-registry package the lockfiles pin is
-// looked up in OSV.dev's database of known malware. In GitHub Actions, problems are also
-// marked on the lines that added them and written to the job summary.
+// pyproject.toml, requirements files, Pipfile, Cargo.toml, a Gemfile or gemspec, pom.xml,
+// build.gradle(.kts) or a Gradle version catalog are checked, and so is every package a lockfile now pins that it did
+// not pin before (new, or at a new version: the transitive ones too). Every public-registry
+// package the lockfiles pin is looked up in OSV.dev's database of known malware. In GitHub
+// Actions, problems are also marked on the lines that added them and written to the job summary.
 
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Options, ParsedArgs } from './args.js';
 import type { AuditJson } from './audit/audit.js';
-import { PROJECT_CONFIG, type ConfigInputs } from './config.js';
+import { lockfileEcosystem, scanLockfile, type LockedPackage } from './audit/lockfiles.js';
+import { findProjectConfig, PROJECT_CONFIG, type ConfigInputs, type LoadedConfig } from './config.js';
 import { addedArtifacts, buildFileKind } from './hook/build-files.js';
 import { privateGroups } from './hook/edits.js';
 import { addedDependencies, manifestKind } from './hook/manifests.js';
-import { UsageError, type Client, type Ecosystem, type Finding, type PackageReport, type PackageRequest, type Policy, type Verdict } from './types.js';
+import { UsageError, type AllowRule, type CheckId, type Client, type Ecosystem, type Finding, type PackageReport, type PackageRequest, type Policy, type Verdict } from './types.js';
 
 /** A dependency the change adds, and where. */
 export interface AddedDependency {
@@ -26,6 +29,8 @@ export interface AddedDependency {
   raw: string;
   /** Maven: the version as written, '' when it is managed elsewhere. */
   range?: string;
+  /** Pinned in a lockfile (`raw` names the exact version), not declared in a manifest. */
+  locked?: true;
 }
 
 /** One dependency's result: a report, or why it wasn't checked. */
@@ -49,11 +54,26 @@ export interface CiDeps {
   git(args: string[], cwd: string): { ok: boolean; out: string };
 }
 
+/** An allow entry a change adds or changes in .pkgsniff.json: an accepted risk, for the reviewer. */
+export interface AcceptedRisk {
+  package: string;
+  checks: CheckId[];
+  reason: string | null;
+  expires: string | null;
+  versions: string[] | null;
+  file: string;
+  line: number;
+}
+
 export interface CiResult {
   verdict: Verdict;
   base: string | null;
   dependencies: Array<AddedDependency & { verdict: Verdict | 'skipped'; version: string | null; findings: Finding[]; skipped?: string }>;
   audit: AuditOutcome;
+  /** Allow entries the change adds or changes. They apply once it is merged: ci judges it with the base's file. */
+  acceptedRisks: AcceptedRisk[];
+  /** Allow entries that don't apply (expired, or missing what acceptedRisks asks for), and a .pkgsniff.json the change breaks. */
+  policyNotes: string[];
 }
 
 interface Io {
@@ -62,24 +82,29 @@ interface Io {
   color: boolean;
 }
 
-const CLIENT: Record<Ecosystem, Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', maven: 'maven' };
+const CLIENT: Record<Ecosystem, Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', maven: 'maven', rubygems: 'gem' };
 const lf = (s: string) => s.replace(/\r\n/g, '\n');
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** git on the project, started from the home folder: on Windows a bare name is looked up in the current folder first, and a pull request could add a git.exe. */
 function runGit(args: string[], cwd: string): { ok: boolean; out: string } {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync('git', ['-C', path.resolve(cwd), ...args], { cwd: os.homedir(), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (r.error) throw new UsageError('pkgsniff ci needs git on the PATH.');
   return { ok: r.status === 0, out: r.stdout };
 }
 
-/** The line that names `name` (case-insensitive, as a whole name); 1 when none does. */
+/** The line that names `name` (case-insensitive, as a whole name), a line in quotes first and comment lines last; 1 when none does. */
 export function lineOf(text: string, name: string): number {
   const re = new RegExp(`(?:^|[^A-Za-z0-9_.@/-])${escapeRe(name)}(?:$|[^A-Za-z0-9_.-])`, 'i');
-  const i = text.split('\n').findIndex((l) => re.test(l));
-  return i === -1 ? 1 : i + 1;
+  const quoted = new RegExp(`['"]${escapeRe(name)}['"@=<>~!:\\[ ]`, 'i');
+  const lines = text.split('\n');
+  const comment = (l: string) => /^\s*(?:#|\/\/)/.test(l);
+  const i = [(l: string) => quoted.test(l) && !comment(l), (l: string) => re.test(l) && !comment(l), (l: string) => re.test(l)]
+    .map((test) => lines.findIndex(test))
+    .find((k) => k !== -1);
+  return i === undefined ? 1 : i + 1;
 }
 
-/** The dependencies the files add: since `base`, or every one they declare. */
 /**
  * The .pkgsniff.json nearest to `cwd` as the base commit had it, or null when it had none. A
  * pull request mustn't pick the checks that judge it, so its own changes to that file don't count.
@@ -91,26 +116,132 @@ export function baseProjectConfig(base: string, cwd: string, git: CiDeps['git'])
   for (let up = 0; up <= levels; up++) {
     // "<rev>:./x" and "<rev>:../x" are read relative to cwd.
     const file = `${base}:${up === 0 ? './' : '../'.repeat(up)}${PROJECT_CONFIG}`;
-    const shown = git(['show', file], cwd);
+    // "--": a revision, never a path ("<rev>:../.." can read as a folder on Windows).
+    const shown = git(['show', file, '--'], cwd);
     if (shown.ok) return { file, text: shown.out };
   }
   return null;
 }
 
-export function addedSince(base: string | undefined, cwd: string, git: CiDeps['git'], read: (file: string) => string): AddedDependency[] {
+/**
+ * What a change does to the .pkgsniff.json that applies in `dir`, as it will be once merged (ci judges the change with
+ * the base commit's file, `before`): the allow entries that newly apply (added, changed, or let through by a looser
+ * acceptedRisks), the checks it turns off and the thresholds it lowers, the entries that don't apply, and a note when
+ * it leaves the file unreadable. `load` reads the config with a given project file; `top` is the repository's root.
+ */
+export function reviewProjectFile(
+  dir: string,
+  cwd: string,
+  top: string,
+  before: LoadedConfig,
+  load: (project: { file: string; text: string }) => LoadedConfig,
+): { risks: AcceptedRisk[]; notes: string[]; broken?: string } {
+  const notApplied = (config: LoadedConfig, file = '', shown = '') => config.notApplied.map((n) => `Allow entry not applied: ${file ? n.split(file).join(shown) : n}.`);
+  const file = findProjectConfig(dir);
+  // A file above the repository isn't the change's: the base commit can't have it, and ci doesn't read it there.
+  const real = (p: string) => realpathSync.native(p);
+  if (!file || path.relative(real(top), real(file)).startsWith('..')) return { risks: [], notes: notApplied(before) };
+  const text = readFileSync(file, 'utf8');
+  const shown = (path.relative(cwd, file) || PROJECT_CONFIG).split(path.sep).join('/');
+  let after: LoadedConfig;
+  try {
+    after = load({ file, text });
+  } catch (e) {
+    return { risks: [], notes: [], broken: `This change leaves ${shown} unreadable, which stops every pkgsniff run that reads it: ${(e as Error).message}` };
+  }
+  const sig = (r: AllowRule) => JSON.stringify([r.ecosystem, r.name.toLowerCase(), [...r.checks].sort(), [...(r.versions ?? [])].sort(), r.reason ?? null, r.expires ?? null]);
+  const had = new Set(before.allow.map(sig));
+  const risks = after.allow
+    .filter((r) => r.from === file && !had.has(sig(r)))
+    .map((r) => {
+      const key = `${r.ecosystem}:${r.name}`;
+      return { package: key, checks: [...r.checks], reason: r.reason ?? null, expires: r.expires ?? null, versions: r.versions ? [...r.versions] : null, file: shown, line: lineOf(text, key) };
+    });
+  const off = [...before.checks].filter((id) => !after.checks.has(id));
+  const lowered = (Object.keys(after.thresholds) as Array<keyof typeof after.thresholds>).filter((k) => after.thresholds[k] < before.thresholds[k]);
+  return {
+    risks,
+    notes: [
+      ...(off.length > 0 ? [`${shown} turns off ${off.join(', ')} for every package once this change is merged.`] : []),
+      ...lowered.map((k) => `${shown} lowers ${k} from ${before.thresholds[k]} to ${after.thresholds[k]} once this change is merged.`),
+      ...notApplied(after, file, shown),
+    ],
+  };
+}
+
+/** "age, install-scripts off; for 1.3.0; until 2027-06-30: reviewed by security". */
+const riskText = (r: AcceptedRisk): string =>
+  [`${r.checks.join(', ')} off`, r.versions ? `for ${r.versions.join(', ')}` : 'for every version', r.expires ? `until ${r.expires}` : 'no expiry'].join('; ') +
+  (r.reason ? `: ${r.reason}` : ': no reason given');
+
+/** What checks the exact version a lockfile pins. A PyPI local label (torch 2.5.1+cu124 from PyTorch's index) is the PyPI release. */
+const EXACT: Record<LockedPackage['ecosystem'], (p: LockedPackage) => string> = {
+  npm: (p) => `${p.name}@${p.version}`,
+  pypi: (p) => `${p.name}==${p.version.replace(/\+.*$/, '')}`,
+  crates: (p) => `${p.name}@=${p.version}`,
+  rubygems: (p) => `${p.name}:${p.version}`,
+};
+
+/** The line of a package's entry in a lockfile, found with one scan per name rather than one per line (lineOf). */
+function lockLines(text: string): (p: LockedPackage) => number {
+  const starts = [0];
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+  const lineAt = (offset: number): number => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid]! <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
+  // package-lock, Cargo.lock/uv.lock/poetry.lock, pnpm/yarn/bun, requirements.txt, Pipfile.lock, Gemfile.lock.
+  const needles = (p: LockedPackage) => [`node_modules/${p.name}"`, `name = "${p.name}"`, `${p.name}@${p.version}`, `\n${p.name}@`, `\n"${p.name}@`, `\n${p.name}==`, `"${p.name}": {`, `\n    ${p.name} (`];
+  return (p) => {
+    for (const needle of needles(p)) {
+      const at = text.indexOf(needle);
+      if (at !== -1) return lineAt(at + (needle.startsWith('\n') ? 1 : 0));
+    }
+    return 1;
+  };
+}
+
+/** The packages `after` pins that `before` did not: new ones, and new versions of old ones. */
+function newPins(file: string, before: string, after: string): LockedPackage[] {
+  const pins = (text: string) => (text === '' ? [] : scanLockfile(file, text).packages);
+  let old: Set<string>;
+  try {
+    old = new Set(pins(before).map((p) => `${p.name}\0${p.version}`));
+  } catch {
+    old = new Set();
+  }
+  return pins(after).filter((p) => !old.has(`${p.name}\0${p.version}`));
+}
+
+/** The files changed since `base` (every tracked file without one), and new ones git doesn't track yet, under `cwd`. */
+function changedFiles(base: string | undefined, cwd: string, git: CiDeps['git']): string[] {
   const listed = base
     ? git(['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', '--relative', base, '--'], cwd)
     : git(['ls-files', '-z'], cwd);
   if (!listed.ok) throw new UsageError(base ? `git could not compare with ${base}.` : 'git could not list the files.');
   // New files git doesn't track yet (run locally before committing); ignored files are left out.
   const untracked = git(['ls-files', '-z', '--others', '--exclude-standard'], cwd);
-  const files = new Set([...listed.out.split('\0'), ...(untracked.ok ? untracked.out.split('\0') : [])].filter(Boolean));
+  return [...new Set([...listed.out.split('\0'), ...(untracked.ok ? untracked.out.split('\0') : [])].filter(Boolean))].sort();
+}
+
+/**
+ * The dependencies the files add: since `base`, or every one they declare. With a base, also
+ * every package a lockfile pins that it did not pin at the base.
+ */
+export function addedSince(base: string | undefined, cwd: string, git: CiDeps['git'], read: (file: string) => string): AddedDependency[] {
   const groups = privateGroups();
   const added: AddedDependency[] = [];
-  for (const file of [...files].sort()) {
+  for (const file of changedFiles(base, cwd, git)) {
     const manifest = manifestKind(file);
     const build = buildFileKind(file);
-    if (!manifest && !build) continue;
+    const lock = base && !manifest && !build ? lockfileEcosystem(file) : undefined;
+    if (!manifest && !build && !lock) continue;
     let after: string;
     try {
       after = lf(read(path.join(cwd, file)));
@@ -122,7 +253,16 @@ export function addedSince(base: string | undefined, cwd: string, git: CiDeps['g
       const old = git(['show', `${base}:./${file}`], cwd);
       if (old.ok) before = lf(old.out);
     }
-    if (build) {
+    if (lock) {
+      let pins: LockedPackage[];
+      try {
+        pins = newPins(file, before, after);
+      } catch (e) {
+        throw new UsageError(`${file} could not be read (${(e as Error).message}), so the packages it pins can't be checked.`);
+      }
+      const lineOfPin = lockLines(after);
+      for (const p of pins) added.push({ file, line: lineOfPin(p), ecosystem: p.ecosystem, name: p.name, raw: EXACT[p.ecosystem](p), locked: true });
+    } else if (build) {
       for (const d of addedArtifacts(before, after, build, groups)) {
         const name = `${d.group}:${d.artifact}`;
         added.push({ file, line: lineOf(after, d.artifact), ecosystem: 'maven', name, raw: `${name}${d.version ? `:${d.version}` : ''}`, range: d.version ?? '' });
@@ -138,8 +278,16 @@ export function addedSince(base: string | undefined, cwd: string, git: CiDeps['g
 
 const defaultDeps: CiDeps = {
   async check(ecosystem, deps, cwd, policy, noCache) {
-    const [{ adapterFor, lookupContext }, { checkPackages }] = await Promise.all([import('./setup.js'), import('./guard.js')]);
-    const adapter = await adapterFor(CLIENT[ecosystem], cwd);
+    const [{ adapterFor, lookupContext }, { checkPackages }, { createPypiAdapter }] = await Promise.all([
+      import('./setup.js'),
+      import('./guard.js'),
+      import('./adapters/pypi.js'),
+    ]);
+    // A lockfile pins packages for every platform and Python it supports, not just this runner's.
+    const adapter =
+      ecosystem === 'pypi' && deps.every((d) => d.locked)
+        ? createPypiAdapter({ python: 'python', platform: 'any', arch: process.arch })
+        : await adapterFor(CLIENT[ecosystem], cwd);
     const answers: Checked[] = deps.map(() => ({}));
     const requests: PackageRequest[] = [];
     const slots: number[] = [];
@@ -190,7 +338,7 @@ export async function runCi(
     throw new UsageError(`${parsed.base} is not a commit in this repository. In a shallow clone, fetch it first: git fetch --depth=1 origin ${parsed.base}`);
   }
 
-  const result = await sniff(parsed, cwd, deps);
+  const result = await sniff(parsed, cwd, top.out.trim(), deps);
   if (options.json) io.out(JSON.stringify(result, null, 2));
   else io.out(render(result, parsed, io.color));
 
@@ -206,24 +354,39 @@ export async function runCi(
   return result.verdict === 'block' ? 1 : 0;
 }
 
-async function sniff(parsed: Extract<ParsedArgs, { command: 'ci' }>, cwd: string, deps: CiDeps): Promise<CiResult> {
+async function sniff(parsed: Extract<ParsedArgs, { command: 'ci' }>, cwd: string, top: string, deps: CiDeps): Promise<CiResult> {
   const { options } = parsed;
   const added = parsed.base || parsed.all ? addedSince(parsed.base, cwd, deps.git, (f) => readFileSync(f, 'utf8')) : [];
   const { configFor, policyFor } = await import('./setup.js');
   const project = parsed.base ? baseProjectConfig(parsed.base, cwd, deps.git) : undefined;
-  const base = policyFor(options, configFor(cwd, options, project));
+  const config = configFor(cwd, options, project);
+  const base = policyFor(options, config);
+  // The .pkgsniff.json files the change edits, each as it will be once merged: the one that applies here, and any in subfolders.
+  const reviews = parsed.base
+    ? [...new Set([cwd, ...changedFiles(parsed.base, cwd, deps.git).filter((f) => path.basename(f) === PROJECT_CONFIG).map((f) => path.join(cwd, path.dirname(f)))])].map(
+        (dir) => reviewProjectFile(dir, cwd, top, dir === cwd ? config : configFor(dir, options, baseProjectConfig(parsed.base!, dir, deps.git)), (p) => configFor(dir, options, p)),
+      )
+    : [{ risks: [], notes: config.notApplied.map((n) => `Allow entry not applied: ${n}.`) }];
+  const risks = reviews.flatMap((r) => r.risks);
+  const broken = reviews.flatMap((r) => (r.broken ? [r.broken] : []));
+  const policyNotes = [...new Set([...broken, ...reviews.flatMap((r) => r.notes)])];
+  const without = (...ids: CheckId[]): Policy => ({ ...base, checks: new Set([...base.checks].filter((id) => !ids.includes(id))) });
   // A manifest names a range: the package manager installs the newest matching version, however new. Check that one.
-  const checks = new Set(base.checks);
-  checks.delete('cooldown');
-  const policy = { ...base, checks };
+  const declared = without('cooldown');
+  // A lockfile names the exact version (so a brand-new one warns), and lists its dependencies itself.
+  const locked = without('dependencies');
 
-  const byEcosystem = new Map<Ecosystem, number[]>();
-  added.forEach((d, i) => byEcosystem.set(d.ecosystem, [...(byEcosystem.get(d.ecosystem) ?? []), i]));
+  const groups = new Map<string, number[]>();
+  added.forEach((d, i) => {
+    const key = `${d.ecosystem}${d.locked ? ' locked' : ''}`;
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  });
   const answers: Checked[] = added.map(() => ({}));
   const audit = parsed.audit ? deps.audit(cwd, options, project) : Promise.resolve<AuditOutcome>({ note: 'Not audited (--no-audit).' });
   await Promise.all(
-    [...byEcosystem].map(async ([ecosystem, slots]) => {
-      const got = await deps.check(ecosystem, slots.map((i) => added[i]!), cwd, policy, options.noCache);
+    [...groups.values()].map(async (slots) => {
+      const first = added[slots[0]!]!;
+      const got = await deps.check(first.ecosystem, slots.map((i) => added[i]!), cwd, first.locked ? locked : declared, options.noCache);
       slots.forEach((i, k) => (answers[i] = got[k] ?? { skipped: 'not checked' }));
     }),
   );
@@ -240,8 +403,8 @@ async function sniff(parsed: Extract<ParsedArgs, { command: 'ci' }>, cwd: string
   const audited = await audit;
   const verdicts: Verdict[] = dependencies.map((d) => d.verdict).filter((v): v is Verdict => v !== 'skipped');
   if (audited.data) verdicts.push(audited.data.verdict);
-  const verdict: Verdict = verdicts.includes('block') ? 'block' : verdicts.includes('warn') ? 'warn' : 'pass';
-  return { verdict, base: parsed.base ?? null, dependencies, audit: audited };
+  const verdict: Verdict = verdicts.includes('block') ? 'block' : verdicts.includes('warn') || broken.length > 0 ? 'warn' : 'pass';
+  return { verdict, base: parsed.base ?? null, dependencies, audit: audited, acceptedRisks: risks, policyNotes };
 }
 
 const where = (d: AddedDependency) => `${d.file}:${d.line}`;
@@ -254,18 +417,23 @@ function render(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci' }>, col
   const green = paint(32);
   const dim = paint(2);
   const badge = { pass: green('PASS '), warn: yellow('WARN '), block: red('BLOCK'), skipped: dim('SKIP ') };
-  const files = [...new Set(r.dependencies.map((d) => d.file))];
-  const n = r.dependencies.length;
+  const declared = r.dependencies.filter((d) => !d.locked);
+  const locked = r.dependencies.filter((d) => d.locked);
+  const files = (list: typeof declared) => ` (${[...new Set(list.map((d) => d.file))].join(', ')})`;
+  const n = declared.length;
   const lines: string[] = [];
   if (parsed.base) {
-    lines.push(`pkgsniff ci: ${n === 0 ? 'no dependencies' : `${n} dependenc${n === 1 ? 'y' : 'ies'}`} added since ${parsed.base}${n > 0 ? ` (${files.join(', ')})` : ''}`);
+    lines.push(`pkgsniff ci: ${n === 0 ? 'no dependencies' : `${n} dependenc${n === 1 ? 'y' : 'ies'}`} added since ${parsed.base}${n > 0 ? files(declared) : ''}`);
+    if (locked.length > 0) lines.push(`${locked.length} locked package${locked.length === 1 ? '' : 's'} new or at a new version${files(locked)}`);
   } else if (parsed.all) {
-    lines.push(`pkgsniff ci: ${n} dependenc${n === 1 ? 'y' : 'ies'} declared${n > 0 ? ` (${files.join(', ')})` : ''}`);
+    lines.push(`pkgsniff ci: ${n} dependenc${n === 1 ? 'y' : 'ies'} declared${n > 0 ? files(declared) : ''}`);
   } else {
     lines.push('pkgsniff ci: no --base commit, so only the lockfiles are audited. Add --base <commit> to check the dependencies a change adds.');
   }
   lines.push('');
-  for (const d of r.dependencies) {
+  // Locked packages can number hundreds after an update: only the ones with something to say.
+  const listed = r.dependencies.filter((d) => !d.locked || d.verdict !== 'pass');
+  for (const d of listed) {
     lines.push(`${badge[d.verdict]}  ${shown(d)}  ${dim(where(d))}`);
     if (d.skipped) lines.push(`       ${dim(`not checked: ${d.skipped}`)}`);
     for (const f of d.findings) {
@@ -273,7 +441,7 @@ function render(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci' }>, col
       lines.push(`       ${f.severity === 'block' ? red('x') : yellow('!')} ${f.message}`);
     }
   }
-  if (n > 0) lines.push('');
+  if (listed.length > 0) lines.push('');
 
   const a = r.audit;
   if (a.data) {
@@ -289,6 +457,13 @@ function render(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci' }>, col
     lines.push(dim(`Lockfiles: ${a.note}`));
   }
   lines.push('');
+  if (r.acceptedRisks.length > 0) {
+    lines.push(`Accepted risks this change adds (they apply once it is merged):`);
+    for (const k of r.acceptedRisks) lines.push(`  ${k.package}  ${riskText(k)}  ${dim(`${k.file}:${k.line}`)}`);
+    lines.push('');
+  }
+  for (const note of r.policyNotes) lines.push(yellow(note));
+  if (r.policyNotes.length > 0) lines.push('');
   if (r.verdict === 'block') {
     lines.push(red('Blocked. Replace or remove the blocked packages: they fail the checks.'));
   } else if (r.verdict === 'warn') {
@@ -296,7 +471,8 @@ function render(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci' }>, col
   } else {
     lines.push(green('All clear.'));
   }
-  return lines.join('\n');
+  // One line each, whatever a registry or a pull request put in a message: stdout is read for workflow commands (::...).
+  return lines.map((l) => l.replace(/[\r\n]+/g, ' ')).join('\n');
 }
 
 /** Values in workflow commands: % and line breaks are escaped, and in properties also : and ,. */
@@ -323,6 +499,10 @@ export function annotations(r: CiResult, prefix: string): string[] {
     lines.push(`::error file=${escapeProperty(rel(f.file))},title=${escapeProperty(`pkgsniff: ${f.name} is known malware`)}::${escapeData(message)}`);
   }
   if (r.audit.error) lines.push(`::warning title=pkgsniff::${escapeData(`Lockfiles not audited: could not ask OSV.dev (${r.audit.error}).`)}`);
+  for (const k of r.acceptedRisks) {
+    lines.push(`::notice file=${escapeProperty(rel(k.file))},line=${k.line},title=${escapeProperty(`pkgsniff: accepted risk for ${k.package}`)}::${escapeData(`${riskText(k)}. It applies once this change is merged.`)}`);
+  }
+  for (const note of r.policyNotes) lines.push(`::warning title=pkgsniff::${escapeData(note)}`);
   return lines;
 }
 
@@ -332,21 +512,24 @@ const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
 export function summary(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci' }>): string {
   const label = { pass: 'PASS', warn: '**WARN**', block: '**BLOCK**', skipped: 'not checked' };
   const lines = [`### pkgsniff: ${r.verdict === 'block' ? 'blocked' : r.verdict === 'warn' ? 'allowed, with warnings' : 'all clear'}`, ''];
-  if (r.dependencies.length > 0) {
+  const listed = r.dependencies.filter((d) => !d.locked || d.verdict !== 'pass');
+  const locked = r.dependencies.filter((d) => d.locked).length;
+  if (listed.length > 0) {
     lines.push(
       parsed.base ? `Dependencies added since \`${parsed.base.slice(0, 12)}\`:` : 'Dependencies declared:',
       '',
       '| Verdict | Package | Where | Why |',
       '| --- | --- | --- | --- |',
     );
-    for (const d of r.dependencies) {
+    for (const d of listed) {
       const why = d.skipped ?? d.findings.filter((f) => f.severity !== 'info').map((f) => f.message).join(' ');
       lines.push(`| ${label[d.verdict]} | \`${cell(d.raw)}\`${d.version ? ` (${cell(d.version)})` : ''} | \`${cell(where(d))}\` | ${cell(why)} |`);
     }
     lines.push('');
-  } else if (parsed.base || parsed.all) {
+  } else if ((parsed.base || parsed.all) && locked === 0) {
     lines.push('No dependencies added.', '');
   }
+  if (locked > 0) lines.push(`Lockfiles: ${locked} package${locked === 1 ? '' : 's'} new or at a new version, checked like added dependencies${listed.some((d) => d.locked) ? '' : ': all passed'}.`, '');
   const a = r.audit;
   if (a.data) {
     const malware = a.data.findings.filter((f) => f.malware.length > 0);
@@ -357,6 +540,13 @@ export function summary(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci'
   } else if (a.note) {
     lines.push(`Lockfiles: ${cell(a.note)}`);
   }
+  if (r.acceptedRisks.length > 0) {
+    lines.push('', 'Accepted risks this change adds (they apply once it is merged):', '', '| Package | Checks off | Versions | Until | Reason |', '| --- | --- | --- | --- | --- |');
+    for (const k of r.acceptedRisks) {
+      lines.push(`| \`${cell(k.package)}\` | ${cell(k.checks.join(', '))} | ${cell(k.versions?.join(', ') ?? 'every version')} | ${cell(k.expires ?? 'no expiry')} | ${cell(k.reason ?? '**none given**')} |`);
+    }
+  }
+  if (r.policyNotes.length > 0) lines.push('', ...r.policyNotes.map((n) => `- ${cell(n)}`));
   lines.push('', '<sub>Checked by [pkgsniff](https://github.com/Djain912/pkgsniff)</sub>', '');
   return `${lines.join('\n')}\n`;
 }

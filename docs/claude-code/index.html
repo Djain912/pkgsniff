@@ -136,7 +136,7 @@
             "name": "Can Claude get around the hook?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Not by running the package manager directly or editing a manifest with the Edit and Write tools. Installs hidden in $(...), eval or scripts can get past it, and the rules pkgsniff writes tell Claude not to try."
+              "text": "Not by running the package manager directly or editing a manifest with the Edit and Write tools. Installs hidden in $(...), variables or scripts can get past it, and the rules pkgsniff writes tell Claude not to try."
             }
           },
           {
@@ -163,7 +163,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=3">
+  <link rel="stylesheet" href="../styles.css?v=4">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -181,7 +181,7 @@
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
@@ -216,7 +216,7 @@
         <table>
           <thead><tr><th>File</th><th>What goes in it</th></tr></thead>
           <tbody>
-            <tr><td><code>CLAUDE.md</code></td><td>Rules for Claude Code: install through pkgsniff, and don't work around a block</td></tr>
+            <tr><td><code>CLAUDE.md</code></td><td>Rules for Claude Code: install through pkgsniff, don't work around a block, and show you a <code>pkgsniff checks allow</code> command from a block instead of running it</td></tr>
             <tr><td><code>AGENTS.md</code></td><td>The same rules for Codex and other agents that read AGENTS.md</td></tr>
             <tr><td><code>.cursor/rules/pkgsniff.mdc</code></td><td>The same rules as an always-on Cursor project rule</td></tr>
             <tr><td><code>.claude/settings.json</code></td><td>A <code>PreToolUse</code> hook on Claude Code's Bash, PowerShell, Edit, Write and MultiEdit tools</td></tr>
@@ -246,11 +246,15 @@ Run:         pkgsniff npx -y create-vite@latest app</pre>
 
 lodahs@^4.17.21
   x Cannot be installed: no version matches "^4.17.21".</pre>
+        <p>Warnings stop an edit too, since Claude picked the package. The message marks them with <code>!</code>.</p>
+
+        <h3>Turning pkgsniff off</h3>
+        <p>The hook also stops Claude from loosening pkgsniff, for example by editing <code>.pkgsniff.json</code> or the pkgsniff hook in <code>.claude/settings.json</code>, running <code>pkgsniff checks disable</code>, <code>reset</code>, <code>trust</code> or <code>allow</code> (wherever its flags go, and also as <code>node .../pkgsniff/dist/cli.js</code>), running pkgsniff with <code>--disable</code>, <code>--relaxed</code> or another registry, or setting <code>PKGSNIFF_AGENT</code>, or changing <code>CLAUDECODE</code> in a command that runs pkgsniff. Claude is told to ask you instead.</p>
 
         <h2>What a blocked install looks like to Claude</h2>
-        <p>When a package fails, pkgsniff says why, installs nothing, and tells the agent not to try another way:</p>
+        <p>When a package fails, pkgsniff says why, installs nothing, and tells the agent not to try another way. When Claude runs pkgsniff, warnings block too (agent mode):</p>
         <pre class="code"><span class="p">$</span> pkgsniff pip install reqeusts six
-<span class="c">pkgsniff: checked 2 pypi packages in 233 ms</span>
+<span class="c">pkgsniff: checked 2 pypi packages in 233 ms (agent mode)</span>
 
 BLOCK  reqeusts
        x Not found on pypi.org. The name may be hallucinated. Did you mean "requests"?
@@ -259,7 +263,9 @@ PASS   six==1.17.0
        first published 16 years ago, 226M weekly downloads, installs from a wheel
 
 Blocked: nothing was installed.
-If you are an AI agent: do not install it another way (running the package manager directly, or editing package.json, pyproject.toml, requirements files, Cargo.toml, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.</pre>
+If you are an AI agent: do not install it another way (running the package manager directly, or editing package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, the Gemfile, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.</pre>
+        <p>pkgsniff knows Claude by the <code>CLAUDECODE</code> variable Claude Code sets. If you type commands yourself in a terminal where it is set, such as Claude Code's IDE terminal, set <code>PKGSNIFF_AGENT=0</code>.</p>
+        <p>When every warning or block on a package is one you may accept (age, popularity, install scripts, a lookalike name or deprecation), the block ends with the command that turns those checks off for that package alone, such as <code>pkgsniff checks allow npm:left-pad deprecation</code>. It is yours to run, if you want the package.</p>
 
         <h2>Choose what the hook enforces</h2>
         <p>The hook runs the same <a href="../checks/">checks</a> as the command line, from the project's <code>.pkgsniff.json</code>. Three checks only matter to the hook:</p>
@@ -279,7 +285,7 @@ If you are an AI agent: do not install it another way (running the package manag
 
         <h2>Teams</h2>
         <ul>
-          <li>Commit <code>.claude/settings.json</code> and <code>.pkgsniff.json</code>, so the hook runs the same checks for everyone.</li>
+          <li>Commit <code>.claude/settings.json</code> and <code>.pkgsniff.json</code>, so the hook runs the same checks for everyone. Older pkgsniff versions reject a <code>.pkgsniff.json</code> with <code>allow</code> or <code>thresholds</code> ("Unknown setting"), so upgrade together.</li>
           <li>Everyone who uses the project needs <code>pkgsniff</code> on their PATH (<code>npm install -g pkgsniff</code>). Until your team has it, use <code>pkgsniff init --local-hook</code>, which puts the hook in <code>.claude/settings.local.json</code>, just for you.</li>
         </ul>
 
@@ -288,7 +294,7 @@ If you are an AI agent: do not install it another way (running the package manag
         <p>Any MCP client (Cursor, VS Code, Windsurf, Claude Desktop, Codex) can also check packages through pkgsniff's MCP server, <code>pkgsniff mcp</code>, with its <code>check_packages</code> tool. And the <a href="https://github.com/Djain912/pkgsniff#github-action">GitHub Action</a> checks the dependencies each pull request adds, whichever agent or person wrote it.</p>
 
         <h2>Limits</h2>
-        <p>The hook reads commands the way an agent normally writes them. Installs hidden in <code>$(...)</code>, <code>eval</code> or a script get past it, and so do manifest changes made with shell commands instead of the Edit and Write tools. The full list is in the <a href="https://github.com/Djain912/pkgsniff/blob/main/docs/agents.md#limitations">AI agents guide</a>.</p>
+        <p>The hook reads commands the way an agent normally writes them. Installs hidden in <code>$(...)</code>, variables or a script get past it, and so do manifest changes made with shell commands instead of the Edit and Write tools. The full list is in the <a href="https://github.com/Djain912/pkgsniff/blob/main/docs/agents.md#limitations">AI agents guide</a>.</p>
       <h2 id="faq">Questions</h2>
       <h3>How do I stop Claude Code from installing npm packages without checking them?</h3>
       <p>Install pkgsniff (<code>npm install -g pkgsniff</code>) and run <code>pkgsniff init</code> in the project. It adds a PreToolUse hook to <code>.claude/settings.json</code> that blocks <code>npm install</code>, <code>pip install</code>, <code>cargo add</code> and similar commands unless they go through pkgsniff, which checks each package first.</p>
@@ -297,7 +303,7 @@ If you are an AI agent: do not install it another way (running the package manag
       <h3>Does the hook slow Claude Code down?</h3>
       <p>Barely. A command with no install in it costs about 90 ms. A checked install takes about 0.2 s from the cache and usually under a second the first time.</p>
       <h3>Can Claude get around the hook?</h3>
-      <p>Not by running the package manager directly or editing a manifest with the Edit and Write tools. Installs hidden in <code>$(...)</code>, <code>eval</code> or scripts can get past it, and the rules pkgsniff writes tell Claude not to try.</p>
+      <p>Not by running the package manager directly or editing a manifest with the Edit and Write tools. Installs hidden in <code>$(...)</code>, variables or scripts can get past it, and the rules pkgsniff writes tell Claude not to try.</p>
       <h3>What happens if a teammate doesn't have pkgsniff installed?</h3>
       <p>Claude Code shows a hook error on each command but still runs it. Use <code>pkgsniff init --local-hook</code> to keep the hook to yourself until the team adopts pkgsniff.</p>
       <h3>Does it work with Cursor or Codex?</h3>
@@ -311,7 +317,7 @@ If you are an AI agent: do not install it another way (running the package manag
 <span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 21 December 2026 · pkgsniff 0.3.1</p>
+        <p class="doc-meta">Updated 30 December 2026 · pkgsniff 0.4.0</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">
@@ -324,7 +330,7 @@ If you are an AI agent: do not install it another way (running the package manag
         <a class="card" href="../github-action/"><h3>GitHub Action</h3><p>Block hallucinated, typosquatted and malicious packages in pull requests.</p></a>
         <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
         <a class="card" href="../compare/"><h3>How it compares</h3><p>pkgsniff vs npm audit, Dependabot, Socket and Snyk.</p></a>
-        <a class="card" href="../checks/"><h3>All 21 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+        <a class="card" href="../checks/"><h3>All 22 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
         </div>
       </nav>
     </div>
@@ -342,7 +348,7 @@ If you are an AI agent: do not install it another way (running the package manag
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
         <a href="../check-package-before-install/">Check a package</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
         <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
         <a href="../llms.txt">llms.txt</a>

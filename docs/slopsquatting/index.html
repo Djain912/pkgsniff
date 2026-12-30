@@ -128,7 +128,7 @@
           "name": "Is slopsquatting only a Python problem?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. Any registry where anyone can publish a package is open to it: npm, PyPI, crates.io, RubyGems and others. pkgsniff covers npm, PyPI, crates.io and Maven Central."
+            "text": "No. Any registry where anyone can publish a package is open to it: npm, PyPI, crates.io, RubyGems and others. pkgsniff covers npm, PyPI, crates.io, Maven Central and RubyGems."
           }
         },
         {
@@ -152,7 +152,7 @@
           "name": "Does pkgsniff send my code anywhere?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. It sends package names to the public registry (npm, PyPI, crates.io or Maven Central) and to OSV.dev. Your code stays on your machine."
+            "text": "No. It sends package names to the public registry (npm, PyPI, crates.io, Maven Central or RubyGems) and to OSV.dev. Your code stays on your machine."
           }
         },
         {
@@ -171,7 +171,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=3">
+  <link rel="stylesheet" href="../styles.css?v=4">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -189,7 +189,7 @@
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
@@ -211,7 +211,7 @@
 
         <div class="card answer">
           <p class="label">Short answer</p>
-          <p>Check every package against its registry <strong>before</strong> it installs, and block names that don't exist, names that are only days old and known malware. <a href="../">pkgsniff</a> does this for npm, PyPI, crates.io and Maven Central, and its Claude Code hook makes AI agents go through the check.</p>
+          <p>Check every package against its registry <strong>before</strong> it installs, and block names that don't exist, names that are only days old and known malware. <a href="../">pkgsniff</a> does this for npm, PyPI, crates.io, Maven Central and RubyGems, and its Claude Code hook makes AI agents go through the check.</p>
         </div>
 
         <h2>How a slopsquatting attack works</h2>
@@ -255,7 +255,7 @@
         </ul>
         <p>Doing these by hand takes a few minutes per package: see <a href="../check-package-before-install/">how to check a package before you install it</a>.</p>
 
-        <h2>A free slopsquatting checker for npm, PyPI, crates.io and Maven</h2>
+        <h2>A free slopsquatting checker for npm, PyPI, crates.io, Maven and RubyGems</h2>
         <p>Put <code>pkgsniff</code> in front of the install command. It looks every name up first and installs only if they all pass:</p>
         <pre class="code"><span class="p">$</span> pkgsniff pip install reqeusts six
 <span class="c">pkgsniff: checked 2 pypi packages in 233 ms</span>
@@ -283,13 +283,13 @@ Blocked.</pre>
       <h3>Who coined the term slopsquatting?</h3>
       <p>Seth Larson, the Python Software Foundation's Security Developer-in-Residence, in April 2025. It joins "AI slop" and "typosquatting".</p>
       <h3>Is slopsquatting only a Python problem?</h3>
-      <p>No. Any registry where anyone can publish a package is open to it: npm, PyPI, crates.io, RubyGems and others. pkgsniff covers npm, PyPI, crates.io and Maven Central.</p>
+      <p>No. Any registry where anyone can publish a package is open to it: npm, PyPI, crates.io, RubyGems and others. pkgsniff covers npm, PyPI, crates.io, Maven Central and RubyGems.</p>
       <h3>Does a lockfile protect me from slopsquatting?</h3>
       <p>Only for packages that are already locked. The attack happens when a new package is added, and a lockfile doesn't check that. pkgsniff checks the new name before it is added, and <code>pkgsniff audit</code> checks the lockfile for known malware.</p>
       <h3>Can't I just tell the AI to double-check its packages?</h3>
       <p>It helps, but an agent can still forget, or run the install anyway. A hook that blocks the install command is enforced every time. <code>pkgsniff init</code> adds one for Claude Code.</p>
       <h3>Does pkgsniff send my code anywhere?</h3>
-      <p>No. It sends package names to the public registry (npm, PyPI, crates.io or Maven Central) and to OSV.dev. Your code stays on your machine.</p>
+      <p>No. It sends package names to the public registry (npm, PyPI, crates.io, Maven Central or RubyGems) and to OSV.dev. Your code stays on your machine.</p>
       <h3>Is pkgsniff free?</h3>
       <p>Yes. It is open source under the MIT license: <code>npm install -g pkgsniff</code>.</p>
 
@@ -301,7 +301,7 @@ Blocked.</pre>
 <span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 23 December 2026 · pkgsniff 0.3.1</p>
+        <p class="doc-meta">Updated 30 December 2026 · pkgsniff 0.4.0</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">
@@ -314,7 +314,7 @@ Blocked.</pre>
         <a class="card" href="../github-action/"><h3>GitHub Action</h3><p>Block hallucinated, typosquatted and malicious packages in pull requests.</p></a>
         <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
         <a class="card" href="../compare/"><h3>How it compares</h3><p>pkgsniff vs npm audit, Dependabot, Socket and Snyk.</p></a>
-        <a class="card" href="../checks/"><h3>All 21 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+        <a class="card" href="../checks/"><h3>All 22 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
         </div>
       </nav>
     </div>
@@ -332,7 +332,7 @@ Blocked.</pre>
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
         <a href="../check-package-before-install/">Check a package</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
         <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
         <a href="../llms.txt">llms.txt</a>

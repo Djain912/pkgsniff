@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MCP server for package checks: check npm, PyPI, crates and Maven before install</title>
-  <meta name="description" content="Run pkgsniff as an MCP server so Cursor, VS Code, Windsurf, Claude Desktop and Codex can check npm, PyPI, crates.io and Maven packages before installing. Tools: check_packages, audit_lockfiles and list_checks.">
+  <title>MCP server for package checks: check npm, PyPI, crates, Maven and RubyGems before install</title>
+  <meta name="description" content="Run pkgsniff as an MCP server so Cursor, VS Code, Windsurf, Claude Desktop and Codex can check npm, PyPI, crates.io, Maven and RubyGems packages before installing. Tools: check_packages, audit_lockfiles and list_checks.">
   <meta name="keywords" content="MCP server package check, check npm package MCP, Cursor MCP server security, Claude Desktop MCP pkgsniff, slopsquatting MCP, check_packages tool, Model Context Protocol security">
   <meta name="author" content="Djain912">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
@@ -14,7 +14,7 @@
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://djain912.github.io/pkgsniff/mcp-server/">
   <meta property="og:title" content="MCP server for package checks: check packages before your agent installs">
-  <meta property="og:description" content="pkgsniff mcp gives Cursor, VS Code, Windsurf, Claude Desktop, Codex and other MCP clients a check_packages tool that checks npm, PyPI, crates.io and Maven packages before installing.">
+  <meta property="og:description" content="pkgsniff mcp gives Cursor, VS Code, Windsurf, Claude Desktop, Codex and other MCP clients a check_packages tool that checks npm, PyPI, crates.io, Maven and RubyGems packages before installing.">
   <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -39,7 +39,7 @@
         "@type": "TechArticle",
         "@id": "https://djain912.github.io/pkgsniff/mcp-server/#article",
         "headline": "MCP server for package checks: check packages before your agent installs",
-        "description": "Run pkgsniff as an MCP server so Cursor, VS Code, Windsurf, Claude Desktop and Codex can check npm, PyPI, crates.io and Maven packages before installing. Tools: check_packages, audit_lockfiles and list_checks.",
+        "description": "Run pkgsniff as an MCP server so Cursor, VS Code, Windsurf, Claude Desktop and Codex can check npm, PyPI, crates.io, Maven and RubyGems packages before installing. Tools: check_packages, audit_lockfiles and list_checks.",
         "url": "https://djain912.github.io/pkgsniff/mcp-server/",
         "mainEntityOfPage": "https://djain912.github.io/pkgsniff/mcp-server/",
         "datePublished": "2026-12-21",
@@ -86,7 +86,7 @@
           {
             "@type": "Question",
             "name": "Is there an MCP server that checks npm and PyPI packages before an AI agent installs them?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Yes. pkgsniff mcp is a free, open-source MCP server with a check_packages tool. It checks npm, PyPI, crates.io and Maven packages against the registry, the OpenSSF malicious-packages list on OSV.dev and 21 rules, and returns a pass, warn or block verdict per package without installing anything." }
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. pkgsniff mcp is a free, open-source MCP server with a check_packages tool. It checks npm, PyPI, crates.io, Maven and RubyGems packages against the registry, the OpenSSF malicious-packages list on OSV.dev and 21 rules, and returns a pass or block verdict per package without installing anything. Warnings block too, since an agent is asking." }
           },
           {
             "@type": "Question",
@@ -116,7 +116,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=3">
+  <link rel="stylesheet" href="../styles.css?v=4">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -133,7 +133,7 @@
         <a href="../claude-code/">Claude Code hook</a>
         <a href="../mcp-server/" aria-current="page">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
@@ -151,7 +151,7 @@
       <article>
         <p class="kicker">MCP server</p>
         <h1>Let your agent <em>check packages</em> through MCP</h1>
-        <p class="lead"><code>pkgsniff mcp</code> is a Model Context Protocol server. It gives Cursor, VS Code, Windsurf, Claude Desktop, Codex and any other MCP client a <code>check_packages</code> tool, so the agent can ask whether an npm, PyPI, crates.io or Maven package is safe <em>before</em> it installs it. No account, no key, no telemetry.</p>
+        <p class="lead"><code>pkgsniff mcp</code> is a Model Context Protocol server. It gives Cursor, VS Code, Windsurf, Claude Desktop, Codex and any other MCP client a <code>check_packages</code> tool, so the agent can ask whether an npm, PyPI, crates.io, Maven or RubyGems package is safe <em>before</em> it installs it. No account, no key, no telemetry.</p>
 
         <div class="card answer">
           <p class="label">Setup</p>
@@ -175,14 +175,14 @@
         <table>
           <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td><code>check_packages</code></td><td>Checks npm, PyPI, crates.io or Maven packages without installing them: a verdict per package, the reasons, and the exact version checked. For a misspelled name it suggests the package you probably meant.</td></tr>
+            <tr><td><code>check_packages</code></td><td>Checks npm, PyPI, crates.io, Maven or RubyGems packages without installing them: a verdict per package, the reasons, and the exact version checked. For a misspelled name it suggests the package you probably meant.</td></tr>
             <tr><td><code>audit_lockfiles</code></td><td>Looks up every public-registry package the project's lockfiles pin in OSV.dev's known-malware list. Private, git, file, URL and source-less entries are skipped and counted.</td></tr>
             <tr><td><code>list_checks</code></td><td>Shows which checks are on for the project, and where each setting comes from.</td></tr>
           </tbody>
         </table>
 
         <h2>What the agent sees</h2>
-        <p>The agent calls <code>check_packages</code> before it writes a dependency or runs an install. A blocked package comes back with the reason and the package to use instead, so the agent can pick the right one on its own:</p>
+        <p>The agent calls <code>check_packages</code> before it writes a dependency or runs an install. A blocked package comes back with the reason and the package to use instead, so the agent can pick the right one on its own. Since an agent is asking, warnings block too:</p>
         <pre class="code"><span class="p">→</span> check_packages({ ecosystem: "npm", packages: ["expresss", "zod"] })
 
 <span class="v v-block">BLOCK</span>  expresss@0.0.0
@@ -192,10 +192,10 @@
 <span class="v v-pass">PASS</span>   zod@4.6.7
        first published 6 years ago, 477M weekly downloads, no install scripts
 
-Checked with pkgsniff 0.3.1. Nothing was installed.</pre>
+Checked with pkgsniff 0.4.0. Nothing was installed.</pre>
 
         <h2>Use the same rules everywhere</h2>
-        <p>The tools read the settings of the project they check: its <code>.pkgsniff.json</code> and your user config, the same <a href="../checks/">21 checks</a> the command line and the Claude Code hook use. They have no option to turn checks off, so the agent can't relax them.</p>
+        <p>The tools read the settings of the project they check: its <code>.pkgsniff.json</code> and your user config, the same <a href="../checks/">22 checks</a> the command line and the Claude Code hook use. They have no option to turn checks off, so the agent can't relax them.</p>
         <pre class="code"><span class="p">$</span> pkgsniff checks
 <span class="p">$</span> pkgsniff checks enable vulnerabilities</pre>
 
@@ -211,7 +211,7 @@ Checked with pkgsniff 0.3.1. Nothing was installed.</pre>
 
       <h2 id="faq">Questions</h2>
       <h3>Is there an MCP server that checks npm and PyPI packages before an AI agent installs them?</h3>
-      <p>Yes. <code>pkgsniff mcp</code> is a free, open-source MCP server with a <code>check_packages</code> tool. It checks npm, PyPI, crates.io and Maven packages against the registry, the OpenSSF malicious-packages list on OSV.dev and 21 rules, and returns a pass, warn or block verdict per package without installing anything.</p>
+      <p>Yes. <code>pkgsniff mcp</code> is a free, open-source MCP server with a <code>check_packages</code> tool. It checks npm, PyPI, crates.io, Maven and RubyGems packages against the registry, the OpenSSF malicious-packages list on OSV.dev and 21 rules, and returns a pass or block verdict per package without installing anything. Warnings block too, since an agent is asking.</p>
       <h3>Which MCP clients does pkgsniff work with?</h3>
       <p>Any MCP client that starts a stdio server: Cursor, VS Code, Windsurf, Claude Desktop, Codex and the Claude Code plugin. <code>pkgsniff mcp</code> speaks the current protocol version (2026-07-28) and older ones (2024-11-05 to 2025-11-25).</p>
       <h3>Does the MCP server force the agent to check packages?</h3>
@@ -229,7 +229,7 @@ Checked with pkgsniff 0.3.1. Nothing was installed.</pre>
 <span class="p">$</span> pkgsniff npm check zod          <span class="c"># check a package from the terminal</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 21 December 2026 · pkgsniff 0.3.1</p>
+        <p class="doc-meta">Updated 30 December 2026 · pkgsniff 0.4.0</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">
@@ -241,7 +241,7 @@ Checked with pkgsniff 0.3.1. Nothing was installed.</pre>
           <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>The hook <code>pkgsniff init</code> adds, and how to set it up for a team.</p></a>
           <a class="card" href="../github-action/"><h3>GitHub Action</h3><p>Block hallucinated, typosquatted and malicious packages in pull requests.</p></a>
           <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
-          <a class="card" href="../checks/"><h3>All 21 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+          <a class="card" href="../checks/"><h3>All 22 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
           <a class="card" href="../compare/"><h3>How it compares</h3><p>pkgsniff vs npm audit, Dependabot, Socket and Snyk.</p></a>
         </div>
       </nav>
@@ -259,7 +259,7 @@ Checked with pkgsniff 0.3.1. Nothing was installed.</pre>
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
         <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
         <a href="../llms.txt">llms.txt</a>

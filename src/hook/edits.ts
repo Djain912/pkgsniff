@@ -5,12 +5,16 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { GuardResult } from '../guard.js';
-import type { CheckId, Client, PackageRequest } from '../types.js';
+import { allowHint } from '../report.js';
+import { parseToml, tableAt } from '../toml.js';
+import type { CheckId, Client, PackageRequest, Policy } from '../types.js';
 import { addedArtifacts, artifactsIn, buildFileKind, type BuildFileKind, type Declared } from './build-files.js';
 import type { HookOutcome } from './claude.js';
-import { hookChecks } from './hook-config.js';
+import { hookChecks, readableConfig } from './hook-config.js';
 import { addedDependencies, manifestKind, sourcesAdded, type ManifestDependency, type ManifestKind } from './manifests.js';
-import { ASK_THE_USER, CLAUDE_SETTINGS, SETTINGS_FILE } from './prefilter.js';
+import { RUNS_HOOK } from './agents.js';
+import { AGENT_SETTINGS, ASK_THE_USER, filePath, MCP_CONFIG, SETTINGS_FILE } from './prefilter.js';
+import { envNameProblem } from './raw-installs.js';
 
 interface TextEdit {
   old_string?: unknown;
@@ -80,13 +84,15 @@ export function blockMessage(file: string, kind: BuildFileKind, result: GuardRes
   ];
   for (const r of blocked) {
     lines.push(r.request.raw);
-    for (const f of r.findings.filter((x) => x.severity === 'block')) lines.push(`  x ${f.message}`);
+    for (const f of r.findings.filter((x) => x.severity !== 'info')) lines.push(`  ${f.severity === 'block' ? 'x' : '!'} ${f.message}`);
     lines.push('');
   }
   lines.push(
     `Fix the coordinates, or choose a well-known alternative you are sure exists; don't add it another way. ` +
       `"pkgsniff ${tool} add <groupId:artifactId>" checks an artifact and prints what to add, with the version to use.`,
   );
+  const hint = allowHint(result);
+  if (hint) lines.push(hint);
   return lines.join('\n');
 }
 
@@ -100,21 +106,33 @@ export interface EditHookDeps {
   privateGroups: string[];
 }
 
+/**
+ * The policy for dependencies an agent's edit adds. The agent chose them, so it is agent mode: warnings
+ * block. A config file that can't be read leaves the defaults rather than letting the edit through.
+ * Cooldown is left out: the package manager installs the newest matching version however new, and a
+ * build file's version is the one the agent wrote. `cooldown` keeps it, where pkgsniff picks the version.
+ */
+export async function editPolicy(cwd: string, cooldown = false): Promise<Policy> {
+  const { policyFor } = await import('../setup.js');
+  const config = readableConfig(cwd);
+  const policy: Policy = config
+    ? policyFor({ strict: false, relaxed: false, agent: 'Claude Code' }, config)
+    : { ...(await import('../checks.js')).DEFAULT_POLICY, agent: 'Claude Code' };
+  const checks = new Set(policy.checks);
+  if (!cooldown) checks.delete('cooldown');
+  return { ...policy, checks };
+}
+
 const defaultDeps: EditHookDeps = {
   read: (file) => readFileSync(file, 'utf8'),
   // Loaded only when an edit adds an artifact: most build-file edits don't, and they stay fast.
   async check(requests, cwd) {
-    const [{ createMavenAdapter }, { configFor, lookupContext, policyFor }, { checkPackages }] = await Promise.all([
+    const [{ createMavenAdapter }, { lookupContext }, { checkPackages }] = await Promise.all([
       import('../adapters/maven.js'),
       import('../setup.js'),
       import('../guard.js'),
     ]);
-    let policy;
-    try {
-      policy = policyFor({ strict: false, relaxed: false }, configFor(cwd, { enable: [], disable: [], deep: false }));
-    } catch {
-      policy = (await import('../checks.js')).DEFAULT_POLICY;
-    }
+    const policy = await editPolicy(cwd);
     return checkPackages(createMavenAdapter(cwd), requests, lookupContext('maven', policy, { cwd }));
   },
   privateGroups: privateGroups(),
@@ -151,7 +169,7 @@ function manifestAdded<T>(event: EditEvent, read: (file: string) => string, adde
 export const dependenciesAdded = (event: EditEvent, read: (file: string) => string): ManifestDependency[] =>
   manifestAdded(event, read, addedDependencies);
 
-const CHECK_CLIENT: Record<ManifestDependency['ecosystem'], Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo' };
+const CHECK_CLIENT: Record<ManifestDependency['ecosystem'], Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', rubygems: 'gem' };
 
 export interface ManifestHookDeps {
   read(file: string): string;
@@ -164,19 +182,8 @@ const manifestDeps: ManifestHookDeps = {
   checks: hookChecks,
   // Loaded only when an edit adds a dependency.
   async check(client, raws, cwd) {
-    const [{ adapterFor, configFor, lookupContext, policyFor }, { checkPackages }] = await Promise.all([
-      import('../setup.js'),
-      import('../guard.js'),
-    ]);
-    let policy;
-    try {
-      policy = policyFor({ strict: false, relaxed: false }, configFor(cwd, { enable: [], disable: [], deep: false }));
-    } catch {
-      policy = (await import('../checks.js')).DEFAULT_POLICY;
-    }
-    // The package manager will install the newest matching version, however new: check that one.
-    const checks = new Set(policy.checks);
-    checks.delete('cooldown');
+    const [{ adapterFor, lookupContext }, { checkPackages }] = await Promise.all([import('../setup.js'), import('../guard.js')]);
+    const policy = await editPolicy(cwd);
     const adapter = await adapterFor(client, cwd);
     const requests: PackageRequest[] = [];
     for (const raw of raws) {
@@ -186,7 +193,7 @@ const manifestDeps: ManifestHookDeps = {
         // a spec pkgsniff can't read is left to the package manager
       }
     }
-    return checkPackages(adapter, requests, lookupContext(adapter.ecosystem, { ...policy, checks }, { cwd }));
+    return checkPackages(adapter, requests, lookupContext(adapter.ecosystem, policy, { cwd }));
   },
 };
 
@@ -224,7 +231,7 @@ export async function decideManifestEdit(event: EditEvent, deps: ManifestHookDep
   ];
   for (const { report } of blocked) {
     lines.push(report.request.raw);
-    for (const f of report.findings.filter((x) => x.severity === 'block')) lines.push(`  x ${f.message}`);
+    for (const f of report.findings.filter((x) => x.severity !== 'info')) lines.push(`  ${f.severity === 'block' ? 'x' : '!'} ${f.message}`);
     lines.push('');
   }
   const client = CHECK_CLIENT[blocked[0]!.ecosystem];
@@ -232,6 +239,7 @@ export async function decideManifestEdit(event: EditEvent, deps: ManifestHookDep
     "Choose a well-known alternative you are sure exists, or ask the user; don't add it another way. " +
       `"pkgsniff ${client} check <package>" checks a package without installing it.`,
   );
+  lines.push(...results.map(({ result }) => allowHint(result)).filter((h): h is string => h !== undefined));
   return { exitCode: 2, stderr: lines.join('\n') };
 }
 
@@ -264,16 +272,98 @@ function hookProtections(text: string): Set<string> {
   return out;
 }
 
-/** Blocks an edit to Claude Code's settings that takes away anything that keeps the pkgsniff hook running. */
-function decideClaudeSettingsEdit(event: EditEvent, file: string, read: (file: string) => string): HookOutcome {
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * What keeps the pkgsniff hook running in another agent's hook file: each entry that runs it, whole
+ * and under the same event and matcher (so its timeout, fail-closed setting and event stay), and the
+ * agent's hooks not turned off (Copilot's disableAllHooks, Gemini CLI's hooksConfig, OpenCode's
+ * "-pkgsniff", Codex's features.hooks). A hook script or plugin is kept whole: the agent doesn't change those.
+ */
+function agentHookProtections(text: string, file: string): Set<string> {
+  const out = new Set<string>();
+  if (file.endsWith('.toml')) {
+    for (const line of text.split(/\r?\n/)) if (RUNS_HOOK.test(line)) out.add(`line ${line.trim()}`);
+    let off: boolean;
+    try {
+      const features = tableAt(parseToml(text), 'features');
+      off = features?.hooks === false || features?.codex_hooks === false;
+    } catch {
+      off = /\b(?:codex_)?hooks["']?\s*=\s*false\b/.test(text);
+    }
+    if (!off) out.add('hooks on');
+    return out;
+  }
+  let doc: unknown;
+  try {
+    // A settings file that doesn't exist yet has every hook on.
+    doc = /\.jsonc?$/i.test(file) ? (text.trim() === '' ? {} : JSON.parse(text.replace(/^\uFEFF/, ''))) : undefined;
+  } catch {
+    doc = undefined;
+  }
+  if (!isRecord(doc)) return out.add(text);
+  const walk = (v: unknown, at: string, matcher: unknown): void => {
+    if (Array.isArray(v)) for (const x of v) walk(x, at, matcher);
+    else if (isRecord(v)) {
+      const m = 'matcher' in v ? v.matcher : matcher;
+      if (Object.values(v).some((x) => typeof x === 'string' && RUNS_HOOK.test(x))) out.add(`hook ${at} ${String(m)} ${JSON.stringify(v)}`);
+      for (const [k, x] of Object.entries(v)) walk(x, `${at}/${k}`, m);
+    }
+  };
+  walk(doc, '', undefined);
+  const settings = doc as { disableAllHooks?: unknown; hooksConfig?: { enabled?: unknown; disabled?: unknown } };
+  const disabled = Array.isArray(settings.hooksConfig?.disabled) && settings.hooksConfig.disabled.some((d) => typeof d === 'string' && /pkgsniff/i.test(d));
+  if (settings.disableAllHooks !== true && settings.hooksConfig?.enabled !== false && !disabled && !JSON.stringify(doc).includes('"-pkgsniff"')) out.add('hooks on');
+  return out;
+}
+
+const AGENT_OF_FILE: Array<[RegExp, string]> = [
+  [/[\\/]\.claude[\\/]|^\.claude[\\/]/i, 'Claude Code'],
+  [/\.codex[\\/]/i, 'Codex'],
+  [/\.gemini[\\/]/i, 'Gemini CLI'],
+  [/\.github[\\/]/i, 'GitHub Copilot'],
+  [/\.cursor[\\/]/i, 'Cursor'],
+  [/\.devin[\\/]/i, 'Devin'],
+  [/\.windsurf[\\/]/i, 'Windsurf'],
+  [/\.clinerules[\\/]|cline[\\/]hooks/i, 'Cline'],
+  [/opencode/i, 'OpenCode'],
+];
+
+/** Blocks an edit to an agent's settings or hook file that takes away anything that keeps the pkgsniff hook running. */
+/** The variables a settings file sets for every command and hook (Claude Code's "env"), as name=value. */
+function settingsEnv(text: string): Set<string> {
+  try {
+    const doc: unknown = text.trim() === '' ? {} : JSON.parse(text.replace(/^\uFEFF/, ''));
+    return new Set(isRecord(doc) && isRecord(doc.env) ? Object.entries(doc.env).map(([k, v]) => `${k}=${JSON.stringify(v)}`) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function decideAgentSettingsEdit(event: EditEvent, file: string, read: (file: string) => string): HookOutcome {
   const { before, after } = replay(event, read);
-  if (after === undefined) return { exitCode: 0, stderr: '' }; // Claude Code rejects the edit itself
-  const kept = hookProtections(after);
-  if ([...hookProtections(before)].every((p) => kept.has(p))) return { exitCode: 0, stderr: '' };
+  if (after === undefined) return { exitCode: 0, stderr: '' }; // the agent rejects the edit itself
+  // PKGSNIFF_DISABLE or npm_config_registry in "env" reaches the hook and every command, as on a command line.
+  const had = settingsEnv(before);
+  const loosening = [...settingsEnv(after)].filter((e) => !had.has(e)).map((e) => envNameProblem(e.slice(0, e.indexOf('=')))).find(Boolean);
+  if (loosening) return { exitCode: 2, stderr: `pkgsniff blocked this edit to ${path.basename(file)}: ${loosening}.\n\n${ASK_THE_USER}` };
+  const claude = /\.claude[\\/]settings(?:\.local)?\.json$/i.test(file);
+  const protections = claude ? hookProtections : agentHookProtections;
+  const kept = protections(after, file);
+  if ([...protections(before, file)].every((p) => kept.has(p))) return { exitCode: 0, stderr: '' };
+  const agent = AGENT_OF_FILE.find(([re]) => re.test(file))?.[1] ?? 'the agent';
   return {
     exitCode: 2,
-    stderr: `pkgsniff blocked this edit to ${path.basename(file)}: it turns off the pkgsniff hook in Claude Code's settings.\n\n${ASK_THE_USER}`,
+    stderr: `pkgsniff blocked this edit to ${path.basename(file)}: it turns off the pkgsniff hook in ${agent}'s settings.\n\n${ASK_THE_USER}`,
   };
+}
+
+/** Checks what an edit to an agent's config sets up to run later: MCP servers, hook commands, OpenCode plugins. */
+async function decideConfigEdit(event: EditEvent, file: string, read: (file: string) => string): Promise<HookOutcome> {
+  const { before, after } = replay(event, read);
+  if (after === undefined) return { exitCode: 0, stderr: '' };
+  const { decideLaunchEdit } = await import('./extensions.js');
+  return decideLaunchEdit(file, before, after, typeof event.cwd === 'string' ? event.cwd : path.dirname(file));
 }
 
 /** Blocks edits to pkgsniff's settings, and to the registry or index npm and pip install from. */
@@ -281,17 +371,24 @@ function decideSettingsEdit(event: EditEvent, file: string): HookOutcome {
   const input = event.tool_input ?? {};
   const edits = Array.isArray(input.edits) ? (input.edits as Array<TextEdit | null>).map((e) => e?.new_string) : [];
   const added = [input.content, input.new_string, ...edits].filter((t): t is string => typeof t === 'string').join('\n');
-  const packageManagerConfig = !/\.pkgsniff\.json$|[\\/]pkgsniff[\\/](?:config|trusted)\.json$/i.test(file);
+  const packageManagerConfig = !/\.pkgsniff\.json$|[\\/]pkgsniff[\\/](?:config|trusted|policy)\.json$/i.test(file);
   // Package-manager config holds other settings too; only where packages come from is pkgsniff's business.
-  if (packageManagerConfig && !/registry|index|replace-with|find-links|\[source/i.test(added)) return { exitCode: 0, stderr: '' };
+  // .gemrc's :sources: and "gem: --source x" (or -s x), Bundler's mirror.* and BUNDLE_MIRROR__*.
+  if (packageManagerConfig && !/registry|index|replace-with|find-links|source|mirror|(?:^|\s)-s\s/i.test(added)) return { exitCode: 0, stderr: '' };
   const what = packageManagerConfig ? 'it changes the registry packages are installed from' : "it changes pkgsniff's settings";
   return { exitCode: 2, stderr: `pkgsniff blocked this edit to ${path.basename(file)}: ${what}.\n\n${ASK_THE_USER}` };
 }
 
 export async function decideEdit(event: EditEvent, deps: EditHookDeps = defaultDeps): Promise<HookOutcome> {
-  const target = event.tool_input?.file_path;
+  const raw = event.tool_input?.file_path;
+  const target = typeof raw === 'string' ? filePath(raw) : raw;
   if (typeof target === 'string' && SETTINGS_FILE.test(target)) return decideSettingsEdit(event, target);
-  if (typeof target === 'string' && CLAUDE_SETTINGS.test(target)) return decideClaudeSettingsEdit(event, target, deps.read);
+  if (typeof target === 'string' && AGENT_SETTINGS.test(target)) {
+    const outcome = decideAgentSettingsEdit(event, target, deps.read);
+    // Hook scripts and OpenCode's plugin files are code, protected whole above; config files list what runs.
+    return outcome.exitCode === 2 || !/\.(?:jsonc?|toml)$/i.test(target) ? outcome : decideConfigEdit(event, target, deps.read);
+  }
+  if (typeof target === 'string' && MCP_CONFIG.test(target)) return decideConfigEdit(event, target, deps.read);
   if (typeof target === 'string' && !buildFileKind(target) && manifestKind(target)) return decideManifestEdit(event);
   const added = artifactsAdded(event, deps.read, deps.privateGroups);
   if (added.length === 0) return { exitCode: 0, stderr: '' };
@@ -299,8 +396,6 @@ export async function decideEdit(event: EditEvent, deps: EditHookDeps = defaultD
   const requests = added.map((d) => ({ raw: coordinate(d), name: `${d.group}:${d.artifact}`, range: d.version ?? '' }));
   const cwd = typeof event.cwd === 'string' ? event.cwd : path.dirname(file);
   const result = await deps.check(requests, cwd);
-  if (result.verdict !== 'block' || !result.reports.some((r) => r.findings.some((f) => f.severity === 'block'))) {
-    return { exitCode: 0, stderr: '' };
-  }
+  if (result.verdict !== 'block') return { exitCode: 0, stderr: '' };
   return { exitCode: 2, stderr: blockMessage(file, buildFileKind(file)!, result) };
 }

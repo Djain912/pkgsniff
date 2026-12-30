@@ -36,20 +36,24 @@ function dataDir() {
 const dir = path.join(dataDir(), `pkgsniff-${version}`);
 const cliIn = (folder) => path.join(folder, 'node_modules', 'pkgsniff', 'dist', 'cli.js');
 
-/** Runs npm with its output on stderr: stdout may be the MCP connection. */
-function npm(args, cwd) {
+/** Runs npm with its output on stderr: stdout may be the MCP connection. Stopped after `timeout` ms. */
+function npm(args, cwd, timeout) {
   // npm's own script next to this Node, so no shell is needed (npm.cmd can't be started without one on Windows).
   const bin = path.dirname(process.execPath);
   const script = [path.join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js'), path.join(bin, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find(
     (p) => existsSync(p),
   );
-  const options = { cwd, stdio: ['ignore', 2, 2], env: process.env };
+  const options = { cwd, stdio: ['ignore', 2, 2], env: process.env, timeout };
   if (script) return spawnSync(process.execPath, [script, ...args], options);
   return spawnSync('npm', args, { ...options, shell: process.platform === 'win32' });
 }
 
-/** Installs pkgsniff@<version> once. Two sessions starting at once each install to their own folder; the first to finish wins. */
-function ensureInstalled() {
+/**
+ * Installs pkgsniff@<version> once. Two sessions starting at once each install to their own folder; the first to finish wins.
+ * `quick` (a hook call) gives up after 25 s, without npm's retries, so the install and then the check fit in the
+ * hook's 60 s: Claude Code runs the command when a hook runs out of time.
+ */
+function ensureInstalled(quick = false) {
   if (existsSync(cliIn(dir))) return true;
   const tmp = `${dir}.tmp-${process.pid}`;
   rmSync(tmp, { recursive: true, force: true });
@@ -57,7 +61,8 @@ function ensureInstalled() {
   writeFileSync(path.join(tmp, 'package.json'), '{ "private": true }\n');
   say(`installing pkgsniff ${version} from npm (once)...`);
   // pkgsniff and its one dependency run no install scripts.
-  const result = npm(['install', `pkgsniff@${version}`, '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--loglevel=error'], tmp);
+  const flags = ['--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--loglevel=error', ...(quick ? ['--fetch-retries=0'] : [])];
+  const result = npm(['install', `pkgsniff@${version}`, ...flags], tmp, quick ? 25_000 : 100_000);
   if (result.status === 0 && existsSync(cliIn(tmp))) {
     try {
       renameSync(tmp, dir);
@@ -79,6 +84,28 @@ if (args[0] === '--plugin-setup') {
     process.exit(1);
   }
   process.exit(0);
+}
+
+if (args[0] === 'hook' && !override) {
+  let installed;
+  try {
+    installed = ensureInstalled(true);
+  } catch (err) {
+    say(`could not install pkgsniff ${version}: ${err instanceof Error ? err.message : err}`);
+    installed = false;
+  }
+  if (!installed) {
+    // Fail closed, as pkgsniff does: what it would check can't be checked, so it doesn't run.
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const { mightInstall } = await import('./might-install.mjs');
+    if (!mightInstall(Buffer.concat(chunks).toString('utf8'))) process.exit(0);
+    say(
+      `could not install pkgsniff ${version} from npm, so this can't be checked and is blocked. ` +
+        'It is tried again on the next command. If it keeps failing, ask the user to check the network and npm settings.',
+    );
+    process.exit(2);
+  }
 }
 
 if (!override && !ensureInstalled()) {

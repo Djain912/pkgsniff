@@ -11,6 +11,7 @@ export interface Project {
 const NPM_MARKERS = ['package.json'];
 const PYTHON_MARKERS = ['pyproject.toml', 'requirements.txt', 'setup.py', 'setup.cfg', 'Pipfile', 'uv.lock', 'poetry.lock'];
 const RUST_MARKERS = ['Cargo.toml'];
+const RUBY_MARKERS = ['Gemfile', 'gems.rb'];
 const MAVEN_MARKERS = ['pom.xml'];
 const GRADLE_MARKERS = ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'];
 
@@ -98,6 +99,7 @@ export function detectProjects(cwd: string): Project[] {
     if (NPM_MARKERS.some((f) => has(dir, f))) found.push({ ecosystem: 'npm', client: npmClient(above) });
     if (PYTHON_MARKERS.some((f) => has(dir, f))) found.push({ ecosystem: 'pypi', client: pythonClient(above) });
     if (RUST_MARKERS.some((f) => has(dir, f))) found.push({ ecosystem: 'crates', client: 'cargo' });
+    if (RUBY_MARKERS.some((f) => has(dir, f))) found.push({ ecosystem: 'rubygems', client: 'bundle' });
     if (GRADLE_MARKERS.some((f) => has(dir, f))) found.push({ ecosystem: 'maven', client: 'gradle' });
     else if (MAVEN_MARKERS.some((f) => has(dir, f))) found.push({ ecosystem: 'maven', client: 'maven' });
     if (found.length > 0) return found;

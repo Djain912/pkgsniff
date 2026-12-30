@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>pkgsniff: block hallucinated and malicious packages for AI agents</title>
-  <meta name="description" content="Free open-source CLI that checks npm, PyPI, crates.io and Maven packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.">
-  <meta name="keywords" content="pkgsniff, slopsquatting, package hallucination, AI agent security, Claude Code hook, Cursor, Codex, typosquatting, supply chain security, npm malware, PyPI malware, crates.io, Maven Central, dependency confusion, OSV.dev">
+  <meta name="description" content="Free open-source CLI that checks npm, PyPI, crates.io, Maven and RubyGems packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.">
+  <meta name="keywords" content="pkgsniff, slopsquatting, package hallucination, AI agent security, Claude Code hook, Cursor, Codex, typosquatting, supply chain security, npm malware, PyPI malware, crates.io, Maven Central, RubyGems, dependency confusion, OSV.dev">
   <meta name="author" content="Djain912">
   <meta name="application-name" content="pkgsniff">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -15,7 +15,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://djain912.github.io/pkgsniff/">
   <meta property="og:title" content="pkgsniff: sniff out bad packages before your AI agent installs them">
-  <meta property="og:description" content="Checks every npm, PyPI, crates.io and Maven package before it installs. Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases, then installs the exact version it checked.">
+  <meta property="og:description" content="Checks every npm, PyPI, crates.io, Maven and RubyGems package before it installs. Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases, then installs the exact version it checked.">
   <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
   <meta property="og:video:height" content="1080">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="pkgsniff: sniff out bad packages before your AI agent installs them">
-  <meta name="twitter:description" content="Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases on npm, PyPI, crates.io and Maven Central.">
+  <meta name="twitter:description" content="Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases on npm, PyPI, crates.io, Maven Central and RubyGems.">
   <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta name="twitter:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
   <meta name="theme-color" content="#0B100E">
@@ -68,14 +68,14 @@
         "@id": "https://djain912.github.io/pkgsniff/#software",
         "name": "pkgsniff",
         "alternateName": ["pkg sniff", "pkgsniff CLI"],
-        "description": "Command-line tool that checks npm, PyPI, crates.io and Maven Central packages before they are installed, and blocks hallucinated names, typosquats, brand-new uploads, risky install scripts, known malware and hijacked releases. Includes a Claude Code hook so AI coding agents can't skip the check.",
+        "description": "Command-line tool that checks npm, PyPI, crates.io, Maven Central and RubyGems packages before they are installed, and blocks hallucinated names, typosquats, brand-new uploads, risky install scripts, known malware and hijacked releases. Includes a Claude Code hook so AI coding agents can't skip the check.",
         "url": "https://djain912.github.io/pkgsniff/",
         "downloadUrl": "https://www.npmjs.com/package/pkgsniff",
         "installUrl": "https://www.npmjs.com/package/pkgsniff",
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "Security tool",
         "operatingSystem": "Windows, macOS, Linux",
-        "softwareVersion": "0.3.1",
+        "softwareVersion": "0.4.0",
         "softwareRequirements": "Node.js 20.3 or newer",
         "datePublished": "2026-12-07",
         "dateModified": "2026-12-21",
@@ -86,7 +86,7 @@
         },
         "image": "https://djain912.github.io/pkgsniff/assets/icon-512.png",
         "screenshot": "https://djain912.github.io/pkgsniff/assets/poster.jpg",
-        "keywords": "slopsquatting, package hallucination, typosquatting, AI agent security, Claude Code hook, supply chain security, npm, PyPI, crates.io, Maven Central",
+        "keywords": "slopsquatting, package hallucination, typosquatting, AI agent security, Claude Code hook, supply chain security, npm, PyPI, crates.io, Maven Central, RubyGems",
         "license": "https://opensource.org/licenses/MIT",
         "isAccessibleForFree": true,
         "offers": {
@@ -138,7 +138,7 @@
         "@type": "VideoObject",
         "@id": "https://djain912.github.io/pkgsniff/#video",
         "name": "pkgsniff in 32 seconds",
-        "description": "pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, cv2 (a Python import name; the package is opencv-python), a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 21 checks, the Claude Code hook, and the four ways to use it: the CLI, a Claude Code plugin, an MCP server for Cursor, VS Code and Claude Desktop, and a GitHub Action.",
+        "description": "pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, cv2 (a Python import name; the package is opencv-python), a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 22 checks, the Claude Code hook, and the four ways to use it: the CLI, a Claude Code plugin, an MCP server for Cursor, VS Code and Claude Desktop, and a GitHub Action.",
         "thumbnailUrl": [
           "https://djain912.github.io/pkgsniff/assets/poster.jpg",
           "https://djain912.github.io/pkgsniff/assets/og-image.jpg"
@@ -192,7 +192,7 @@
         "@id": "https://djain912.github.io/pkgsniff/#webpage",
         "url": "https://djain912.github.io/pkgsniff/",
         "name": "pkgsniff: block hallucinated and malicious packages for AI agents",
-        "description": "Free open-source CLI that checks npm, PyPI, crates.io and Maven packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.",
+        "description": "Free open-source CLI that checks npm, PyPI, crates.io, Maven and RubyGems packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.",
         "inLanguage": "en",
         "isPartOf": {
           "@id": "https://djain912.github.io/pkgsniff/#website"
@@ -241,7 +241,7 @@
             "name": "Which package managers are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too, and so are starters run with npm create, pnpm create, yarn create and bun create."
+              "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central; gem and bundle for RubyGems. One-off tools run with npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too, and so are starters run with npm create, pnpm create, yarn create and bun create."
             }
           },
           {
@@ -257,7 +257,7 @@
             "name": "What happens when pkgsniff blocks a package I need?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install unless you pass --strict. If a check doesn't suit your project, turn it off: pkgsniff checks disable <check>, or --disable <check> for one run. Only existence is always on."
+              "text": "Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install, unless you pass --strict or an AI agent is installing. If you have looked at a blocked package and want it anyway, pkgsniff checks allow npm:<package> <check> turns that check off for that package alone, and the report prints the exact command when the package can be allowed. If a check doesn't suit your project, turn it off: pkgsniff checks disable <check>, or --disable <check> for one run. Only existence is always on."
             }
           },
           {
@@ -281,7 +281,7 @@
             "name": "Is there a GitHub Action to block malicious or hallucinated dependencies in pull requests?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Add a workflow step with uses: Djain912/pkgsniff@v0.3.1. The Action checks every package a pull request adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it. It is listed on GitHub Marketplace."
+              "text": "Yes. Add a workflow step with uses: Djain912/pkgsniff@v0.4.0. The Action checks every package a pull request adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, Gemfile, pom.xml or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it. It is listed on GitHub Marketplace."
             }
           },
           {
@@ -289,7 +289,7 @@
             "name": "Is there an MCP server for Cursor, VS Code or Claude Desktop?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. pkgsniff mcp is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools check_packages, audit_lockfiles and list_checks, so the agent can check npm, PyPI, crates.io or Maven packages before installing them. Add it to the client config as {\"mcpServers\":{\"pkgsniff\":{\"command\":\"npx\",\"args\":[\"-y\",\"pkgsniff\",\"mcp\"]}}}."
+              "text": "Yes. pkgsniff mcp is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools check_packages, audit_lockfiles and list_checks, so the agent can check npm, PyPI, crates.io, Maven or RubyGems packages before installing them. Add it to the client config as {\"mcpServers\":{\"pkgsniff\":{\"command\":\"npx\",\"args\":[\"-y\",\"pkgsniff\",\"mcp\"]}}}."
             }
           }
         ]
@@ -300,7 +300,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -336,7 +336,7 @@
     <section class="hero">
       <div class="wrap hero-inner">
         <div>
-          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Open-source CLI · <span data-version>v0.3.1</span> on npm</p>
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Open-source CLI · <span data-version>v0.4.0</span> on npm</p>
           <h1>Sniff out <em>bad packages</em> before your AI agent installs them.</h1>
           <p class="lede">AI coding agents sometimes ask for packages that don't exist, and attackers register those names with malware inside. <strong>pkgsniff checks every package against its registry first</strong>, blocks the ones that shouldn't be installed, and installs the <strong>exact version it checked</strong>.</p>
           <div class="copybox">
@@ -352,7 +352,7 @@
             </a>
             <a class="btn btn-ghost" href="#catches">See what it catches</a>
           </div>
-          <p class="hero-meta"><span>npm · PyPI · crates.io · Maven&nbsp;Central</span><span>MIT</span><span>no telemetry</span></p>
+          <p class="hero-meta"><span>npm · PyPI · crates.io · Maven&nbsp;Central · RubyGems</span><span>MIT</span><span>no telemetry</span></p>
         </div>
 
         <div>
@@ -377,9 +377,9 @@
     <!-- Numbers -->
     <div class="strip">
       <div class="wrap strip-inner">
-        <div class="stat"><b>4</b><span>registries</span></div>
-        <div class="stat"><b>11</b><span>package managers</span></div>
-        <div class="stat"><b>21</b><span>checks, 17 on by default</span></div>
+        <div class="stat"><b>5</b><span>registries</span></div>
+        <div class="stat"><b>13</b><span>package managers</span></div>
+        <div class="stat"><b>22</b><span>checks, 18 on by default</span></div>
         <div class="stat"><b>0.2<small>s</small></b><span>per check, from cache</span></div>
         <div class="stat"><b>0</b><span>telemetry</span></div>
       </div>
@@ -442,7 +442,7 @@
           <article class="card step reveal">
             <span class="n">3</span>
             <h3>Pass installs. Block stops.</h3>
-            <p>If everything passes, it runs your package manager pinned to the version it checked. If anything blocks, nothing is installed and it tells you why.</p>
+            <p>If everything passes, it runs your package manager pinned to the version it checked. If anything blocks, nothing is installed and it tells you why. When an AI agent is installing, warnings block too.</p>
             <div class="verdicts">
               <span><b class="v v-pass">PASS</b> installs</span>
               <span><b class="v v-warn">WARN</b> installs, says why</span>
@@ -497,7 +497,7 @@
       <div class="wrap">
         <div class="section-head reveal">
           <p class="kicker">The checks</p>
-          <h2 id="checks-title">21 checks. <em>You choose</em> which run.</h2>
+          <h2 id="checks-title">22 checks. <em>You choose</em> which run.</h2>
           <p>17 are on by default. Each one is cheap, since most read data the registry lookup already returned. Turn any of them on or off for a project, for all your projects, or for one run.</p>
         </div>
 
@@ -552,10 +552,11 @@
               </ul>
             </article>
             <article class="card check-group reveal">
-              <h3>Claude Code hook <span>3</span></h3>
+              <h3>Agent hooks <span>3</span></h3>
               <ul class="check-list">
                 <li><code>hook-run-tools</code><span class="pill on">on</span><span class="sum"><code>npx</code>, <code>uvx</code>, <code>pipx</code> and friends must go through pkgsniff.</span></li>
                 <li><code>hook-manifest-edits</code><span class="pill on">on</span><span class="sum">Checks dependencies an edit adds to a manifest.</span></li>
+                <li><code>hook-extensions</code><span class="pill on">on</span><span class="sum">MCP servers and plugins an agent adds must pin a checked version; new GitHub repos it clones are blocked.</span></li>
                 <li><code>hook-updates</code><span class="pill off">off</span><span class="sum"><code>npm update</code>, <code>cargo update</code> and similar must go through pkgsniff.</span></li>
               </ul>
             </article>
@@ -567,9 +568,10 @@
             <h3>From the command line</h3>
             <p>Writes <code>.pkgsniff.json</code> in your project. Add <code>--global</code> for every project.</p>
 <pre class="code"><span class="p">$</span> pkgsniff checks
-<span class="c">pkgsniff checks: 17 of 21 on</span>
+<span class="c">pkgsniff checks: 18 of 22 on</span>
 <span class="p">$</span> pkgsniff checks enable vulnerabilities
 <span class="p">$</span> pkgsniff checks disable popularity
+<span class="p">$</span> pkgsniff checks allow npm:left-pad age <span class="c"># one package</span>
 <span class="p">$</span> pkgsniff npm install zod --disable cooldown <span class="c"># one run</span></pre>
           </div>
           <div class="card reveal">
@@ -680,7 +682,7 @@ lodahs@^4.17.21
       <div class="wrap">
         <div class="section-head reveal">
           <p class="kicker">Ecosystems</p>
-          <h2 id="eco-title">Four registries. <em>The tools you already use.</em></h2>
+          <h2 id="eco-title">Five registries. <em>The tools you already use.</em></h2>
           <p>pkgsniff runs your own package manager after the checks, so lockfiles, workspaces and flags work as usual.</p>
         </div>
         <div class="ecos">
@@ -708,10 +710,16 @@ lodahs@^4.17.21
             <div class="chips"><span>Maven</span><span>Gradle</span><span>version catalogs</span></div>
             <div class="snip"><code><span class="p">$</span> pkgsniff gradle add <wbr>com.squareup.okhttp3:okhttp</code></div>
           </article>
+          <article class="card eco reveal">
+            <span class="reg">rubygems.org</span>
+            <h3>Ruby</h3>
+            <div class="chips"><span>gem install</span><span>bundle add</span><span>Gemfile</span></div>
+            <div class="snip"><code><span class="p">$</span> pkgsniff bundle add sidekiq</code></div>
+          </article>
         </div>
         <div class="card detect reveal">
           <code>pkgsniff install &lt;package&gt;</code>
-          <span>picks the package manager from your project: <code>pnpm-lock.yaml</code> → pnpm, <code>uv.lock</code> → uv, <code>poetry.lock</code> → poetry, <code>Cargo.toml</code> → cargo, <code>build.gradle</code> → Gradle.</span>
+          <span>picks the package manager from your project: <code>pnpm-lock.yaml</code> → pnpm, <code>uv.lock</code> → uv, <code>poetry.lock</code> → poetry, <code>Cargo.toml</code> → cargo, <code>build.gradle</code> → Gradle, <code>Gemfile</code> → bundle.</span>
         </div>
       </div>
     </section>
@@ -729,7 +737,7 @@ lodahs@^4.17.21
             <a href="media/pkgsniff-demo.mp4">Watch the video (MP4)</a>
           </video>
         </div>
-        <div class="video-notes"><span>sound on</span><span>the dog sniffs each package</span><span>bad ones get blocked</span><span>21 checks, your choice</span><span>CLI, MCP, plugin, Action</span></div>
+        <div class="video-notes"><span>sound on</span><span>the dog sniffs each package</span><span>bad ones get blocked</span><span>22 checks, your choice</span><span>CLI, MCP, plugin, Action</span></div>
       </div>
     </section>
 
@@ -810,7 +818,7 @@ lodahs@^4.17.21
             <span class="go">Read the guide →</span>
           </a>
           <a class="card reveal" href="checks/">
-            <h3>All 21 checks</h3>
+            <h3>All 22 checks</h3>
             <p>Every check pkgsniff runs, what it blocks, and how to turn it on or off.</p>
             <span class="go">See the checks →</span>
           </a>
@@ -855,7 +863,7 @@ lodahs@^4.17.21
           </details>
           <details>
             <summary>Which package managers are supported?</summary>
-            <div class="a"><p>npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central. One-off tools run with <code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> are checked too, and so are starters run with <code>npm create</code>, <code>pnpm create</code>, <code>yarn create</code> and <code>bun create</code>.</p></div>
+            <div class="a"><p>npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central; gem and bundle for RubyGems. One-off tools run with <code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> are checked too, and so are starters run with <code>npm create</code>, <code>pnpm create</code>, <code>yarn create</code> and <code>bun create</code>.</p></div>
           </details>
           <details>
             <summary>How fast is pkgsniff?</summary>
@@ -863,7 +871,7 @@ lodahs@^4.17.21
           </details>
           <details>
             <summary>What happens when pkgsniff blocks a package I need?</summary>
-            <div class="a"><p>Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install unless you pass <code>--strict</code>. If a check doesn't suit your project, turn it off: <code>pkgsniff checks disable &lt;check&gt;</code>, or <code>--disable &lt;check&gt;</code> for one run. Only <code>existence</code> is always on.</p></div>
+            <div class="a"><p>Nothing is installed and the command exits with code 1. pkgsniff says which check failed and, for a misspelled name, which package you probably meant. Warnings still install, unless you pass <code>--strict</code> or an AI agent is installing. If you have looked at a blocked package and want it anyway, <code>pkgsniff checks allow npm:&lt;package&gt; &lt;check&gt;</code> turns that check off for that package alone, and the report prints the exact command when the package can be allowed. If a check doesn't suit your project, turn it off: <code>pkgsniff checks disable &lt;check&gt;</code>, or <code>--disable &lt;check&gt;</code> for one run. Only <code>existence</code> is always on.</p></div>
           </details>
           <details>
             <summary>Does pkgsniff send my code anywhere?</summary>
@@ -875,11 +883,11 @@ lodahs@^4.17.21
           </details>
           <details>
             <summary>Is there a GitHub Action to block malicious or hallucinated dependencies in pull requests?</summary>
-            <div class="a"><p>Yes. Add a workflow step with <code>uses: Djain912/pkgsniff@v0.3.1</code>. The Action checks every package a pull request adds to <code>package.json</code>, <code>pyproject.toml</code>, requirements files, <code>Pipfile</code>, <code>Cargo.toml</code>, <code>pom.xml</code> or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it. It is listed on <a href="https://github.com/marketplace/actions/pkgsniff">GitHub Marketplace</a>; see <a href="github-action/">the Action guide</a>.</p></div>
+            <div class="a"><p>Yes. Add a workflow step with <code>uses: Djain912/pkgsniff@v0.4.0</code>. The Action checks every package a pull request adds to <code>package.json</code>, <code>pyproject.toml</code>, requirements files, <code>Pipfile</code>, <code>Cargo.toml</code>, <code>Gemfile</code>, <code>pom.xml</code> or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it. It is listed on <a href="https://github.com/marketplace/actions/pkgsniff">GitHub Marketplace</a>; see <a href="github-action/">the Action guide</a>.</p></div>
           </details>
           <details>
             <summary>Is there an MCP server for Cursor, VS Code or Claude Desktop?</summary>
-            <div class="a"><p>Yes. <code>pkgsniff mcp</code> is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools <code>check_packages</code>, <code>audit_lockfiles</code> and <code>list_checks</code>, so the agent can check npm, PyPI, crates.io or Maven packages before installing them. Add it to the client config as <code>{"mcpServers":{"pkgsniff":{"command":"npx","args":["-y","pkgsniff","mcp"]}}}</code>; see <a href="mcp-server/">the MCP guide</a>.</p></div>
+            <div class="a"><p>Yes. <code>pkgsniff mcp</code> is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools <code>check_packages</code>, <code>audit_lockfiles</code> and <code>list_checks</code>, so the agent can check npm, PyPI, crates.io, Maven or RubyGems packages before installing them. Add it to the client config as <code>{"mcpServers":{"pkgsniff":{"command":"npx","args":["-y","pkgsniff","mcp"]}}}</code>; see <a href="mcp-server/">the MCP guide</a>.</p></div>
           </details>
         </div>
       </div>
@@ -893,7 +901,7 @@ lodahs@^4.17.21
             <div>
               <p class="kicker">Get started</p>
               <h2 id="start-title">Two commands. Then <em>install as usual</em>.</h2>
-              <p class="sub">Free and open source, for Windows, macOS and Linux. Needs Node.js 20.3 or newer. Latest release: <span data-version>v0.3.1</span>.</p>
+              <p class="sub">Free and open source, for Windows, macOS and Linux. Needs Node.js 20.3 or newer. Latest release: <span data-version>v0.4.0</span>.</p>
               <div class="hero-cta">
                 <a class="btn btn-ghost" href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">View on npm</a>
                 <a class="btn btn-ghost" href="https://github.com/Djain912/pkgsniff#readme" target="_blank" rel="noopener">Read the docs</a>

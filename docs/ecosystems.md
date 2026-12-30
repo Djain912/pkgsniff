@@ -91,3 +91,18 @@ How pkgsniff picks versions and where each fact comes from, per registry. For th
 `--relaxed` also makes a version that newly runs install code (`new-install-script`) warn instead of block.
 
 Otherwise `--relaxed` changes nothing. Made-up names, packages under 30 days old and lookalike names are still blocked. The rules `init` writes tell agents to use `--relaxed` only when the user asks.
+
+**Agent mode.** When an AI agent runs pkgsniff, warnings block, as with `--strict`, and nothing is installed. Install scripts in an established package (esbuild, serde) stay a note, since many everyday packages have them. The report says why: `(Claude Code is installing it, so warnings block)`. pkgsniff tells an agent from its environment:
+
+| Variable | Agent |
+|---|---|
+| `CLAUDECODE` | Claude Code |
+| `CODEX_SANDBOX`, `CODEX_THREAD_ID` | Codex |
+| `GEMINI_CLI` | Gemini CLI |
+| `COPILOT_CLI` | GitHub Copilot |
+| `CURSOR_AGENT` | Cursor |
+| `CLINE_ACTIVE` | Cline |
+| `WINDSURF_CASCADE_TERMINAL` | Windsurf |
+| `AI_AGENT` | any agent (Claude Code sets it too) |
+
+`PKGSNIFF_AGENT=1` turns agent mode on and `PKGSNIFF_AGENT=0` turns it off, for a person typing in an agent's terminal (Claude Code's IDE terminal sets `CLAUDECODE`). Agent mode applies to install, check and the one-off tools (`pkgsniff npx` and the rest). The Claude Code hook's checks of manifest and build-file edits and the MCP server's `check_packages` always use it. `pkgsniff ci` and `pkgsniff audit` don't. In `--json`, `"mode"` can be `"agent"`, and `"agent"` names the agent (`null` otherwise).

@@ -199,6 +199,9 @@ describe('wheelSupported', () => {
     ['cp312-cp312-macosx_11_0_arm64', { ...WIN, platform: 'darwin', arch: 'arm64' }, true],
     ['cp312-cp312-macosx_10_9_universal2', { ...WIN, platform: 'darwin', arch: 'x64' }, true],
     ['cp312-cp312-win_amd64', { ...WIN, pythonVersion: undefined }, true],
+    // A lockfile's packages: any platform, any Python.
+    ['cp312-cp312-win_amd64', { ...LINUX_ARM, platform: 'any', pythonVersion: undefined }, true],
+    ['cp39-cp39-macosx_11_0_arm64', { ...LINUX_ARM, platform: 'any', pythonVersion: undefined }, true],
   ] as const)('%s', (tag, env, expected) => {
     expect(wheelSupported(tag, env as PythonEnv)).toBe(expected);
   });
@@ -485,6 +488,23 @@ describe('PyPI release history', () => {
       ]),
     ).toEqual({ urllib3: '<3,>=1.21.1', 'charset-normalizer': '<4,>=2', idna: '', 'typing-extensions': '>=4', requests: '>= 2' });
     expect(parseRequiresDist(undefined)).toEqual({});
+  });
+
+  it('leaves out requirements whose platform markers rule this machine out, and nothing it cannot judge', () => {
+    const lines = [
+      'nvidia-cublas==13.4.3.11; platform_system == "Linux"',
+      'pywin32>=300; sys_platform == "win32"',
+      'uvloop; sys_platform != "win32" and implementation_name == "cpython"',
+      'triton==3.5; platform_system == "Linux" and platform_machine == "x86_64"',
+      'colorama; os_name == "nt" or python_version < "3"',
+      'evil; python_version >= "3"',
+      'arm-only; platform_machine in "arm64 aarch64"',
+    ];
+    const names = (platform: NodeJS.Platform | 'any', arch = 'x64') => Object.keys(parseRequiresDist(lines, { platform, arch }));
+    expect(names('win32')).toEqual(['pywin32', 'colorama', 'evil']);
+    expect(names('linux')).toEqual(['nvidia-cublas', 'uvloop', 'triton', 'colorama', 'evil']);
+    expect(names('linux', 'arm64')).toEqual(['nvidia-cublas', 'uvloop', 'colorama', 'evil', 'arm-only']);
+    expect(names('any')).toHaveLength(lines.length);
   });
 
   describe('dependencies from the JSON API', () => {

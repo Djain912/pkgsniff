@@ -6,7 +6,7 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { ParsedArgs } from '../args.js';
 import { advisoryIds } from '../osv.js';
-import { matchesPrivateName, privateScopeOf, privateScopesFor } from '../private-names.js';
+import { matchesNamePattern, privateScopeOf, privateScopesFor } from '../private-names.js';
 import type { ConfigInputs } from '../config.js';
 import { configFor, lookupContext, policyFor } from '../setup.js';
 import { UsageError } from '../types.js';
@@ -99,7 +99,7 @@ export async function runAudit(
   const scopes = policy.checks.has('private-names') ? privateScopesFor(cwd) : undefined;
   const isPrivate = (p: LockedPackage) =>
     policy.checks.has('private-names') &&
-    ((p.ecosystem === 'npm' && privateScopeOf(p.name, scopes) !== undefined) || matchesPrivateName(p.ecosystem, p.name, policy.privateNames));
+    ((p.ecosystem === 'npm' && privateScopeOf(p.name, scopes) !== undefined) || matchesNamePattern(p.ecosystem, p.name, policy.privateNames));
   const unique = new Map<string, Located>();
   for (const p of packages) if (!isPrivate(p)) unique.set(`${p.ecosystem}\0${p.name}\0${p.version}`, p);
   const queried = [...unique.values()];

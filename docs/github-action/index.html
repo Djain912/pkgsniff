@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GitHub Action: block malicious and hallucinated dependencies in pull requests</title>
-  <meta name="description" content="Add pkgsniff to a GitHub workflow. The Action checks every npm, PyPI, crates.io and Maven package a pull request adds, marks the blocked dependency on the line that added it, and audits the lockfiles for known malware.">
+  <meta name="description" content="Add pkgsniff to a GitHub workflow. The Action checks every npm, PyPI, crates.io, Maven and RubyGems package a pull request adds, marks the blocked dependency on the line that added it, and audits the lockfiles for known malware.">
   <meta name="keywords" content="GitHub Action supply chain security, block malicious npm dependencies, pull request package check, slopsquatting GitHub Action, typosquat check GitHub Actions, dependency security action, pkgsniff action">
   <meta name="author" content="Djain912">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
@@ -39,7 +39,7 @@
         "@type": "TechArticle",
         "@id": "https://djain912.github.io/pkgsniff/github-action/#article",
         "headline": "GitHub Action: block malicious and hallucinated dependencies in pull requests",
-        "description": "Add pkgsniff to a GitHub workflow. The Action checks every npm, PyPI, crates.io and Maven package a pull request adds, marks the blocked dependency on the line that added it, and audits the lockfiles for known malware.",
+        "description": "Add pkgsniff to a GitHub workflow. The Action checks every npm, PyPI, crates.io, Maven and RubyGems package a pull request adds, marks the blocked dependency on the line that added it, and audits the lockfiles for known malware.",
         "url": "https://djain912.github.io/pkgsniff/github-action/",
         "mainEntityOfPage": "https://djain912.github.io/pkgsniff/github-action/",
         "datePublished": "2026-12-21",
@@ -86,7 +86,7 @@
           {
             "@type": "Question",
             "name": "How do I block malicious or hallucinated dependencies in a GitHub pull request?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Add a workflow that checks out the repository and runs Djain912/pkgsniff. The Action compares the pull request with its base commit, checks every package the change adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it." }
+            "acceptedAnswer": { "@type": "Answer", "text": "Add a workflow that checks out the repository and runs Djain912/pkgsniff. The Action compares the pull request with its base commit, checks every package the change adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, Gemfile, pom.xml or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it." }
           },
           {
             "@type": "Question",
@@ -111,7 +111,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=3">
+  <link rel="stylesheet" href="../styles.css?v=4">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -128,7 +128,7 @@
         <a href="../claude-code/">Claude Code hook</a>
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/" aria-current="page">GitHub Action</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
@@ -160,7 +160,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Djain912/pkgsniff@v0.3.1</pre>
+      - uses: Djain912/pkgsniff@v0.4.0</pre>
           <p>That is the whole setup. It is also listed on <a href="https://github.com/marketplace/actions/pkgsniff">GitHub Marketplace</a>.</p>
         </div>
 
@@ -172,7 +172,7 @@ jobs:
           <li><code>Cargo.toml</code></li>
           <li><code>pom.xml</code>, Gradle build files and version catalogs</li>
         </ul>
-        <p>Each added package is checked with the project's own <a href="../checks/">checks</a>: does it exist, is it brand new, is it a lookalike, does it run install code, is it known malware, does the release look hijacked. With <code>audit</code> on (the default), every package the lockfiles pin is also looked up in OSV.dev's known-malware list.</p>
+        <p>Each added package is checked with the project's own <a href="../checks/">checks</a>: does it exist, is it brand new, is it a lookalike, does it run install code, is it known malware, does the release look hijacked. Every package a lockfile pins that it didn't pin at the base (new packages, the transitive ones too, and new versions) gets the same checks at its exact version, and only those that warn or block are listed. With <code>audit</code> on (the default), every package the lockfiles pin is also looked up in OSV.dev's known-malware list.</p>
         <p>The check is based on the diff, so it does not matter who or what wrote the pull request: Claude Code, Cursor, Codex, Copilot, a person or a script are treated the same.</p>
 
         <h2>What a blocked pull request looks like</h2>
@@ -198,7 +198,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
           </tbody>
         </table>
         <p>The output <code>verdict</code> is <code>pass</code>, <code>warn</code> or <code>block</code>, so later steps can branch on it.</p>
-        <pre class="code">      - uses: Djain912/pkgsniff@v0.3.1
+        <pre class="code">      - uses: Djain912/pkgsniff@v0.4.0
         id: sniff
       - if: steps.sniff.outputs.verdict != 'pass'
         run: echo "pkgsniff found something to review"</pre>
@@ -216,7 +216,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
 
       <h2 id="faq">Questions</h2>
       <h3>How do I block malicious or hallucinated dependencies in a GitHub pull request?</h3>
-      <p>Add a workflow that checks out the repository and runs <code>Djain912/pkgsniff</code>. The Action compares the pull request with its base commit, checks every package the change adds to <code>package.json</code>, <code>pyproject.toml</code>, requirements files, <code>Pipfile</code>, <code>Cargo.toml</code>, <code>pom.xml</code> or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it.</p>
+      <p>Add a workflow that checks out the repository and runs <code>Djain912/pkgsniff</code>. The Action compares the pull request with its base commit, checks every package the change adds to <code>package.json</code>, <code>pyproject.toml</code>, requirements files, <code>Pipfile</code>, <code>Cargo.toml</code>, <code>Gemfile</code>, <code>pom.xml</code> or Gradle files, and audits the lockfiles for known malware. A blocked package fails the job and is annotated on the line that added it.</p>
       <h3>Does the pkgsniff GitHub Action work with AI-generated pull requests?</h3>
       <p>Yes. It checks packages by what changed in the git diff, so it treats a dependency added by Claude Code, Cursor, Codex, Copilot or a person the same way.</p>
       <h3>What inputs and outputs does the pkgsniff Action have?</h3>
@@ -232,7 +232,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
 <span class="p">$</span> pkgsniff audit                   <span class="c"># known-malware audit of lockfiles</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/marketplace/actions/pkgsniff">GitHub Marketplace</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 21 December 2026 · pkgsniff 0.3.1</p>
+        <p class="doc-meta">Updated 30 December 2026 · pkgsniff 0.4.0</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">
@@ -244,7 +244,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
           <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>The hook <code>pkgsniff init</code> adds, and how to set it up for a team.</p></a>
           <a class="card" href="../mcp-server/"><h3>MCP server</h3><p>Let Cursor, VS Code and Claude Desktop check packages through <code>check_packages</code>.</p></a>
           <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
-          <a class="card" href="../checks/"><h3>All 21 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+          <a class="card" href="../checks/"><h3>All 22 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
           <a class="card" href="../compare/"><h3>How it compares</h3><p>pkgsniff vs npm audit, Dependabot, Socket and Snyk.</p></a>
         </div>
       </nav>
@@ -262,7 +262,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
         <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
         <a href="../llms.txt">llms.txt</a>

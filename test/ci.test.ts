@@ -26,6 +26,15 @@ function repo(before: Record<string, string>, after: Record<string, string>): { 
   return { dir, base: git(['rev-parse', 'HEAD'], dir).out.trim() };
 }
 
+const lock = (pins: Record<string, string>) =>
+  `${JSON.stringify({
+    name: 'demo',
+    lockfileVersion: 3,
+    packages: {
+      '': { name: 'demo' },
+      ...Object.fromEntries(Object.entries(pins).map(([n, v]) => [`node_modules/${n}`, { version: v, resolved: `https://registry.npmjs.org/${n}/-/${n}-${v}.tgz` }])),
+    },
+  }, null, 2)}\n`;
 const pkg = (deps: Record<string, string>) => `${JSON.stringify({ name: 'demo', version: '1.0.0', dependencies: deps }, null, 2)}\n`;
 const POM = (artifacts: string) =>
   `<project><groupId>com.example</groupId><artifactId>app</artifactId><dependencies>\n${artifacts}</dependencies></project>\n`;
@@ -59,6 +68,40 @@ describe('pkgsniff ci: what a change adds', { timeout: 30_000 }, () => {
   it('lists every declared dependency without a base', () => {
     const { dir } = repo({ 'package.json': pkg({ react: '^19.0.0', zod: '^4.0.0' }) }, {});
     expect(addedSince(undefined, dir, git, (f) => readFileSync(f, 'utf8')).map((d) => d.name)).toEqual(['react', 'zod']);
+  });
+
+  it('adds what a lockfile now pins that it did not', () => {
+    const { dir, base } = repo(
+      { 'package.json': pkg({ a: '^1.0.0' }), 'package-lock.json': lock({ a: '1.0.0', b: '1.0.0' }), 'uv.lock': '' },
+      {
+        'package.json': pkg({ a: '^1.0.0', zod: '^4.0.0' }),
+        'package-lock.json': lock({ a: '1.0.0', b: '1.1.0', c: '2.0.0', zod: '4.1.0' }),
+        'uv.lock':
+          'version = 1\n[[package]]\nname = "pywin32"\nversion = "306"\nsource = { registry = "https://pypi.org/simple" }\n' +
+          '[[package]]\nname = "torch"\nversion = "2.5.1+cu124"\nsource = { registry = "https://download.pytorch.org/whl/cu124" }\n',
+      },
+    );
+    const read = (f: string) => readFileSync(f, 'utf8');
+    const locked = addedSince(base, dir, git, read).filter((d) => d.locked);
+    // zod too: the manifest adds ^4.0.0, the lockfile pins 4.1.0, and each is checked.
+    expect(locked.map((d) => [d.file, d.raw])).toEqual([
+      ['package-lock.json', 'b@1.1.0'],
+      ['package-lock.json', 'c@2.0.0'],
+      ['package-lock.json', 'zod@4.1.0'],
+      ['uv.lock', 'pywin32==306'],
+      ['uv.lock', 'torch==2.5.1'],
+    ]);
+    // The package's own entry: "node_modules/c" in package-lock, name = "torch" in uv.lock.
+    const line = (raw: string) => locked.find((d) => d.raw === raw)!.line;
+    expect(readFileSync(path.join(dir, 'package-lock.json'), 'utf8').split('\n')[line('c@2.0.0') - 1]).toContain('"node_modules/c"');
+    expect(readFileSync(path.join(dir, 'uv.lock'), 'utf8').split('\n')[line('torch==2.5.1') - 1]).toBe('name = "torch"');
+    // Without a base there is nothing to compare with: every locked package would be "new".
+    expect(addedSince(undefined, dir, git, read).some((d) => d.locked)).toBe(false);
+  });
+
+  it("stops when a lockfile can't be read, rather than letting its new pins through", () => {
+    const { dir, base } = repo({ 'package-lock.json': lock({ a: '1.0.0' }) }, { 'package-lock.json': '{ not json' });
+    expect(() => addedSince(base, dir, git, (f) => readFileSync(f, 'utf8'))).toThrow(/package-lock\.json could not be read/);
   });
 
   it('finds the line that names a package, not a longer name', () => {
@@ -147,6 +190,36 @@ describe('pkgsniff ci: results', { timeout: 30_000 }, () => {
     await runCi(ci(base), dir, capture().io, {}, deps);
     expect([...seen[0]!.checks]).toEqual(expect.arrayContaining(['name-similarity', 'popularity', 'vulnerabilities']));
     expect(baseProjectConfig(base, path.join(dir, 'sub'), git)?.text).toContain('vulnerabilities');
+  });
+
+  it('checks the exact versions a lockfile adds, keeping cooldown, and lists only the ones with findings', async () => {
+    const { dir, base } = repo(
+      { 'package-lock.json': lock({ react: '19.0.0' }) },
+      { 'package-lock.json': lock({ react: '19.1.0', tiny: '0.0.1', cv2: '1.0.0', flask: '3.0.0' }) },
+    );
+    const seen: Array<[string[], Policy]> = [];
+    const base0 = fakeDeps();
+    const deps: CiDeps = {
+      ...base0,
+      async check(ecosystem, list, cwd, policy, noCache) {
+        seen.push([list.map((d) => d.raw), policy]);
+        return base0.check(ecosystem, list, cwd, policy, noCache);
+      },
+    };
+    const { lines, io } = capture();
+    expect(await runCi(ci(base), dir, io, {}, deps)).toBe(1);
+    expect(seen.map(([raws]) => raws)).toEqual([['react@19.1.0', 'tiny@0.0.1', 'cv2@1.0.0', 'flask@3.0.0']]);
+    const policy = seen[0]![1];
+    expect(policy.checks.has('cooldown')).toBe(true);
+    // A new dependency from a URL or git isn't in the lockfile's checked pins: new-dependencies sees it.
+    expect(policy.checks.has('new-dependencies')).toBe(true);
+    expect(policy.checks.has('dependencies')).toBe(false);
+    const out = lines.join('\n');
+    expect(out).toContain('no dependencies added since');
+    expect(out).toContain('4 locked packages new or at a new version (package-lock.json)');
+    expect(out).toContain('BLOCK  cv2@1.0.0');
+    expect(out).toContain('WARN   tiny@0.0.1');
+    expect(out).not.toContain('flask@3.0.0');
   });
 
   it('passes a clean change, and writes nothing for GitHub outside Actions', async () => {

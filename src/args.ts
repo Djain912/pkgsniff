@@ -1,3 +1,4 @@
+import { HOOK_AGENTS, type HookAgent } from './hook/agents.js';
 import { CLIENTS, ecosystemOf, isClient, UsageError, type Client, type Ecosystem } from './types.js';
 
 export interface Options {
@@ -24,6 +25,8 @@ export const INIT_TARGETS = ['claude', 'agents', 'cursor'] as const;
 export type InitTarget = (typeof INIT_TARGETS)[number];
 /** Where init puts the Claude Code hook: shared project settings, personal settings, or nowhere. */
 export type HookPlacement = 'project' | 'local' | 'none';
+/** Agents other than Claude Code that init can add the hook for. */
+export type InitAgent = Exclude<HookAgent, 'claude'>;
 
 export type ParsedArgs =
   | { command: 'help' }
@@ -38,10 +41,22 @@ export type ParsedArgs =
       add: boolean;
       options: Options;
     }
-  | { command: 'init'; targets: InitTarget[]; hook: HookPlacement; options: Options }
-  | { command: 'hook'; agent: 'claude' }
+  | { command: 'init'; targets: InitTarget[]; hook: HookPlacement; agents: InitAgent[]; options: Options }
+  | { command: 'hook'; agent: string }
   | { command: 'cache'; action: 'clear' | 'dir' }
-  | { command: 'checks'; action: 'list' | 'enable' | 'disable' | 'reset' | 'trust'; ids: string[]; global: boolean; options: Options }
+  | {
+      command: 'checks';
+      action: 'list' | 'enable' | 'disable' | 'reset' | 'trust' | 'allow';
+      ids: string[];
+      /** For allow: the package, as <ecosystem>:<name>. */
+      package?: string;
+      /** For allow: why, until when (YYYY-MM-DD or "90d") and for which versions. */
+      reason?: string;
+      expires?: string;
+      versions?: string[];
+      global: boolean;
+      options: Options;
+    }
   | { command: 'audit'; paths: string[]; options: Options }
   | { command: 'mcp' }
   | { command: 'ci'; base?: string; all: boolean; audit: boolean; options: Options }
@@ -57,6 +72,7 @@ Usage
   pkgsniff cargo install <crate> [flags]  Check, then build and install a Rust tool
   pkgsniff maven add <group:artifact>     Check, then print the <dependency> to add to pom.xml (--scope test)
   pkgsniff gradle add <group:artifact>    Same for Gradle (--configuration testImplementation)
+  pkgsniff gem install <gem...> [flags]   Same for Ruby: gem install, bundle add
   pkgsniff npm check <pkg...>             Check only; nothing is installed (pip check, cargo check, ...)
   pkgsniff install <pkg...>               Package manager detected from the project's files
   pkgsniff check <pkg...>
@@ -66,6 +82,9 @@ Usage
                                           (also npm init <name>, pnpm create, yarn create, bun create)
   pkgsniff audit [lockfile|folder...]     Look up every locked package in the known-malware database
   pkgsniff checks                         List the checks, which are on, and why
+  pkgsniff checks allow npm:<pkg> <id...> Turn checks off for one package (age, popularity, install-scripts,
+                                          name-similarity, deprecation); also pypi:, crates:, maven:, rubygems:, github:
+                                          --reason <why>, --expires <YYYY-MM-DD|90d>, --version <v>: an accepted risk
   pkgsniff checks enable|disable <id...>  Turn checks on or off for this project (--global: for you)
   pkgsniff checks reset [id...]           Back to the defaults
   pkgsniff checks trust                   Let this project's .pkgsniff.json turn checks off (after you read it)
@@ -92,7 +111,9 @@ Options (not forwarded to the package manager)
 
 init options
   --only <list>   Comma-separated: claude (CLAUDE.md), agents (AGENTS.md), cursor (.cursor/rules)
-  --no-hook       Don't add the Claude Code hook
+  --agent <list>  Agents to add the hook to, comma-separated: claude (the default), codex, copilot,
+                  cursor, gemini, devin, windsurf, cline, opencode, or all
+  --no-hook       Don't add any agent's hook
   --local-hook    Put the hook in .claude/settings.local.json (just you) instead of .claude/settings.json
   --dry-run       Show what would change without writing
 
@@ -103,7 +124,10 @@ Checks (run "pkgsniff checks" for the full list)
   huge version numbers), dependencies a version adds, private names.
   Off by default: known vulnerabilities, size jumps, all dependencies (--deep), hook rule for updates.
   Settings: .pkgsniff.json in the project, or your user config, e.g.
-    {"checks": {"vulnerabilities": true, "popularity": false}, "privateNames": ["@acme/*"]}
+    {"checks": {"vulnerabilities": true, "popularity": false}, "privateNames": ["@acme/*"],
+     "allow": {"npm:left-pad": ["age"]}, "thresholds": {"minPackageAgeDays": 60}}
+  Agent mode: when an AI agent runs pkgsniff (Claude Code, Codex, Gemini CLI, Copilot, Cursor, Cline,
+  Windsurf, or AI_AGENT is set), and in the hook and the MCP server, warnings block.
 
 Exit codes
   0  allowed (and installed, unless --dry-run or check)
@@ -117,6 +141,7 @@ Environment
   PKGSNIFF_MAVEN_PRIVATE_GROUPS  Java groups from a private repository, not checked (e.g. com.acme,org.acme)
   PKGSNIFF_CACHE_DIR      where to keep the cache (default: your user cache folder)
   PKGSNIFF_ENABLE, PKGSNIFF_DISABLE  checks to turn on or off (comma-separated)
+  PKGSNIFF_AGENT          1: agent mode on (warnings block); 0: off, for a person in an agent's terminal
   PKGSNIFF_CONFIG         user config file (default %APPDATA%\\pkgsniff\\config.json or ~/.config/pkgsniff/config.json)
   NO_COLOR                 disable colours`;
 
@@ -188,6 +213,17 @@ const CARGO_VALUE_FLAGS = [
   '--target-dir', '--profile', '--bin', '--example', '-j', '--jobs', '--message-format', '--color', '--config',
   '-Z', '-C',
 ];
+// gem install (Ruby's OptionParser; -p and --document take the next word unless it is an option) and bundle add (Thor).
+// -C is gem's own, before the command: gem -C dir install x.
+const GEM_VALUE_FLAGS = [
+  '-v', '--version', '--platform', '-i', '--install-dir', '-n', '--bindir', '--build-root', '-P', '--trust-policy',
+  '--without', '-B', '--bulk-threshold', '-s', '--source', '--config-file', '--target-rbconfig', '-g', '--file',
+  '-j', '--build-jobs', '--cooldown', '--document', '-p', '--http-proxy', '-C',
+];
+const BUNDLE_VALUE_FLAGS = [
+  '-v', '--version', '-g', '--group', '-r', '--require', '-s', '--source', '--path', '--git', '--github', '--branch', '--ref', '--glob',
+  '--cooldown', '--retry', '--gemfile',
+];
 
 /** Flags whose value is the next argument, per package manager, so the value isn't mistaken for a package. */
 export const VALUE_FLAGS: Record<Client, ReadonlySet<string>> = {
@@ -204,6 +240,8 @@ export const VALUE_FLAGS: Record<Client, ReadonlySet<string>> = {
   'cargo-install': new Set(CARGO_VALUE_FLAGS),
   maven: new Set(['--scope']),
   gradle: new Set(['--configuration']),
+  gem: new Set(GEM_VALUE_FLAGS),
+  bundle: new Set(BUNDLE_VALUE_FLAGS),
 };
 
 /** Flags that point at the registry or index; pkgsniff checks against the same one. */
@@ -223,6 +261,9 @@ const REGISTRY_FLAGS: Record<Client, readonly string[]> = {
   // Maven Central (and Google's repository for its own groups) only.
   maven: [],
   gradle: [],
+  // rubygems.org only.
+  gem: [],
+  bundle: [],
 };
 
 /** Flags that change where packages come from or which version is picked, behind pkgsniff's back. */
@@ -256,12 +297,34 @@ const REJECTED_FLAGS: Record<Ecosystem, Record<string, string>> = {
     '--index': 'pkgsniff checks crates.io; another index can serve a different crate under the same name.',
   },
   maven: {},
+  rubygems: {
+    '-s': 'pkgsniff checks rubygems.org; another source can serve a different gem under the same name.',
+    '--source': 'pkgsniff checks rubygems.org; another source can serve a different gem under the same name.',
+    '--config-file': 'pkgsniff checks rubygems.org; a config file can point the install at another source.',
+    '--pre': 'Put the pre-release on the gem instead, e.g. rails:8.2.0.beta1.',
+    '--prerelease': 'Put the pre-release on the gem instead, e.g. rails:8.2.0.beta1.',
+    '--git': 'pkgsniff checks gems from rubygems.org. For a git dependency, run bundle directly.',
+    '--github': 'pkgsniff checks gems from rubygems.org. For a git dependency, run bundle directly.',
+    '--branch': 'pkgsniff checks gems from rubygems.org. For a git dependency, run bundle directly.',
+    '--ref': 'pkgsniff checks gems from rubygems.org. For a git dependency, run bundle directly.',
+    '--path': 'pkgsniff checks gems from rubygems.org. For a local gem, run bundle directly.',
+    '--glob': 'pkgsniff checks gems from rubygems.org. For a local gem, run bundle directly.',
+  },
 };
 
 /** Flags refused for one package manager only, where its meaning differs from the others'. */
 const CLIENT_REJECTED_FLAGS: Partial<Record<Client, Record<string, string>>> = {
   // pipenv's -i is --index (pip's -i is --index-url, the index pkgsniff checks).
   pipenv: { '-i': 'pkgsniff checks one index; another index can serve a different package under the same name. Use --pypi-mirror for a PyPI mirror.' },
+  gem: {
+    '-g': 'It installs what a Gemfile lists; name the gems instead, so pkgsniff checks them.',
+    '--file': 'It installs what a Gemfile lists; name the gems instead, so pkgsniff checks them.',
+    '-l': 'It installs .gem files from this machine, which pkgsniff can\'t check.',
+    '--local': 'It installs .gem files from this machine, which pkgsniff can\'t check.',
+    '--development': 'It also installs development dependencies, which pkgsniff doesn\'t check.',
+    '--development-all': 'It also installs development dependencies, which pkgsniff doesn\'t check.',
+    '-C': 'Run the command from that folder instead.',
+  },
 };
 
 /** A package from a URL or a git repository (or npm's github:, gitlab: and git@ forms): pkgsniff can't check it. */
@@ -273,6 +336,15 @@ export function isRequirementsFile(file: string): boolean {
   const parts = file.toLowerCase().split(/[\\/]/);
   const base = parts.at(-1) ?? '';
   return /^requirements.*\.(?:txt|in)$/.test(base) || (parts.at(-2) === 'requirements' && /\.(?:txt|in)$/.test(base));
+}
+
+/**
+ * The Gemfiles the hook checks when they change; hook/manifests.ts reads the same names: Gemfile and its
+ * variants (Gemfile.next, gemfiles/rails_7.gemfile), gems.rb, gem.deps.rb and gemspecs, never a lockfile.
+ */
+export function isGemfile(file: string): boolean {
+  const base = file.toLowerCase().split(/[\\/]/).at(-1) ?? '';
+  return !base.endsWith('.lock') && /^(?:gemfile(?:\..+)?|gems\.rb|gem\.deps\.rb|.+\.gemfile|.+\.gemspec)$/.test(base);
 }
 
 /** pip, uv and pipenv flags that install what a file lists, or an editable project from wherever it points. */
@@ -302,8 +374,8 @@ export function sourceFlagProblem(client: Client, args: readonly string[]): stri
   return undefined;
 }
 
-/** Clients whose parsers accept a long option abbreviated (pip's optparse, npm's nopt, pipenv's argparse): --reg means --registry. */
-const ABBREVIATING_CLIENTS: ReadonlySet<Client> = new Set(['pip', 'npm', 'pnpm', 'pipenv']);
+/** Clients whose parsers accept a long option abbreviated (pip's optparse, npm's nopt, pipenv's argparse, gem's OptionParser): --reg means --registry. */
+const ABBREVIATING_CLIENTS: ReadonlySet<Client> = new Set(['pip', 'npm', 'pnpm', 'pipenv', 'gem']);
 
 /**
  * The flag a package manager will actually read, so a source-changing flag can't slip past
@@ -315,7 +387,12 @@ function readFlag(
   arg: string,
   known: { value: ReadonlySet<string>; sensitive: readonly string[] },
 ): { flag: string; value?: string } {
-  if (ecosystemOf(client) === 'pypi' && /^-[A-Za-z]./.test(arg)) {
+  if (client === 'bundle') {
+    // Thor reads "-v8" and "-v8.1" as -v with a number.
+    const m = /^(-[a-z])([-+]?(?:\d*\.\d+|\d+))$/i.exec(arg);
+    if (m) return { flag: m[1]!, value: m[2]! };
+  }
+  if ((ecosystemOf(client) === 'pypi' || client === 'gem') && /^-[A-Za-z]./.test(arg)) {
     // A cluster of one-letter switches, possibly ending in one that takes the rest as its value ("-qUihttps://x").
     for (let k = 1; k < arg.length; k++) {
       const flag = `-${arg[k]}`;
@@ -341,11 +418,22 @@ const COMPOUND_CLIENTS: ReadonlySet<string> = new Set(['uv-pip', 'cargo-install'
 function parseInit(args: string[], options: Options): ParsedArgs {
   let targets: InitTarget[] = [...INIT_TARGETS];
   let hook: HookPlacement = 'project';
+  let agents: HookAgent[] | undefined;
+  let noHook = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (arg === '--no-hook') hook = 'none';
+    if (arg === '--no-hook') noHook = true;
     else if (arg === '--local-hook') hook = 'local';
-    else if (arg === '--only' || arg.startsWith('--only=')) {
+    else if (arg === '--agent' || arg.startsWith('--agent=')) {
+      const value = arg === '--agent' ? args[++i] : arg.slice('--agent='.length);
+      if (!value) throw new UsageError('--agent needs a list, e.g. --agent codex,cursor');
+      const picked = value === 'all' ? [...HOOK_AGENTS] : value.split(',').map((t) => t.trim()).filter(Boolean);
+      const unknown = picked.filter((a) => !(HOOK_AGENTS as readonly string[]).includes(a));
+      if (unknown.length > 0 || picked.length === 0) {
+        throw new UsageError(`Unknown agent "${unknown.join(', ')}". Choose from: ${HOOK_AGENTS.join(', ')}, or all.`);
+      }
+      agents = picked as HookAgent[];
+    } else if (arg === '--only' || arg.startsWith('--only=')) {
       const value = arg === '--only' ? args[++i] : arg.slice('--only='.length);
       if (!value) throw new UsageError('--only needs a list, e.g. --only claude,agents');
       const picked = value.split(',').map((t) => t.trim()).filter(Boolean);
@@ -356,8 +444,10 @@ function parseInit(args: string[], options: Options): ParsedArgs {
       targets = picked as InitTarget[];
     } else throw new UsageError(`Unknown option ${arg} for init.`);
   }
-  if (!targets.includes('claude') && hook !== 'none') hook = 'none';
-  return { command: 'init', targets, hook, options };
+  // Claude Code's hook: unless --agent leaves it out, or (without --agent) --only leaves out CLAUDE.md.
+  if (noHook || (agents ? !agents.includes('claude') : !targets.includes('claude'))) hook = 'none';
+  const others = noHook ? [] : (agents ?? []).filter((a): a is InitAgent => a !== 'claude');
+  return { command: 'init', targets, hook, agents: others, options };
 }
 
 export const defaultOptions = (): Options => ({
@@ -440,17 +530,31 @@ export function runToolAt(words: string[]): { tool: RunTool; length: number } | 
 function parseChecksCommand(rest: string[], options: Options): ParsedArgs {
   let global = false;
   const words: string[] = [];
-  for (const arg of rest) {
-    if (arg === '--global' || arg === '-g') global = true;
+  const risk: { reason?: string; expires?: string; versions?: string[] } = {};
+  for (let k = 0; k < rest.length; k++) {
+    const arg = rest[k]!;
+    const [flag, inline] = arg.startsWith('--') && arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined];
+    if (flag === '--reason' || flag === '--expires' || flag === '--version') {
+      const value = inline ?? rest[++k];
+      if (value === undefined || value.trim() === '' || (inline === undefined && value.startsWith('-'))) throw new UsageError(`${flag} needs a value, e.g. ${flag} ${flag === '--reason' ? '"reviewed by security"' : flag === '--expires' ? '90d' : '1.3.0'}.`);
+      if (flag === '--reason') risk.reason = value.trim();
+      else if (flag === '--expires') risk.expires = value.trim();
+      else risk.versions = [...(risk.versions ?? []), ...value.split(',').map((v) => v.trim()).filter(Boolean)];
+    } else if (arg === '--global' || arg === '-g') global = true;
     else if (arg.startsWith('-')) throw new UsageError(`Unknown option ${arg} for checks.`);
     else words.push(arg);
   }
   const action = words[0] ?? 'list';
-  if (action !== 'list' && action !== 'enable' && action !== 'disable' && action !== 'reset' && action !== 'trust') {
+  if (action !== 'list' && action !== 'enable' && action !== 'disable' && action !== 'reset' && action !== 'trust' && action !== 'allow') {
     throw new UsageError(
-      `Unknown checks command "${action}". Use: pkgsniff checks [list | enable <id...> | disable <id...> | reset [id...] | trust]`,
+      `Unknown checks command "${action}". Use: pkgsniff checks [list | enable <id...> | disable <id...> | reset [id...] | trust | allow <ecosystem:package> <id...>]`,
     );
   }
+  if (action === 'allow') {
+    if (words.length < 3) throw new UsageError('Name the package and the checks to turn off for it, e.g. pkgsniff checks allow npm:left-pad age');
+    return { command: 'checks', action, package: words[1], ids: words.slice(2), global, options, ...risk };
+  }
+  if (Object.keys(risk).length > 0) throw new UsageError('--reason, --expires and --version go with pkgsniff checks allow.');
   const ids = words.slice(1);
   if ((action === 'enable' || action === 'disable') && ids.length === 0) {
     throw new UsageError(`Name the checks to ${action}, e.g. pkgsniff checks ${action} vulnerabilities. Run "pkgsniff checks" to see them.`);
@@ -516,9 +620,10 @@ export function parseArgs(argv: string[]): ParsedArgs {
     if (rest.length > 1) throw new UsageError('Usage: pkgsniff mcp (an MCP server on stdin and stdout; it takes no arguments).');
     return { command: 'mcp' };
   }
+  // Run by the entry point (cli.ts), which checks the agent's name.
   if (first === 'hook') {
-    if (rest[1] !== 'claude') throw new UsageError('Usage: pkgsniff hook claude (reads a Claude Code hook event on stdin).');
-    return { command: 'hook', agent: 'claude' };
+    if (rest[1] === undefined) throw new UsageError('Usage: pkgsniff hook <agent> (reads the hook event on stdin).');
+    return { command: 'hook', agent: rest[1] };
   }
 
   let client: Client | undefined;
@@ -563,6 +668,7 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
   const valueFlags = VALUE_FLAGS[client];
   const registryFlags = REGISTRY_FLAGS[client];
   const crates = ecosystemOf(client) === 'crates';
+  const gems = ecosystemOf(client) === 'rubygems';
   const rejectedFlags = { ...REJECTED_FLAGS[ecosystemOf(client)], ...CLIENT_REJECTED_FLAGS[client] };
   const specs: string[] = [];
   const passthrough: string[] = [];
@@ -573,6 +679,11 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
     if (!arg.startsWith('-')) {
       specs.push(arg);
       continue;
+    }
+    if (gems && arg === '--') {
+      // gem install pg -- --with-pg-config=/usr/bin/pg_config: the rest are build options, never gems.
+      if (command === 'install') passthrough.push(...args.slice(j));
+      break;
     }
     const read = readFlag(client, arg, {
       value: valueFlags,
@@ -587,8 +698,9 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
     if (ecosystemOf(client) === 'npm' && /^--@[^=]*:registry$/i.test(flag)) {
       throw new UsageError(`${flag} is not supported. pkgsniff checks one registry; a scoped registry can serve a different package under the same name.`);
     }
-    // cargo install's --version is folded into the crate spec, so it isn't forwarded.
-    const versionFlag = client === 'cargo-install' && (flag === '--version' || flag === '--vers');
+    // cargo install's and gem's --version is folded into the spec, so it isn't forwarded.
+    const versionFlag =
+      (client === 'cargo-install' && (flag === '--version' || flag === '--vers')) || (gems && (flag === '-v' || flag === '--version'));
     if (command === 'check' && !registryFlags.includes(flag) && !versionFlag) {
       throw new UsageError(`Unknown option ${flag} for check.`);
     }
@@ -596,13 +708,16 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
     let value = read.value;
     const forward = command === 'install' && !versionFlag;
     if (forward) passthrough.push(arg);
+    // gem install -Nv 13.0: the switches before -v still apply.
+    else if (versionFlag && command === 'install' && /^-[A-Za-z]+v/.test(arg) && arg.indexOf('v') > 1) passthrough.push(arg.slice(0, arg.indexOf('v')));
     if (value === undefined && valueFlags.has(flag)) {
       value = args[++j];
       if (value === undefined) throw new UsageError(`${flag} needs a value.`);
       if (forward) passthrough.push(value);
     }
     if (registryFlags.includes(flag)) registry = value;
-    if (versionFlag) crateVersion = value;
+    // gem adds up repeated requirements (-v '< 8' -v '>= 7.1'); cargo and Thor keep the last.
+    if (versionFlag) crateVersion = client === 'gem' && crateVersion !== undefined ? `${crateVersion}, ${value}` : value;
     const problem = value === undefined ? undefined : sourceProblem(client, flag, value);
     if (problem) throw new UsageError(`${problem}. Name the packages instead, so pkgsniff checks them.`);
     if (crates && flag === '--registry' && value !== 'crates-io') {
@@ -611,12 +726,13 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
       );
     }
   }
-  // "cargo install ripgrep --version 14.1.0" means ripgrep@14.1.0.
+  // "cargo install ripgrep --version 14.1.0" means ripgrep@14.1.0, "gem install rails -v 8.1.4" rails:8.1.4.
   if (crateVersion !== undefined) {
-    if (specs.length !== 1 || specs[0]!.includes('@')) {
-      throw new UsageError('--version works with exactly one crate. Put the version on the crate instead, e.g. ripgrep@14.1.0.');
+    const [sep, example] = gems ? [':', 'rails:8.1.4'] : ['@', 'ripgrep@14.1.0'];
+    if (specs.length !== 1 || specs[0]!.includes(sep)) {
+      throw new UsageError(`--version works with exactly one ${gems ? 'gem' : 'crate'}. Put the version on it instead, e.g. ${example}.`);
     }
-    specs[0] = `${specs[0]}@${crateVersion}`;
+    specs[0] = `${specs[0]}${sep}${crateVersion}`;
   }
   if (command === 'check' && specs.length === 0) throw new UsageError('Name at least one package to check.');
   return { specs, passthrough, registry };

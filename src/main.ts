@@ -5,8 +5,8 @@ import { checkPackages } from './guard.js';
 import type { ChangeAction } from './init/init.js';
 import { formatCommand, runCommand } from './install.js';
 import { renderReport, toJson } from './report.js';
-import { untrustedNote } from './config.js';
-import { adapterFor, configFor, lookupContext, policyFor } from './setup.js';
+import { allowNote, untrustedNote } from './config.js';
+import { adapterFor, agentOf, configFor, lookupContext, policyFor } from './setup.js';
 import { CLIENTS, ecosystemOf, UsageError, type Client, type Command } from './types.js';
 import { VERSION } from './version.js';
 
@@ -15,8 +15,7 @@ const err = (text: string) => process.stderr.write(`${text}\n`);
 
 function configWithNote(cwd: string, options: Parameters<typeof configFor>[1]): ReturnType<typeof configFor> {
   const config = configFor(cwd, options);
-  const note = untrustedNote(config.untrusted);
-  if (note) err(note);
+  for (const note of [untrustedNote(config.untrusted, config.ignored), allowNote(config.notApplied)]) if (note) err(note);
   return config;
 }
 const usage = (client: Client) =>
@@ -34,7 +33,7 @@ function chooseClient(named: Client | undefined, cwd: string): Client {
   if (projects.length === 0) {
     throw new UsageError(
       'Could not tell which package manager this project uses (no package.json, pyproject.toml, requirements.txt, ' +
-        `Cargo.toml, pom.xml or build.gradle found). Name it instead: ${usage('npm')}, ${usage('pip')}, ${usage('cargo')} or ${usage('maven')}`,
+        `Cargo.toml, Gemfile, pom.xml or build.gradle found). Name it instead: ${usage('npm')}, ${usage('pip')}, ${usage('cargo')}, ${usage('gem')} or ${usage('maven')}`,
     );
   }
   if (projects.length > 1) {
@@ -58,7 +57,7 @@ async function runInit(parsed: Extract<ParsedArgs, { command: 'init' }>): Promis
   } catch {
     // a broken config file is reported by the commands that use it
   }
-  const changes = planInit(cwd, { targets: parsed.targets, hook: parsed.hook, clients, manifestEdits });
+  const changes = planInit(cwd, { targets: parsed.targets, hook: parsed.hook, agents: parsed.agents, clients, manifestEdits });
   const dry = parsed.options.dryRun;
   if (!dry) applyInit(cwd, changes);
 
@@ -74,8 +73,8 @@ async function runInit(parsed: Extract<ParsedArgs, { command: 'init' }>): Promis
   out('');
   if (dry) out('Dry run: nothing was written.');
   else out(`Agents in this project should now add packages with: ${clients.map(usage).join(' or ')}`);
-  if (!dry && changes.some((c) => c.file.startsWith('.claude/settings') && (c.action === 'create' || c.action === 'update'))) {
-    out('Start a new Claude Code session so it loads the hook.');
+  if (!dry && changes.some((c) => !/\.mdc?$/.test(c.file) && (c.action === 'create' || c.action === 'update'))) {
+    out('Start a new agent session so it loads the hook.');
   }
   if (!onPath('pkgsniff')) {
     err(
@@ -156,7 +155,7 @@ export async function main(argv: string[]): Promise<number> {
     return runCommands(cmds, options.json);
   }
 
-  const ctx = lookupContext(ecosystem, policyFor(options, config), { cwd, registry, noCache: options.noCache });
+  const ctx = lookupContext(ecosystem, policyFor({ ...options, agent: agentOf() }, config), { cwd, registry, noCache: options.noCache });
   const result = await checkPackages(adapter, requests, ctx);
 
   if (options.json) {
@@ -202,7 +201,7 @@ async function runTool(parsed: Extract<ParsedArgs, { command: 'run' }>): Promise
   const config = configWithNote(cwd, options);
   const adapter = await adapterFor(plan.client, cwd);
   const requests = plan.specs.map((spec) => adapter.parseSpec(spec));
-  const ctx = lookupContext(adapter.ecosystem, policyFor(options, config), { cwd, noCache: options.noCache });
+  const ctx = lookupContext(adapter.ecosystem, policyFor({ ...options, agent: agentOf() }, config), { cwd, noCache: options.noCache });
   const result = await checkPackages(adapter, requests, ctx);
   if (options.json) out(JSON.stringify(toJson(result), null, 2));
   else out(renderReport(result, { color: useColor(), now: ctx.now, mode: 'install' }));

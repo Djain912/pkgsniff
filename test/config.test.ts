@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_CHECKS } from '../src/check-list.js';
-import { findProjectConfig, loadConfig, parseCheckIds, updateConfigFile, userConfigPath } from '../src/config.js';
-import { matchesPrivateName, parseNpmrcScopes, privateScopeOf, privateScopesFor } from '../src/private-names.js';
+import { allowInConfigFile, findProjectConfig, loadConfig, parseCheckIds, untrustedNote, updateConfigFile, userConfigPath } from '../src/config.js';
+import { agentOf, policyFor } from '../src/setup.js';
+import { matchesNamePattern, parseNpmrcScopes, privateScopeOf, privateScopesFor } from '../src/private-names.js';
 
 let dir: string;
 beforeEach(() => {
@@ -16,7 +17,7 @@ const write = (file: string, value: unknown) => {
   mkdirSync(join(file, '..'), { recursive: true });
   writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value));
 };
-const load = (opts: Partial<Parameters<typeof loadConfig>[0]> = {}) => loadConfig({ cwd: dir, env: {}, userFile: null, ...opts });
+const load = (opts: Partial<Parameters<typeof loadConfig>[0]> = {}) => loadConfig({ cwd: dir, env: {}, userFile: null, managedFile: null, ...opts });
 
 describe('loadConfig', () => {
   it('starts from the defaults', () => {
@@ -47,7 +48,7 @@ describe('loadConfig', () => {
 
   it('turns on the dependency check for --deep, and "all" turns everything on', () => {
     expect(load({ deep: true }).checks.has('dependencies')).toBe(true);
-    expect(load({ enable: ['all'] }).checks.size).toBe(21);
+    expect(load({ enable: ['all'] }).checks.size).toBe(22);
     // "all" off leaves the one check that can't be turned off.
     expect([...load({ disable: ['all'] }).checks]).toEqual(['existence']);
   });
@@ -95,12 +96,12 @@ describe('updateConfigFile', () => {
 
 describe('private names', () => {
   it('matches names and patterns the way each registry compares names', () => {
-    expect(matchesPrivateName('npm', '@acme/ui', ['@acme/*'])).toBe(true);
-    expect(matchesPrivateName('npm', '@other/ui', ['@acme/*'])).toBe(false);
-    expect(matchesPrivateName('npm', 'acme-tools', ['acme-*'])).toBe(true);
-    expect(matchesPrivateName('pypi', 'Acme_Tools', ['acme-*'])).toBe(true);
-    expect(matchesPrivateName('crates', 'acme-core', ['acme_*'])).toBe(true);
-    expect(matchesPrivateName('npm', 'react', [])).toBe(false);
+    expect(matchesNamePattern('npm', '@acme/ui', ['@acme/*'])).toBe(true);
+    expect(matchesNamePattern('npm', '@other/ui', ['@acme/*'])).toBe(false);
+    expect(matchesNamePattern('npm', 'acme-tools', ['acme-*'])).toBe(true);
+    expect(matchesNamePattern('pypi', 'Acme_Tools', ['acme-*'])).toBe(true);
+    expect(matchesNamePattern('crates', 'acme-core', ['acme_*'])).toBe(true);
+    expect(matchesNamePattern('npm', 'react', [])).toBe(false);
   });
 
   it('reads only the scope registry lines of .npmrc, and skips public registries', () => {
@@ -127,5 +128,92 @@ describe('private names', () => {
     const scopes = privateScopesFor(join(project), home, {});
     expect(scopes.get('@acme')).toBe('npm.acme.dev');
     expect(scopes.get('@corp')).toBe('npm.corp.dev');
+  });
+});
+
+describe('allow and thresholds in config files', () => {
+  it.each([
+    [{ allow: ['npm:x'] }, /"allow" .* must be an object/],
+    [{ allow: { 'left-pad': ['age'] } }, /<ecosystem>:<name>/],
+    [{ allow: { 'go:x': ['age'] } }, /<ecosystem>:<name>/],
+    [{ allow: { 'npm:x': [] } }, /must list the checks/],
+    [{ allow: { 'npm:x': ['cooldown'] } }, /"cooldown" can't be turned off for one package/],
+    [{ allow: { 'npm:x': ['malware'] } }, /These can: age, popularity, install-scripts, name-similarity, deprecation/],
+    [{ allow: { 'npm:x': ['agee'] } }, /Unknown check "agee"/],
+    [{ allow: { 'npm:left-pad@1.3.0': ['age'] } }, /with no version/],
+    [{ allow: { 'pypi:requests==2.32.3': ['age'] } }, /with no version/],
+    [{ allow: { 'crates:serde@1': ['age'] } }, /with no version/],
+    [{ allow: { 'maven:com.google.guava:guava:33.0.0-jre': ['age'] } }, /with no version/],
+    [{ allow: { 'maven:guava': ['age'] } }, /with no version/],
+    [{ thresholds: { minAgeDays: 5 } }, /Unknown threshold "minAgeDays"/],
+    [{ thresholds: { minPackageAgeDays: -1 } }, /whole number, 0 or more/],
+    [{ thresholds: { lowDownloads: 1.5 } }, /whole number, 0 or more/],
+    [{ thresholds: { lowDownloads: '10' } }, /whole number, 0 or more/],
+  ])('refuses %j', (content, message) => {
+    write(join(dir, '.pkgsniff.json'), content);
+    expect(() => load({ trustFile: null })).toThrow(message);
+  });
+
+  it("takes the user file's allow list and thresholds, and an untrusted project's only where they are stricter", () => {
+    const user = join(dir, 'user', 'config.json');
+    write(user, { allow: { 'pypi:Some_Lib': ['popularity'] }, thresholds: { lowDownloads: 50 } });
+    write(join(dir, '.pkgsniff.json'), {
+      allow: { 'npm:x': ['age'] },
+      // A longer cooldown installs older versions, so it waits for trust too.
+      thresholds: { minPackageAgeDays: 7, establishedDownloads: 50_000, lowDownloads: 60, versionCooldownHours: 50_000 },
+    });
+    const c = load({ userFile: user, trustFile: null });
+    expect(c.allow).toEqual([{ ecosystem: 'pypi', name: 'Some_Lib', checks: ['popularity'], from: user }]);
+    expect(c.thresholds).toMatchObject({ lowDownloads: 60, minPackageAgeDays: 30, establishedDownloads: 50_000, versionCooldownHours: 72 });
+    expect(c.ignored).toEqual(['allows npm:x', 'sets minPackageAgeDays to 7', 'sets versionCooldownHours to 50000']);
+    expect(untrustedNote([], c.ignored.slice(0, 2))).toBe(
+      'Note: this project\'s .pkgsniff.json loosens pkgsniff (allows npm:x; sets minPackageAgeDays to 7), which doesn\'t apply until you trust the file: read it, then run "pkgsniff checks trust".',
+    );
+  });
+
+  it('keeps allow, thresholds and $schema when checks are turned on or off, and merges what is allowed', () => {
+    const file = join(dir, '.pkgsniff.json');
+    write(file, { $schema: 'https://example.test/schema.json', allow: { 'npm:x': ['age'] }, thresholds: { lowDownloads: 5 } });
+    updateConfigFile(file, ['popularity'], 'disable');
+    expect(allowInConfigFile(file, 'NPM:x', ['popularity', 'age']).key).toBe('npm:x');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      $schema: 'https://example.test/schema.json',
+      checks: { popularity: false },
+      allow: { 'npm:x': ['age', 'popularity'] },
+      thresholds: { lowDownloads: 5 },
+    });
+  });
+});
+
+describe('policyFor', () => {
+  const opts = { strict: false, relaxed: false };
+  it('turns on the stale-version check for an agent, unless the user set the vulnerabilities check', () => {
+    const agent = policyFor({ ...opts, agent: 'Codex' }, load());
+    expect(agent.staleVersions).toBe(true);
+    expect(agent.checks.has('vulnerabilities')).toBe(true);
+    expect(policyFor(opts, load()).checks.has('vulnerabilities')).toBe(false);
+    for (const set of [load({ disable: ['vulnerabilities'] }), load({ enable: ['vulnerabilities'] })]) {
+      const p = policyFor({ ...opts, agent: 'Codex' }, set);
+      expect(p.staleVersions).toBeUndefined();
+      expect(p.checks.has('vulnerabilities')).toBe(set.checks.has('vulnerabilities'));
+    }
+  });
+});
+
+describe('agentOf', () => {
+  it.each([
+    [{}, undefined],
+    [{ CLAUDECODE: '1' }, 'Claude Code'],
+    [{ CLAUDECODE: '0' }, undefined],
+    [{ CODEX_THREAD_ID: 'abc' }, 'Codex'],
+    [{ GEMINI_CLI: '1' }, 'Gemini CLI'],
+    [{ CLINE_ACTIVE: 'true' }, 'Cline'],
+    [{ AI_AGENT: 'amp' }, 'amp'],
+    [{ AI_AGENT: '1' }, 'an AI agent'],
+    [{ PKGSNIFF_AGENT: '1' }, 'an AI agent (PKGSNIFF_AGENT)'],
+    [{ PKGSNIFF_AGENT: '0', CLAUDECODE: '1', AI_AGENT: 'claude-code' }, undefined],
+    [{ PKGSNIFF_AGENT: '', CURSOR_AGENT: '1' }, 'Cursor'],
+  ])('reads %j as %s', (env, agent) => {
+    expect(agentOf(env)).toBe(agent);
   });
 });

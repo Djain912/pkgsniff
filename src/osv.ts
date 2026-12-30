@@ -5,13 +5,17 @@
 //   2. only when step 1 found something that matters: the advisories for the exact version (cached 24 hours)
 // OSV.dev being slow or down never blocks an install: the check says it couldn't ask.
 
+import semver from 'semver';
 import { httpPost } from './http.js';
+import { compareMavenVersions } from './adapters/maven-version.js';
+import { compareVersions, parseVersion } from './adapters/pep440.js';
 import { normalizePypiName } from './adapters/pypi.js';
+import { compareGemVersions } from './adapters/rubygems.js';
 import { USER_AGENT } from './version.js';
 import type { Ecosystem, Finding, LookupContext, PackageFacts, Policy } from './types.js';
 
 export const OSV_API = 'https://api.osv.dev/v1';
-const OSV_ECOSYSTEM: Record<Ecosystem, string> = { npm: 'npm', pypi: 'PyPI', crates: 'crates.io', maven: 'Maven' };
+const OSV_ECOSYSTEM: Record<Ecosystem, string> = { npm: 'npm', pypi: 'PyPI', crates: 'crates.io', maven: 'Maven', rubygems: 'RubyGems' };
 const HOUR = 3_600_000;
 const IDS_TTL_MS = 6 * HOUR;
 const DETAILS_TTL_MS = 24 * HOUR;
@@ -130,7 +134,8 @@ interface OsvVuln {
 
 function toAdvisory(v: OsvVuln, ecosystem: Ecosystem, name: string): Advisory | undefined {
   if (typeof v.id !== 'string') return undefined;
-  const a: Advisory = { id: v.id, malware: isMalwareId(v.id) || /^malicious code in /i.test(v.summary ?? '') };
+  // GitHub files some old backdoors as advisories: "rest-client Gem Contains Malicious Code".
+  const a: Advisory = { id: v.id, malware: isMalwareId(v.id) || /^malicious code in |\bcontains malicious code\b|\bmalicious version\b|\bbackdoor/i.test(v.summary ?? '') };
   if (v.summary) a.summary = v.summary;
   if (Array.isArray(v.aliases)) a.aliases = v.aliases.filter((x) => typeof x === 'string');
   const want = osvName(ecosystem, name).toLowerCase();
@@ -228,6 +233,17 @@ export function startOsv(ctx: LookupContext, ecosystem: Ecosystem, names: string
   );
 }
 
+/** Whether `fix` comes after `version` in the ecosystem's order; true when either can't be read, so the hole is still reported. */
+function newer(ecosystem: Ecosystem, fix: string, version: string): boolean {
+  if (ecosystem === 'maven') return compareMavenVersions(fix, version) > 0;
+  if (ecosystem === 'rubygems') return compareGemVersions(fix, version) > 0;
+  if (ecosystem === 'pypi') {
+    const [a, b] = [parseVersion(fix), parseVersion(version)];
+    return !a || !b || compareVersions(a, b) > 0;
+  }
+  return !semver.valid(fix) || !semver.valid(version) || semver.gt(fix, version);
+}
+
 /** Step 2, when step 1 found advisories that matter, and the findings. */
 export async function osvFindings(ctx: LookupContext, facts: PackageFacts, step1: OsvResult): Promise<Finding[]> {
   const { policy } = ctx;
@@ -259,9 +275,17 @@ export async function osvFindings(ctx: LookupContext, facts: PackageFacts, step1
     }
   } catch (e) {
     const message = `OSV.dev lists ${malwareIds.length > 0 ? `malware reports (${malwareIds.slice(0, 3).join(', ')})` : 'advisories'} for this package, but could not say which versions (${errorOf(e)}).`;
-    return [{ check: malwareIds.length > 0 ? 'malware' : 'vulnerabilities', severity: malwareIds.length > 0 ? 'block' : 'warn', message }];
+    // Not knowing about holes the user never asked about isn't a reason to stop an agent.
+    const severity = malwareIds.length > 0 ? 'block' : policy.staleVersions ? 'info' : 'warn';
+    return [{ check: malwareIds.length > 0 ? 'malware' : 'vulnerabilities', severity, message }];
   }
-  return advisoryFindings(policy, facts.version, advisories, malwareIds);
+  // An advisory with several ranges lists fixes older than this version too: only a newer one is a way out.
+  const version = facts.version;
+  const withNewerFixes = advisories.map(({ fixed, ...a }) => {
+    const later = fixed?.filter((f) => newer(facts.ecosystem, f, version));
+    return later?.length ? { ...a, fixed: later } : a;
+  });
+  return advisoryFindings(policy, version, withNewerFixes, malwareIds, facts.skippedNewer?.version);
 }
 
 const describeAdvisory = (a: Advisory): string => {
@@ -269,7 +293,11 @@ const describeAdvisory = (a: Advisory): string => {
   return `${a.id}${bits.length > 0 ? ` (${bits.join(', ')})` : ''}`;
 };
 
-export function advisoryFindings(policy: Policy, version: string, advisories: Advisory[], malwareIdsAnyVersion: string[] = []): Finding[] {
+/**
+ * `inCooldown`: a newer version pkgsniff passed over for the cooldown. For an agent the hole is then
+ * pkgsniff's choice, not the agent's, so a non-critical one is a note.
+ */
+export function advisoryFindings(policy: Policy, version: string, advisories: Advisory[], malwareIdsAnyVersion: string[] = [], inCooldown?: string): Finding[] {
   const findings: Finding[] = [];
   const malware = advisories.filter((a) => a.malware);
   if (policy.checks.has('malware')) {
@@ -288,17 +316,25 @@ export function advisoryFindings(policy: Policy, version: string, advisories: Ad
       });
     }
   }
-  const vulns = advisories.filter((a) => !a.malware);
+  // For an agent, only holes a newer release fixes: those mean it asked for an old version (stale-version check).
+  const vulns = advisories.filter((a) => !a.malware && (!policy.staleVersions || a.fixed !== undefined));
   if (policy.checks.has('vulnerabilities') && vulns.length > 0) {
     const critical = vulns.filter((a) => a.severity === 'CRITICAL');
     const shown = [...critical, ...vulns.filter((a) => a.severity !== 'CRITICAL')].slice(0, 4).map(describeAdvisory);
     const more = vulns.length > shown.length ? ` and ${vulns.length - shown.length} more` : '';
+    const cooling = policy.staleVersions && inCooldown !== undefined;
     findings.push({
       check: 'vulnerabilities',
-      severity: critical.length > 0 ? 'block' : 'warn',
+      severity: critical.length > 0 ? 'block' : cooling ? 'info' : 'warn',
       message:
         `${vulns.length} known vulnerabilit${vulns.length === 1 ? 'y' : 'ies'} in ${version}: ${shown.join(', ')}${more}.` +
-        (critical.length > 0 ? ' Critical ones block; pick a fixed version.' : ''),
+        (cooling
+          ? ` ${inCooldown} is newer, but still in its cooldown.`
+          : policy.staleVersions
+            ? ' Ask for a fixed version (the newest is usually best).'
+            : critical.length > 0
+              ? ' Critical ones block; pick a fixed version.'
+              : ''),
     });
   }
   return findings;

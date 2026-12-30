@@ -68,6 +68,7 @@ describe('parseArgs', () => {
       command: 'init',
       targets: ['claude', 'agents', 'cursor'],
       hook: 'project',
+      agents: [],
       options: NO_OPTIONS,
     });
     expect(parseArgs(['init', '--only', 'agents,cursor', '--dry-run'])).toMatchObject({
@@ -79,6 +80,15 @@ describe('parseArgs', () => {
     expect(parseArgs(['init', '--only=claude', '--no-hook'])).toMatchObject({ targets: ['claude'], hook: 'none' });
     expect(() => parseArgs(['init', '--only', 'vscode'])).toThrow(/Unknown init target "vscode"/);
     expect(() => parseArgs(['init', '--force'])).toThrow(/Unknown option --force/);
+    expect(parseArgs(['init', '--agent', 'codex,cursor'])).toMatchObject({ hook: 'none', agents: ['codex', 'cursor'] });
+    expect(parseArgs(['init', '--agent=claude,cline', '--local-hook'])).toMatchObject({ hook: 'local', agents: ['cline'] });
+    expect(parseArgs(['init', '--agent', 'all'])).toMatchObject({
+      hook: 'project',
+      agents: ['codex', 'copilot', 'cursor', 'gemini', 'devin', 'windsurf', 'cline', 'opencode'],
+    });
+    expect(parseArgs(['init', '--agent', 'all', '--no-hook'])).toMatchObject({ hook: 'none', agents: [] });
+    expect(() => parseArgs(['init', '--agent', 'codex,vim'])).toThrow(/Unknown agent "vim"/);
+    expect(() => parseArgs(['init', '--agent'])).toThrow(/--agent needs a list/);
   });
 
   it('parses --relaxed, and refuses it together with --strict', () => {

@@ -1,18 +1,19 @@
-// Finds the registry dependencies a package.json, pyproject.toml, requirements file, Pipfile or Cargo.toml
-// declares, so the hook can check the ones an edit adds, as build-files.ts does for Java. Only
+// Finds the registry dependencies a package.json, pyproject.toml, requirements file, Pipfile, Cargo.toml,
+// Gemfile or gemspec declares, so the hook can check the ones an edit adds, as build-files.ts does for Java. Only
 // dependencies pkgsniff can look up are returned: git, path, URL and workspace ones are left out.
 
 import { crateKey, parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parseVersion } from '../adapters/pep440.js';
-import { isRequirementsFile, REMOTE_SOURCE, sourceFlagProblem } from '../args.js';
+import { isGemfile, isRequirementsFile, REMOTE_SOURCE, sourceFlagProblem } from '../args.js';
 import { normalizePypiName, parsePypiSpec } from '../adapters/pypi.js';
+import { parseGemSpec, RUBYGEMS_URL } from '../adapters/rubygems.js';
 import { parseToml, tableAt, type TomlTable, type TomlValue } from '../toml.js';
 
-export type ManifestKind = 'package.json' | 'pyproject' | 'requirements' | 'pipfile' | 'cargo';
+export type ManifestKind = 'package.json' | 'pyproject' | 'requirements' | 'pipfile' | 'cargo' | 'gemfile';
 
 export interface ManifestDependency {
-  ecosystem: 'npm' | 'pypi' | 'crates';
+  ecosystem: 'npm' | 'pypi' | 'crates' | 'rubygems';
   /** The registry name (the real name for npm aliases and renamed crates). */
   name: string;
   /** The version requirement as written, '' when none. */
@@ -29,6 +30,7 @@ export function manifestKind(filePath: string): ManifestKind | undefined {
   if (base === 'pyproject.toml') return 'pyproject';
   if (base === 'pipfile') return 'pipfile';
   if (base === 'cargo.toml') return 'cargo';
+  if (isGemfile(filePath)) return 'gemfile';
   return isRequirementsFile(filePath) ? 'requirements' : undefined;
 }
 
@@ -350,6 +352,117 @@ function cargoDependencies(text: string): ManifestDependency[] | undefined {
   return out;
 }
 
+// --- Ruby: Gemfile, gems.rb and gemspecs --------------------------------------------------------
+
+/** gem options that take a gem from somewhere other than rubygems.org; git_source(:name) adds more. */
+const GEM_NOT_RUBYGEMS = ['git', 'github', 'gitlab', 'bitbucket', 'gist', 'path', 'source'];
+/** gem and plugin lines (Bundler installs plugins from rubygems.org too), and gemspec dependencies. */
+const GEM_CALL = /^(?:gem|plugin|\w+\.add_(?:runtime_|development_)?dependency)\b\s*\(?\s*(['"])([^'"]+)\1(.*)$/;
+/** An option name in any spelling Bundler takes: git: "x", git:"x", :git => "x", "git" => "x", {git: "x"}. */
+const GEM_OPTION = /(?:^|[,({\s]):?['"]?(\w+)['"]?(?::(?!:)|\s*=>)/g;
+/** Lines that name where gems come from, with a string or not (source ENV.fetch(...), eval_gemfile File.join(...)). */
+const SOURCE_LINE = /^(?:source|path|git|github|gitlab|bitbucket|gist|eval_gemfile|instance_eval)\b/;
+
+/** One statement split where a gem line follows a block opener on the same line (group :test do gem "x" end). */
+function statements(code: string): string[] {
+  const opener = /^(.*?(?:\bdo(?:\s*\|[^|]*\|)?|\bthen|\{(?:\s*\|[^|]*\|)?))\s+((?:gem|plugin)\b.*)$/.exec(code);
+  const parts = opener ? [opener[1]!, opener[2]!] : [code];
+  const tail = /^(?!end\b)(.*\S)\s+end$/.exec(parts.at(-1)!);
+  if (tail) parts.splice(-1, 1, tail[1]!, 'end');
+  return parts;
+}
+
+/**
+ * Ruby statements without comments (# outside a string, =begin...=end), split on ";", with a line that
+ * ends in a comma or "(" joined to the next.
+ */
+function rubyLines(text: string): string[] {
+  const out: string[] = [];
+  let pending = '';
+  let doc = false;
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    if (doc || /^=begin\b/.test(line)) {
+      doc = !/^=end\b/.test(line);
+      continue;
+    }
+    const parts: string[] = [];
+    let from = 0;
+    let to = line.length;
+    let quote = '';
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i]!;
+      if (quote) {
+        if (c === '\\') i++;
+        else if (c === quote) quote = '';
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === '#') {
+        to = i;
+        break;
+      } else if (c === ';') {
+        parts.push(line.slice(from, i));
+        from = i + 1;
+      }
+    }
+    parts.push(line.slice(from, to));
+    parts.forEach((part, k) => {
+      const code = `${k === 0 ? pending : ''} ${part.trim()}`.trim();
+      if (k === 0) pending = '';
+      if (k === parts.length - 1 && /[,(]$/.test(code)) pending = code;
+      else if (code) out.push(...statements(code));
+    });
+  }
+  if (pending) out.push(...statements(pending));
+  return out;
+}
+
+/**
+ * The gems a Gemfile or gemspec takes from rubygems.org, and the lines that take gems from anywhere else.
+ * shortcut: reads gem lines, not Ruby: a gem named through a variable or an old %q<name> is not seen.
+ */
+function gemfileScan(text: string): { deps: ManifestDependency[]; sources: string[] } {
+  const deps: ManifestDependency[] = [];
+  const sources: string[] = [];
+  const notRubygems = new Set(GEM_NOT_RUBYGEMS);
+  // Per open block: whether its gems come from somewhere other than rubygems.org (git "url" do ... end).
+  const blocks: boolean[] = [];
+  for (const code of rubyLines(text)) {
+    if (/^end\b/.test(code)) {
+      blocks.pop();
+      continue;
+    }
+    const opens = /\bdo(?:\s*\|[^|]*\|)?$/.test(code) || (/^(?:if|unless|case|while|until|begin)\b/.test(code) && !/\bend$/.test(code));
+    const custom = /^git_source\s*\(?\s*:?['"]?(\w+)/.exec(code);
+    if (custom) notRubygems.add(custom[1]!);
+    const header = /^(\w+)\s*\(?\s*(['"])([^'"]*)\2(.*)$/.exec(code);
+    const named = header && (notRubygems.has(header[1]!) || header[1] === 'eval_gemfile');
+    if (named || (!header && SOURCE_LINE.test(code)) || /^instance_eval\b/.test(code)) {
+      // source "https://rubygems.org", type: "x" installs a Bundler plugin for the source type.
+      const elsewhere = !named || header![1] !== 'source' || !RUBYGEMS_URL.test(header![3]!) || /\btype\s*(?::|=>)/.test(header![4]!);
+      if (elsewhere) sources.push(code);
+      if (opens) blocks.push(elsewhere);
+      continue;
+    }
+    const call = GEM_CALL.exec(code);
+    if (call) {
+      const rest = call[3]!;
+      // source: "https://rubygems.org" on a gem is rubygems.org.
+      const valueAfter = (m: RegExpExecArray) => /^\s*(['"])([^'"]*)\1/.exec(rest.slice(m.index + m[0].length))?.[2] ?? '';
+      const options = [...rest.matchAll(GEM_OPTION)];
+      if (options.some((m) => notRubygems.has(m[1]!) && !(m[1] === 'source' && RUBYGEMS_URL.test(valueAfter(m))))) sources.push(code);
+      else if (!blocks.includes(true)) {
+        // The requirements are the strings (or an array of them) right after the name: not an option or "if ENV[...]".
+        const head = /^(?:\s*,\s*(?:\[[^\]]*\]|(['"])[^'"]*\1))*/.exec(rest)![0];
+        const requirements = [...head.matchAll(/(['"])([^'"]*)\1/g)].map((m) => m[2]!.trim());
+        const name = call[2]!.trim();
+        const raw = firstAccepted(parseGemSpec, [...(requirements.length > 0 ? [`${name}:${requirements.join(', ')}`] : []), name]);
+        if (raw !== undefined) deps.push({ ecosystem: 'rubygems', name, spec: requirements.join(', '), raw });
+      }
+    }
+    if (opens) blocks.push(false);
+  }
+  return { deps, sources };
+}
+
 // --- package sources pkgsniff can't check ------------------------------------------------------
 
 /** npm's GitHub shorthand, "user/repo" or "user/repo#ref". */
@@ -372,6 +485,7 @@ export function sourcesIn(text: string, kind: ManifestKind): string[] | undefine
   const tableKeys = (label: string, value: TomlValue | undefined, keys: string[]) => {
     if (isTable(value) && keys.some((k) => k in value)) out.push(`${label} = ${JSON.stringify(value)}`);
   };
+  if (kind === 'gemfile') return gemfileScan(text).sources;
   if (kind === 'package.json') {
     let doc: unknown;
     try {
@@ -452,6 +566,7 @@ export function sourcesAdded(before: string, after: string, kind: ManifestKind):
 function nameKey(d: ManifestDependency): string {
   if (d.ecosystem === 'pypi') return normalizePypiName(d.name);
   if (d.ecosystem === 'crates') return crateKey(d.name);
+  if (d.ecosystem === 'rubygems') return d.name.toLowerCase();
   return d.name;
 }
 
@@ -468,7 +583,9 @@ export function dependenciesIn(text: string, kind: ManifestKind): ManifestDepend
           ? requirementsDependencies(text)
           : kind === 'pipfile'
             ? pipfileDependencies(text)
-            : cargoDependencies(text);
+            : kind === 'gemfile'
+              ? gemfileScan(text).deps
+              : cargoDependencies(text);
   if (!found) return undefined;
   // The same requirement in two sections (devDependencies and peerDependencies) is one dependency.
   const seen = new Set<string>();

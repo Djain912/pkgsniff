@@ -8,3 +8,6 @@ coverage/
 brag-output*/
 # Personal Claude Code settings
 .claude/settings.local.json
+# Benchmark build output and the collector's HTTP cache
+.bench-build/
+bench/.cache/

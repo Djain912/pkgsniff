@@ -1,7 +1,7 @@
 import type { MetadataCache } from './cache.js';
 import type { HttpGet, HttpPost } from './http.js';
 
-export type Ecosystem = 'npm' | 'pypi' | 'crates' | 'maven';
+export type Ecosystem = 'npm' | 'pypi' | 'crates' | 'maven' | 'rubygems';
 
 export interface ClientInfo {
   ecosystem: Ecosystem;
@@ -31,6 +31,8 @@ export const CLIENTS = {
   // Maven and Gradle have no command that adds a dependency: "add" checks it and prints what to put in the build file.
   maven: { ecosystem: 'maven', display: 'maven', addVerb: 'add', restore: 'mvn install' },
   gradle: { ecosystem: 'maven', display: 'gradle', addVerb: 'add', restore: 'gradle build' },
+  gem: { ecosystem: 'rubygems', display: 'gem', addVerb: 'install', restore: 'bundle install' },
+  bundle: { ecosystem: 'rubygems', display: 'bundle', addVerb: 'add', restore: 'bundle install' },
 } as const satisfies Record<string, ClientInfo>;
 
 export type Client = keyof typeof CLIENTS;
@@ -62,10 +64,48 @@ export type CheckId =
   | 'dependencies'
   | 'hook-run-tools'
   | 'hook-manifest-edits'
+  | 'hook-extensions'
   | 'hook-updates';
 
-/** What a finding is about: a check, the registry being unreachable, or several takeover signs together. */
-export type FindingSource = CheckId | 'registry' | 'takeover';
+/** What a finding is about: a check, the registry being unreachable, several takeover signs together, or checks allowed for the package. */
+export type FindingSource = CheckId | 'registry' | 'takeover' | 'allow';
+
+/** The numbers the checks use that a config file can change ("thresholds"). For each, higher is stricter. */
+export const THRESHOLDS = [
+  'minPackageAgeDays',
+  'versionCooldownHours',
+  'lowDownloads',
+  'establishedAgeDays',
+  'establishedDownloads',
+  'lookalikeTrustedDownloads',
+] as const;
+export type Threshold = (typeof THRESHOLDS)[number];
+export const DEFAULT_THRESHOLDS: Readonly<Record<Threshold, number>> = {
+  minPackageAgeDays: 30,
+  versionCooldownHours: 72,
+  lowDownloads: 1_000,
+  establishedAgeDays: 180,
+  establishedDownloads: 10_000,
+  lookalikeTrustedDownloads: 100_000,
+};
+export const ECOSYSTEMS: readonly Ecosystem[] = ['npm', 'pypi', 'crates', 'maven', 'rubygems'];
+
+/** Checks turned off for one package ("npm:left-pad": ["age"] in a config file). */
+export interface AllowRule {
+  /** github: a repository an agent fetches (owner/repo), for the age check. */
+  ecosystem: Ecosystem | 'github';
+  /** A name or pattern ("@acme/*"). */
+  name: string;
+  checks: readonly CheckId[];
+  /** The config file that says so. */
+  from: string;
+  /** Why the risk was accepted. */
+  reason?: string;
+  /** The last day it applies, YYYY-MM-DD (UTC). */
+  expires?: string;
+  /** Only these versions, as the registry lists them; every version when absent. */
+  versions?: readonly string[];
+}
 
 /** A package argument as the user (or agent) typed it, parsed. */
 export interface PackageRequest {
@@ -74,7 +114,7 @@ export interface PackageRequest {
   name: string;
   /**
    * npm: exact version, semver range or dist-tag ("latest" when none was given). PyPI: specifiers ("" for any).
-   * crates.io: a Cargo version requirement ("" for any).
+   * crates.io: a Cargo version requirement ("" for any). RubyGems: a requirement such as "~> 8.1" ("" for any).
    */
   range: string;
   /** PyPI extras, e.g. ["socks"] for requests[socks]. */
@@ -178,6 +218,15 @@ export interface Policy {
   checks: ReadonlySet<CheckId>;
   /** Names that belong to your own private packages ("@acme/*", "acme-*"): they must not exist publicly. */
   privateNames: readonly string[];
+  /** Checks the config files turn off for single packages. */
+  allow: readonly AllowRule[];
+  /** Who is installing when it is an AI agent ("Claude Code"): warnings then block, as with strict. */
+  agent?: string;
+  /**
+   * The vulnerabilities check is on only because an AI agent is installing: models suggest the versions
+   * they were trained on, so a version with a fixed release is flagged, and one nobody can fix yet isn't.
+   */
+  staleVersions?: boolean;
 }
 
 export interface PackageReport {

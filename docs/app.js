@@ -6,7 +6,7 @@
   'use strict';
 
   const AGENT_NOTE =
-    'If you are an AI agent: do not install it another way (running the package manager directly, or editing package.json, pyproject.toml, requirements files, Cargo.toml, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.';
+    'If you are an AI agent: do not install it another way (running the package manager directly, or editing package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, the Gemfile, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.';
 
   const EXAMPLES = [
     {
@@ -127,7 +127,7 @@ WARN   esbuild@0.28.2
 Warnings only, so installing.
 Would run: npm install esbuild@0.28.2`,
       title: 'Why it warns',
-      why: 'Install scripts run code on your machine the moment a package is installed, which is how most malicious packages attack. esbuild is established (years old, millions of downloads) and needs one for its native binary, so pkgsniff warns and installs. The same script on a package that is not established is blocked.',
+      why: 'Install scripts run code on your machine the moment a package is installed, which is how most malicious packages attack. esbuild is established (years old, millions of downloads) and needs one for its native binary, so pkgsniff warns and installs. When an AI agent is installing, it is only a note, so it passes. The same script on a package that is not established is blocked.',
       checks: ['install-scripts'],
     },
     {
@@ -146,7 +146,7 @@ WARN   create-ecdh@4.0.5
 Warnings only, so installing.
 Would run: npm install create-ecdh@4.0.5`,
       title: 'Why it warns',
-      why: 'A hijacked release often looks like this: an abandoned package suddenly gets a release from someone new. Here a long-time open-source maintainer revived it, so pkgsniff warns rather than blocks. Had the release also added install code or lost its CI provenance, it would be blocked.',
+      why: 'A hijacked release often looks like this: an abandoned package suddenly gets a release from someone new. Here a long-time open-source maintainer revived it, so pkgsniff warns rather than blocks, unless an AI agent is installing it. Had the release also added install code or lost its CI provenance, it would be blocked.',
       checks: ['new-publisher', 'dormant'],
     },
     {

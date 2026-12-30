@@ -3,10 +3,12 @@
 // harmless; it must never stop one that installs packages (test/hook.test.ts checks every
 // blocked case).
 
-const PACKAGE_MANAGER = /npm|npx|yarn|bun|pip|uv|poetry|cargo/i;
+import path from 'node:path';
+
+const PACKAGE_MANAGER = /npm|npx|yarn|bun|pip|uv|poetry|cargo|gem|bundle/i;
 /** Every subcommand the hook blocks (npm's install aliases, add, bun's "a", ...) as a whole word. */
 const INSTALL_VERB =
-  /(?<![\w.-])(?:a|add|i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|it|install-test)(?![\w.-])/i;
+  /(?<![\w.-])(?:a|ad|add|i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|it|install-test)(?![\w.-])/i;
 /** One-off tool runners (npx, npm create, pnpm dlx, bun x, uvx, uv tool, pipx) and update commands. */
 const RUN_OR_UPDATE_WORD =
   /(?<![\w.-])(?:npx|pnpx|bunx|uvx|pipx|dlx|x|exec|create|init|innit|c|tool|update|up|upgrade|-U|--upgrade(?:-package)?|--with(?:-requirements|-executables-from)?)(?![\w-])/i;
@@ -15,9 +17,9 @@ const UV_WITH_FLAG = /(?:^|[\s;&|(])-w/i;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 /** Build files whose edits can add Java dependencies (same list as build-files.ts). */
 const BUILD_FILE = /(?:^|[\\/])(?:pom\.xml|(?:build|settings)\.gradle(?:\.kts)?|[^\\/]*\.versions\.toml)$/i;
-/** Manifests whose edits can add npm, PyPI or crates.io dependencies (same list as manifests.ts). */
+/** Manifests whose edits can add npm, PyPI, crates.io or rubygems.org dependencies (same list as manifests.ts). */
 const MANIFEST_FILE =
-  /(?:^|[\\/])(?:package\.json|pyproject\.toml|requirements[^\\/]*\.(?:txt|in)|requirements[\\/][^\\/]+\.(?:txt|in)|pipfile|cargo\.toml)$/i;
+  /(?:^|[\\/])(?:package\.json|pyproject\.toml|requirements[^\\/]*\.(?:txt|in)|requirements[\\/][^\\/]+\.(?:txt|in)|pipfile|cargo\.toml|(?![^\\/]*\.lock$)gemfile(?:\.[^\\/]+)?|gems\.rb|gem\.deps\.rb|[^\\/]+\.(?:gemfile|gemspec))$/i;
 /** What the hook tells the agent when a command or edit would loosen pkgsniff. */
 export const ASK_THE_USER =
   "Turning checks off, installing from another registry or changing pkgsniff's settings is for the user to decide. " +
@@ -25,13 +27,25 @@ export const ASK_THE_USER =
 
 /** pkgsniff's settings, and the files that say where npm, yarn, bun, pip, uv and cargo install from: only the user changes them. */
 export const SETTINGS_FILE =
-  /(?:^|[\\/])(?:\.pkgsniff\.json|\.npmrc|\.yarnrc(?:\.yml)?|bunfig\.toml|uv\.toml|pip\.(?:conf|ini))$|[\\/]\.cargo[\\/]config(?:\.toml)?$|[\\/]pkgsniff[\\/](?:config|trusted)\.json$/i;
-/** Claude Code's settings files, which run the pkgsniff hook. */
-export const CLAUDE_SETTINGS = /(?:^|[\\/])\.claude[\\/]settings(?:\.local)?\.json$/i;
+  /(?:^|[\\/])(?:\.pkgsniff\.json|\.npmrc|\.yarnrc(?:\.yml)?|bunfig\.toml|uv\.toml|pip\.(?:conf|ini)|\.?gemrc)$|[\\/]\.cargo[\\/]config(?:\.toml)?$|[\\/]\.bundle[\\/]config$|[\\/]pkgsniff[\\/](?:config|trusted|policy)\.json$/i;
+/** The files that make agents run the pkgsniff hook: Claude Code's settings, and the other agents' hook files ("pkgsniff init --agent"). */
+export const AGENT_SETTINGS =
+  /(?:^|[\\/])(?:\.claude[\\/]settings(?:\.local)?\.json|\.codex[\\/](?:hooks\.json|config\.toml)|\.gemini[\\/]settings\.json|\.github[\\/](?:hooks[\\/][^\\/]+\.json|copilot[\\/]settings(?:\.local)?\.json)|\.cursor[\\/]hooks\.json|\.devin[\\/](?:hooks\.v1|config(?:\.local)?)\.json|\.windsurf[\\/]hooks\.json|(?:\.clinerules|Cline)[\\/]hooks[\\/]PreToolUse(?:\.ps1)?|\.opencode[\\/]plugins?[\\/][^\\/]+|opencode\.jsonc?)$/i;
 /** Commands that might loosen pkgsniff (hook/raw-installs.ts, loosensPkgsniff). Quotes and backslashes are gone by now. */
 const MENTIONS_SETTINGS =
-  /pkgsniff|npmrc|yarnrc|bunfig|pip\.(?:conf|ini)|uv\.toml|\.cargo|config\s+set|source\s+add|npm_config_|(?:pip|uv)_(?:index|extra|default|find|config)|cargo_registr|yarn_npm|bun_config|\.claude|claude\s+plugin/i;
+  /pkgsniff|npmrc|yarnrc|bunfig|pip\.(?:conf|ini)|uv\.toml|\.cargo|config\s+set|source\s+add|npm_config_|(?:pip|uv)_(?:index|extra|default|find|config)|cargo_registr|yarn_npm|bun_config|gemrc|\.bundle|gem\s+so|bundler?\s+config|bundle_(?:mirror|gemfile|config|user_config|user_home|app_config)|mcp[._-](?:json|config|settings)|claude_desktop_config|\.claude|claude\s+plugin|\.codex|\.gemini|\.github|\.cursor|\.devin|\.windsurf|\.clinerules|cline.?hooks|opencode|setx|SetEnvironmentVariable|HKCU|HKEY_CURRENT_USER|pkgsni~/i;
 const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|pyproject\.toml|requirements|pipfile|cargo\.toml/i;
+/** Files that list the MCP servers an agent starts: Claude Code and Desktop, Cursor, VS Code, Copilot CLI, Windsurf and Devin, Cline, Roo, Kiro, Grok, Continue, Zed. */
+export const MCP_CONFIG = /(?:^|[\\/])(?:(?:\.|managed-)?mcp\.json|mcp_config(?:\.local)?\.json|mcp-config\.json|(?:cline_)?mcp_settings\.json|claude_desktop_config\.json|\.claude\.json|\.grok[\\/]config\.toml|\.continue[\\/]mcpServers[\\/][^\\/]+\.json|zed[\\/]settings\.json)$/i;
+/** Commands that add an MCP server or plugin, or fetch a repository: extensions.ts checks them. */
+const MENTIONS_EXTENSION = /\bmcp\s+(?:add|install)|--add-mcp|\b(?:add|install)-mcp\b|\bskills\s+a\b|\bclone\b|\bdegit\b|\btiged\b|\bskills?\s+(?:add|install)\b|\bmarketplace\s+add\b|\bplugin\s+(?:add|install)\b|\bextensions\s+install\b|\bsubmodule\s+add\b|install-skill-from-github/i;
+export const mentionsExtension = (command: string): boolean => MENTIONS_EXTENSION.test(unquote(command));
+
+/**
+ * A file path as the file system reads it, for the patterns above: / for \\, doubled separators and . and .. parts
+ * resolved, and the main data stream's name (file::$DATA) and Windows' trailing dots and spaces dropped.
+ */
+export const filePath = (file: string): string => path.posix.normalize(file.replace(/::\$DATA$/i, '').replace(/\\/g, '/')).replace(/(?<=[^./])[. ]+$/, '');
 
 /**
  * Shell quoting and escapes can split a word without changing what the shell runs
@@ -53,14 +67,14 @@ export function hookRoute(input: string): 'command' | 'edit' | undefined {
   try {
     event = JSON.parse(input.replace(/^\uFEFF/, '')) as typeof event;
   } catch {
-    // The full hook reports the bad input. Pass it on only if it could be a command.
+    // The full hook blocks input it can't read. Pass it on only if it could be a command.
     const raw = unquote(input);
-    return PACKAGE_MANAGER.test(raw) || MENTIONS_SETTINGS.test(raw) || MENTIONS_BUILD_FILE.test(raw) ? 'command' : undefined;
+    return PACKAGE_MANAGER.test(raw) || MENTIONS_SETTINGS.test(raw) || MENTIONS_BUILD_FILE.test(raw) || MENTIONS_EXTENSION.test(raw) ? 'command' : undefined;
   }
   const toolInput = event?.tool_input;
   if (typeof event?.tool_name === 'string' && EDIT_TOOLS.has(event.tool_name)) {
     const file = toolInput?.file_path;
-    return typeof file === 'string' && [BUILD_FILE, MANIFEST_FILE, SETTINGS_FILE, CLAUDE_SETTINGS].some((re) => re.test(file))
+    return typeof file === 'string' && [BUILD_FILE, MANIFEST_FILE, SETTINGS_FILE, AGENT_SETTINGS, MCP_CONFIG].some((re) => re.test(filePath(file)))
       ? 'edit'
       : undefined;
   }
@@ -69,7 +83,8 @@ export function hookRoute(input: string): 'command' | 'edit' | undefined {
   const text = unquote(command);
   return (
     (PACKAGE_MANAGER.test(text) && (INSTALL_VERB.test(text) || RUN_OR_UPDATE_WORD.test(text) || UV_WITH_FLAG.test(text))) ||
-    MENTIONS_SETTINGS.test(text)
+    MENTIONS_SETTINGS.test(text) ||
+    MENTIONS_EXTENSION.test(text)
   )
     ? 'command'
     : undefined;

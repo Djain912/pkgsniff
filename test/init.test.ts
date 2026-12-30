@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -221,5 +221,92 @@ describe('planInit + applyInit', () => {
   it('only writes the chosen targets', () => {
     const dir = project();
     expect(actions(dir, { targets: ['agents'], hook: 'none', clients: ['npm'] })).toEqual([['AGENTS.md', 'create']]);
+  });
+});
+
+describe('init --agent', () => {
+  const AGENTS: InitSettings = { targets: [], hook: 'none', clients: ['npm'], agents: ['codex', 'copilot', 'cursor', 'gemini', 'devin', 'windsurf', 'cline', 'opencode'] };
+  const json = (dir: string, file: string) => JSON.parse(readText(dir, file));
+
+  it("writes each agent's hook where that agent reads it, and nothing twice", () => {
+    const dir = project();
+    expect(actions(dir, AGENTS)).toEqual([
+      ['.codex/hooks.json', 'create'],
+      ['.github/hooks/pkgsniff.json', 'create'],
+      ['.cursor/hooks.json', 'create'],
+      ['.gemini/settings.json', 'create'],
+      ['.devin/hooks.v1.json', 'create'],
+      ['.windsurf/hooks.json', 'create'],
+      ['.clinerules/hooks/PreToolUse', 'create'],
+      ['.clinerules/hooks/PreToolUse.ps1', 'create'],
+      ['.opencode/plugins/pkgsniff.js', 'create'],
+    ]);
+    applyInit(dir, planInit(dir, AGENTS));
+    expect(json(dir, '.codex/hooks.json').hooks.PreToolUse[0]).toEqual({
+      matcher: 'Bash|apply_patch',
+      hooks: [{ type: 'command', command: 'pkgsniff hook codex', commandWindows: 'pkgsniff.cmd hook codex', timeout: 30 }],
+    });
+    expect(json(dir, '.cursor/hooks.json')).toEqual({ version: 1, hooks: { beforeShellExecution: [{ command: 'pkgsniff hook cursor', timeout: 30, failClosed: true }] } });
+    // PowerShell's default policy won't run npm's pkgsniff.ps1, so the Windows commands name pkgsniff.cmd.
+    expect(json(dir, '.github/hooks/pkgsniff.json')).toMatchObject({ version: 1, hooks: { preToolUse: [{ bash: 'pkgsniff hook copilot', powershell: 'pkgsniff.cmd hook copilot' }] } });
+    expect(json(dir, '.windsurf/hooks.json').hooks.pre_run_command[0].powershell).toBe('pkgsniff.cmd hook windsurf; exit $LASTEXITCODE');
+    expect(json(dir, '.devin/hooks.v1.json').PreToolUse[0].matcher).toBe('^(exec|write|edit|apply_patch)$');
+    expect(json(dir, '.devin/hooks.v1.json').PreToolUse[0].hooks[0]).toMatchObject({ command: 'pkgsniff hook devin', fail_closed: true });
+    expect(readText(dir, '.clinerules/hooks/PreToolUse')).toMatch(/^#!\/usr\/bin\/env bash\n[^]*exec pkgsniff hook cline\n$/);
+    expect(readText(dir, '.opencode/plugins/pkgsniff.js')).toContain("spawn('pkgsniff hook opencode'");
+    if (process.platform !== 'win32') expect(statSync(path.join(dir, '.clinerules/hooks/PreToolUse')).mode & 0o111).not.toBe(0);
+    expect(planInit(dir, AGENTS).map((c) => c.action)).toEqual(Array(9).fill('unchanged'));
+  });
+
+  it("adds to an agent's settings and keeps everything else", () => {
+    const dir = project();
+    mkdirSync(path.join(dir, '.gemini'));
+    const theirs = { theme: 'dark', hooks: { BeforeTool: [{ matcher: 'write_file', hooks: [{ type: 'command', command: './lint.sh' }] }], AfterTool: [] } };
+    writeFileSync(path.join(dir, '.gemini/settings.json'), JSON.stringify(theirs, null, 4));
+    applyInit(dir, planInit(dir, { ...AGENTS, agents: ['gemini'] }));
+    const after = json(dir, '.gemini/settings.json');
+    expect(after.theme).toBe('dark');
+    expect(after.hooks.AfterTool).toEqual([]);
+    expect(after.hooks.BeforeTool.map((e: { hooks: Array<{ command: string }> }) => e.hooks[0]!.command)).toEqual(['./lint.sh', 'pkgsniff hook gemini']);
+    expect(readText(dir, '.gemini/settings.json')).toContain('\n    "theme"'); // their indentation
+  });
+
+  it('adds a missing version, and finds its hook however the command is written', () => {
+    const dir = project();
+    mkdirSync(path.join(dir, '.cursor'));
+    writeFileSync(path.join(dir, '.cursor/hooks.json'), '{"hooks":{"beforeShellExecution":[{"command":"& \\"C:\\\\tools\\\\pkgsniff.cmd\\" hook cursor"}]}}');
+    applyInit(dir, planInit(dir, { ...AGENTS, agents: ['cursor'] }));
+    expect(json(dir, '.cursor/hooks.json')).toEqual({ hooks: { beforeShellExecution: [{ command: '& "C:\\tools\\pkgsniff.cmd" hook cursor' }] }, version: 1 });
+  });
+
+  it("leaves files it can't safely change alone", () => {
+    const dir = project();
+    mkdirSync(path.join(dir, '.cursor'));
+    writeFileSync(path.join(dir, '.cursor/hooks.json'), '{ broken');
+    mkdirSync(path.join(dir, '.clinerules/hooks'), { recursive: true });
+    writeFileSync(path.join(dir, '.clinerules/hooks/PreToolUse'), '#!/bin/sh\necho mine\n');
+    writeFileSync(path.join(dir, '.clinerules/hooks/PreToolUse.ps1'), "# mine\n[Console]::In.ReadToEnd() | pkgsniff hook cline\n");
+    mkdirSync(path.join(dir, '.codex'));
+    writeFileSync(path.join(dir, '.codex/hooks.json'), '{"hooks":{"PreToolUse":{}}}');
+    expect(actions(dir, { ...AGENTS, agents: ['cursor', 'cline', 'codex'] })).toEqual([
+      ['.cursor/hooks.json', 'skip'],
+      ['.clinerules/hooks/PreToolUse', 'skip'],
+      ['.clinerules/hooks/PreToolUse.ps1', 'unchanged'],
+      ['.codex/hooks.json', 'skip'],
+    ]);
+    // Cline's one-file rules, and settings with comments Gemini CLI allows but init can't keep.
+    const other = project();
+    writeFileSync(path.join(other, '.clinerules'), '# rules\n');
+    mkdirSync(path.join(other, '.gemini'));
+    writeFileSync(path.join(other, '.gemini/settings.json'), '{\n  // mine\n  "theme": "dark"\n}\n');
+    const plan = planInit(other, { ...AGENTS, agents: ['cline', 'gemini'] });
+    expect(plan.map((c) => [c.file, c.action])).toEqual([
+      ['.clinerules/hooks/PreToolUse', 'skip'],
+      ['.clinerules/hooks/PreToolUse.ps1', 'skip'],
+      ['.gemini/settings.json', 'skip'],
+    ]);
+    expect(plan[0]!.note).toContain('.clinerules is a file, not a folder');
+    expect(plan[2]!.note).toContain("has comments, which init can't keep");
+    expect(() => applyInit(other, plan)).not.toThrow();
   });
 });

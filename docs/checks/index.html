@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>pkgsniff checks: 21 package safety checks for npm, PyPI, crates.io and Maven</title>
+  <title>pkgsniff checks: 22 package safety checks for npm, PyPI, crates.io, Maven and RubyGems</title>
   <meta name="description" content="Every check pkgsniff runs before a package installs: hallucinated names, 30-day age, 72-hour cooldown, install scripts, typosquats, hijacked releases, OSV.dev malware and dependency confusion. Turn each on or off.">
   <meta name="author" content="Djain912">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
@@ -12,7 +12,7 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://djain912.github.io/pkgsniff/checks/">
-  <meta property="og:title" content="The 21 checks pkgsniff runs before a package installs">
+  <meta property="og:title" content="The 22 checks pkgsniff runs before a package installs">
   <meta property="og:description" content="Every check pkgsniff runs before a package installs: hallucinated names, 30-day age, 72-hour cooldown, install scripts, typosquats, hijacked releases, OSV.dev malware and dependency confusion. Turn each on or off.">
   <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta property="og:image:width" content="1200">
@@ -21,7 +21,7 @@
   <meta property="article:published_time" content="2026-12-11">
   <meta property="article:modified_time" content="2026-12-21">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="The 21 checks pkgsniff runs before a package installs">
+  <meta name="twitter:title" content="The 22 checks pkgsniff runs before a package installs">
   <meta name="twitter:description" content="Every check pkgsniff runs before a package installs: hallucinated names, 30-day age, 72-hour cooldown, install scripts, typosquats, hijacked releases, OSV.dev malware and dependency confusion. Turn each on or off.">
   <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta name="theme-color" content="#0B100E">
@@ -37,7 +37,7 @@
       {
         "@type": "TechArticle",
         "@id": "https://djain912.github.io/pkgsniff/checks/#article",
-        "headline": "21 checks. You choose which run.",
+        "headline": "22 checks. You choose which run.",
         "description": "Every check pkgsniff runs before a package installs: hallucinated names, 30-day age, 72-hour cooldown, install scripts, typosquats, hijacked releases, OSV.dev malware and dependency confusion. Turn each on or off.",
         "url": "https://djain912.github.io/pkgsniff/checks/",
         "mainEntityOfPage": "https://djain912.github.io/pkgsniff/checks/",
@@ -98,7 +98,7 @@
           {
             "@type": "ListItem",
             "position": 2,
-            "name": "All 21 checks",
+            "name": "All 22 checks",
             "item": "https://djain912.github.io/pkgsniff/checks/"
           }
         ]
@@ -109,7 +109,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;650;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=3">
+  <link rel="stylesheet" href="../styles.css?v=4">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -127,7 +127,7 @@
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
-        <a href="../checks/" aria-current="page">All 21 checks</a>
+        <a href="../checks/" aria-current="page">All 22 checks</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
@@ -141,18 +141,19 @@
 
   <main id="main" class="doc">
     <div class="wrap">
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">pkgsniff</a> <span aria-hidden="true">/</span> <span>All 21 checks</span></nav>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="../">pkgsniff</a> <span aria-hidden="true">/</span> <span>All 22 checks</span></nav>
       <article>
         <p class="kicker">Reference</p>
-        <h1>21 checks. <em>You choose</em> which run.</h1>
+        <h1>22 checks. <em>You choose</em> which run.</h1>
         <p class="lead">pkgsniff doesn't scan a package's code. It looks the package up on its registry and on OSV.dev before anything is downloaded, and checks for the signs bad packages usually show. 17 checks are on by default, and you can turn any of them on or off.</p>
 
         <div class="card answer">
           <p class="label">See yours</p>
           <pre class="code"><span class="p">$</span> pkgsniff checks
-<span class="c">pkgsniff checks: 17 of 21 on</span>
+<span class="c">pkgsniff checks: 18 of 22 on</span>
 <span class="p">$</span> pkgsniff checks enable vulnerabilities
 <span class="p">$</span> pkgsniff checks disable popularity
+<span class="p">$</span> pkgsniff checks allow npm:left-pad age   <span class="c"># for one package</span>
 <span class="p">$</span> pkgsniff npm install zod --disable cooldown   <span class="c"># for one run</span></pre>
         </div>
 
@@ -222,7 +223,7 @@
         </section>
         <section class="card check-entry" id="vulnerabilities">
           <h3><code>vulnerabilities</code> <span class="pill off">off</span></h3>
-          <p>Lists known vulnerabilities in the exact version, with the versions that fix them. Critical ones block.</p>
+          <p>Lists known vulnerabilities in the exact version, with the versions that fix them. Critical ones block. When an AI agent installs and you haven&#39;t set this check, it is on and flags only holes a newer release fixes: models suggest the versions they were trained on.</p>
         </section>
 
         <h2>What does it bring along? <span class="count">2</span></h2>
@@ -241,15 +242,19 @@
           <p>Names you list as private (such as <code>@acme/*</code>) must not exist on the public registry. Catches dependency confusion.</p>
         </section>
 
-        <h2>Claude Code hook <span class="count">3</span></h2>
-        <p>Only matter to the <a href="../claude-code/">Claude Code hook</a>.</p>
+        <h2>Agent hooks <span class="count">4</span></h2>
+        <p>Only matter to the <a href="../claude-code/">agent hooks</a>.</p>
         <section class="card check-entry" id="hook-run-tools">
           <h3><code>hook-run-tools</code> <span class="pill on">on</span></h3>
           <p><code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> must go through pkgsniff, and so must <code>npm create</code> (or <code>npm init &lt;name&gt;</code>), <code>pnpm create</code>, <code>yarn create</code> and <code>bun create</code>, which run a <code>create-*</code> package.</p>
         </section>
         <section class="card check-entry" id="hook-manifest-edits">
           <h3><code>hook-manifest-edits</code> <span class="pill on">on</span></h3>
-          <p>Checks the dependencies an edit adds to <code>package.json</code>, <code>pyproject.toml</code>, requirements files, <code>Cargo.toml</code>, <code>pom.xml</code> or Gradle files.</p>
+          <p>Checks the dependencies an edit adds to <code>package.json</code>, <code>pyproject.toml</code>, requirements files, <code>Pipfile</code>, <code>Cargo.toml</code>, a <code>Gemfile</code> or gemspec, <code>pom.xml</code> or Gradle files.</p>
+        </section>
+        <section class="card check-entry" id="hook-extensions">
+          <h3><code>hook-extensions</code> <span class="pill on">on</span></h3>
+          <p>An MCP server, hook command or OpenCode plugin the agent adds (by editing <code>.mcp.json</code>, an agent's settings, or with <code>claude mcp add</code> and the like) runs again at every session. The package it starts is checked, and it must name an exact version, since <code>npx -y some-server</code> fetches whatever is newest each time. A GitHub repository the agent clones, or installs skills, plugins or extensions from, is blocked when it was created less than 30 days ago: AI agents make up repository names too.</p>
         </section>
         <section class="card check-entry" id="hook-updates">
           <h3><code>hook-updates</code> <span class="pill off">off</span></h3>
@@ -262,7 +267,39 @@
   <span class="k">"checks"</span>: { <span class="k">"vulnerabilities"</span>: <span class="s">true</span>, <span class="k">"popularity"</span>: <span class="s">false</span> },
   <span class="k">"privateNames"</span>: [<span class="s">"@acme/*"</span>]
 }</pre>
-        <p>Commit <code>.pkgsniff.json</code>, and the <a href="../claude-code/">Claude Code hook</a> runs the same checks for everyone.</p>
+        <p>Commit <code>.pkgsniff.json</code>, and the <a href="../claude-code/">Claude Code hook</a> runs the same checks for everyone. Older pkgsniff versions stop with "Unknown setting" on a file with <code>allow</code> or <code>thresholds</code> (below), so upgrade everyone on the project before you add them.</p>
+
+        <h2 id="allow">Turning checks off for one package</h2>
+        <p>If you have looked at a blocked package and want it anyway, turn the checks that stopped it off for that package alone:</p>
+        <pre class="code"><span class="p">$</span> pkgsniff checks allow npm:left-pad age</pre>
+        <p>This adds an <code>allow</code> entry to the project's <code>.pkgsniff.json</code> (with <code>--global</code>, to your user config). To remove one, edit the file. Name the package as <code>npm:</code>, <code>pypi:</code>, <code>crates:</code> or <code>maven:</code> and its name (<code>maven:com.google.guava:guava</code>). <code>*</code> works as in <code>privateNames</code> (<code>npm:@acme/*</code>).</p>
+        <pre class="code">{
+  <span class="k">"allow"</span>: { <span class="k">"npm:left-pad"</span>: [<span class="s">"age"</span>] }
+}</pre>
+        <p>Only <code>age</code>, <code>popularity</code>, <code>install-scripts</code>, <code>name-similarity</code> and <code>deprecation</code> can be allowed. The cooldown, the signs of a hijacked release, known malware and vulnerabilities, a missing package, private names and the dependency checks always run. The checks are off for every version of the package, but not for its dependencies, and the report says which ones it skipped. Allowing <code>age</code> also quiets the cooldown while the package is younger than <code>minPackageAgeDays</code>, as the age block would; newer versions are still held back. When every warning and block on a blocked package can be allowed, the report prints the <code>pkgsniff checks allow</code> command for it.</p>
+
+        <h2 id="thresholds">Changing the numbers</h2>
+        <p>The numbers the checks use go under <code>thresholds</code> in a config file. Each is a whole number, 0 or more, and a higher number is stricter.</p>
+        <table>
+          <thead><tr><th>Threshold</th><th>Default</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>minPackageAgeDays</code></td><td>30</td><td><code>age</code> blocks packages first published fewer days ago than this</td></tr>
+            <tr><td><code>versionCooldownHours</code></td><td>72</td><td><code>cooldown</code> holds back versions newer than this many hours</td></tr>
+            <tr><td><code>lowDownloads</code></td><td>1000</td><td><code>popularity</code> warns below this many weekly downloads</td></tr>
+            <tr><td><code>establishedAgeDays</code></td><td>180</td><td>Install-time code only warns, and loose lookalike matches are only flagged, on a package at least this many days old with <code>establishedDownloads</code> weekly downloads</td></tr>
+            <tr><td><code>establishedDownloads</code></td><td>10000</td><td>See above. Lookalike names with fewer weekly downloads are judged more strictly</td></tr>
+            <tr><td><code>lookalikeTrustedDownloads</code></td><td>100000</td><td>A lookalike name with at least this many weekly downloads isn't flagged</td></tr>
+          </tbody>
+        </table>
+        <pre class="code">{
+  <span class="k">"thresholds"</span>: { <span class="k">"minPackageAgeDays"</span>: <span class="s">60</span> }
+}</pre>
+
+        <h2>A project you just cloned</h2>
+        <p>A repository you clone can bring its own <code>.pkgsniff.json</code>. It can always turn checks on and raise thresholds. It turns checks off, allows packages, lowers thresholds and changes <code>versionCooldownHours</code> (a longer cooldown installs older versions) only after you read it and run <code>pkgsniff checks trust</code> in the project. Until then pkgsniff prints a note that lists what it ignored, and if the file changes, it asks again. Your user config always applies.</p>
+
+        <h2>Warnings</h2>
+        <p>A warning is shown and the package still installs. With <code>--strict</code>, or when an AI agent is installing, warnings block too. Install scripts in an established package (esbuild, serde) stay a note for an agent, since many everyday packages have them.</p>
 
         <h2>Fails closed</h2>
         <p>If the registry can't answer, the package is blocked rather than let through. Only the OSV.dev lookup gives up after 6 seconds, and then the other checks decide.</p>
@@ -275,7 +312,7 @@
 <span class="p">$</span> pkgsniff init                   <span class="c"># make your AI agents go through it</span></pre>
           <p class="cta-links"><a href="../">pkgsniff home</a> · <a href="https://github.com/Djain912/pkgsniff">GitHub</a> · <a href="https://www.npmjs.com/package/pkgsniff">npm</a></p>
         </aside>
-        <p class="doc-meta">Updated 21 December 2026 · pkgsniff 0.3.1</p>
+        <p class="doc-meta">Updated 30 December 2026 · pkgsniff 0.4.0</p>
       </article>
 
       <nav class="doc-more" aria-label="More guides">
@@ -306,7 +343,7 @@
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
         <a href="../check-package-before-install/">Check a package</a>
-        <a href="../checks/">All 21 checks</a>
+        <a href="../checks/">All 22 checks</a>
         <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
         <a href="../llms.txt">llms.txt</a>

@@ -1,6 +1,6 @@
 // The tools "pkgsniff mcp" offers. Each one runs the same code as the matching command, with
 // the settings of the project it checks (.pkgsniff.json, the user config). There is no option
-// to turn checks off, but the tools are advice: the Claude Code hook is what enforces.
+// to turn checks off, but the tools are advice: the agent hooks are what enforce.
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -9,14 +9,14 @@ import type { AuditJson } from '../audit/audit.js';
 import { UsageError, type Client, type Ecosystem } from '../types.js';
 import { McpServer, type Tool, type ToolResult } from './server.js';
 
-const CLIENT_FOR: Record<Ecosystem, Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', maven: 'maven' };
+const CLIENT_FOR: Record<Ecosystem, Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', maven: 'maven', rubygems: 'gem' };
 const ECOSYSTEMS = Object.keys(CLIENT_FOR) as Ecosystem[];
 const MAX_PACKAGES = 100;
 
 export const INSTRUCTIONS =
   'pkgsniff checks packages before they are installed: AI agents often ask for packages that do not exist, and ' +
   'attackers register those names. Before you add a dependency (with a package manager or by editing package.json, ' +
-  'pyproject.toml, requirements files, Cargo.toml, pom.xml or build.gradle) or run a package with npx, uvx or pipx, ' +
+  'pyproject.toml, requirements files, Cargo.toml, the Gemfile, pom.xml or build.gradle) or run a package with npx, uvx or pipx, ' +
   'call check_packages. If a package is blocked, do not install it another way: pick a well-known alternative you are ' +
   'sure exists, or ask the user. Install exactly the version pkgsniff checked.';
 
@@ -49,9 +49,9 @@ const checkPackagesTool: Tool = {
   title: 'Check packages before installing them',
   description:
     'Check packages before you install, add or run them: npm (also for pnpm, yarn and bun), PyPI (pip, uv, poetry), ' +
-    'crates.io (cargo) and Maven Central (Maven, Gradle). For each package pkgsniff looks up whether it exists (agents ' +
+    'crates.io (cargo), Maven Central (Maven, Gradle) and rubygems.org (gem, bundle). For each package pkgsniff looks up whether it exists (agents ' +
     'often make up names), how old it is, its downloads, code that runs at install time, names that imitate a popular ' +
-    'package, known malware on OSV.dev and signs of a hijacked release. Returns pass, warn or block for each package and ' +
+    'package, known malware on OSV.dev and signs of a hijacked release. Returns pass or block for each package (warnings block: an agent is choosing) and ' +
     'the exact version it checked. Nothing is installed. Call it before adding any dependency.',
   inputSchema: {
     type: 'object',
@@ -59,7 +59,7 @@ const checkPackagesTool: Tool = {
       ecosystem: {
         type: 'string',
         enum: ECOSYSTEMS,
-        description: 'npm (npm, pnpm, yarn, bun), pypi (pip, uv, poetry, pipenv), crates (cargo) or maven (Maven, Gradle).',
+        description: 'npm (npm, pnpm, yarn, bun), pypi (pip, uv, poetry, pipenv), crates (cargo), maven (Maven, Gradle) or rubygems (gem, bundle).',
       },
       packages: {
         type: 'array',
@@ -68,7 +68,7 @@ const checkPackagesTool: Tool = {
         maxItems: MAX_PACKAGES,
         description:
           'Packages as you would install them, with an optional version: "zod", "zod@^3", "@scope/name@1.2.3", ' +
-          '"requests==2.32.3", "serde@1", "com.google.guava:guava:33.0.0-jre".',
+          '"requests==2.32.3", "serde@1", "com.google.guava:guava:33.0.0-jre", "rails:8.1.4".',
       },
       projectDir: PROJECT_DIR,
     },
@@ -98,9 +98,11 @@ const checkPackagesTool: Tool = {
         throw new UsageError(`"${spec}": ${e instanceof Error ? e.message : String(e)}`);
       }
     });
-    const ctx = lookupContext(adapter.ecosystem, policyFor({ strict: false, relaxed: false }, config), { cwd });
+    const ctx = lookupContext(adapter.ecosystem, policyFor({ strict: false, relaxed: false, agent: 'the AI agent' }, config), { cwd });
     const result = await checkPackages(adapter, requests, ctx);
-    const lines = [renderReport(result, { color: false, now: ctx.now, mode: 'check' })];
+    const { allowNote, untrustedNote } = await import('../config.js');
+    const notes = [untrustedNote(config.untrusted, config.ignored), allowNote(config.notApplied)].filter((n): n is string => n !== undefined);
+    const lines = [renderReport(result, { color: false, now: ctx.now, mode: 'check' }), ...notes];
     const allowed = result.reports.filter((r) => r.verdict !== 'block' && r.installSpec);
     if (result.verdict !== 'block' && allowed.length > 0) {
       lines.push(`Install exactly the version${allowed.length === 1 ? '' : 's'} checked: ${allowed.map((r) => r.installSpec).join(' ')}`);
@@ -114,7 +116,7 @@ const auditTool: Tool = {
   title: 'Audit lockfiles for known malware',
   description:
     'Look up every package pinned in the project\'s lockfiles (package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, ' +
-    'yarn.lock, bun.lock, poetry.lock, uv.lock, Pipfile.lock, pinned requirements.txt, Cargo.lock) in OSV.dev\'s database of known ' +
+    'yarn.lock, bun.lock, poetry.lock, uv.lock, Pipfile.lock, pinned requirements.txt, Cargo.lock, Gemfile.lock) in OSV.dev\'s database of known ' +
     'malware, and known vulnerabilities when that check is on. One request per 1,000 packages. Use it on a project you ' +
     'just cloned, or after its dependencies change.',
   inputSchema: {

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { MetadataCache } from './cache.js';
 import { projectFolders } from './detect.js';
@@ -49,10 +50,15 @@ export async function installedRust(cache: MetadataCache | undefined, now: Date)
   return version;
 }
 
-/** "1.99.1" from the rustc on PATH, or undefined. Asynchronous so it overlaps the registry requests. */
+/**
+ * "1.99.1" from the rustc on PATH, or undefined. Asynchronous so it overlaps the registry requests.
+ * Started from the home folder, never the project's: rustup follows a rust-toolchain.toml there,
+ * which can name a toolchain by absolute path, and on Windows a bare name is looked up in the
+ * current folder before PATH. (The answer is cached for every project anyway.)
+ */
 export function rustcVersion(): Promise<string | undefined> {
   return new Promise((resolve) => {
-    execFile('rustc', ['--version'], { timeout: 5_000, windowsHide: true }, (error, stdout) => {
+    execFile('rustc', ['--version'], { cwd: os.homedir(), timeout: 5_000, windowsHide: true }, (error, stdout) => {
       const m = /^rustc (\d+\.\d+\.\d+)/.exec(String(stdout ?? ''));
       resolve(error || !m ? undefined : m[1]);
     });

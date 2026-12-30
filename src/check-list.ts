@@ -37,17 +37,27 @@ export const CHECKS: readonly CheckInfo[] = [
   { id: 'size-jump', group: 'takeover', defaultOn: false, summary: 'A release 10 times bigger than the one before (noisy, so off)' },
   // Known bad packages, from OSV.dev.
   { id: 'malware', group: 'known', defaultOn: true, summary: 'Known malware reported to OSV.dev (OpenSSF malicious-packages)', cost: 'one request alongside the registry\'s; cached 6 hours' },
-  { id: 'vulnerabilities', group: 'known', defaultOn: false, summary: 'Known vulnerabilities in the exact version (OSV.dev); critical ones block', cost: 'one more request when the package has any advisories' },
+  { id: 'vulnerabilities', group: 'known', defaultOn: false, summary: 'Known vulnerabilities in the exact version (OSV.dev); critical ones block. On for AI agents, for holes a newer release fixes', cost: 'one more request when the package has any advisories' },
   // The package's own dependencies.
   { id: 'new-dependencies', group: 'dependencies', defaultOn: true, summary: 'Dependencies this version adds (that the version before did not have) are checked too', cost: 'usually none; one lookup per added dependency' },
   { id: 'dependencies', group: 'dependencies', defaultOn: false, summary: 'Check every direct dependency too (same as --deep)', cost: '+0.2-0.6 s on a first check, ~0 when cached' },
   // Your own names.
   { id: 'private-names', group: 'private', defaultOn: true, summary: 'Your private package names must not exist publicly (dependency confusion); scopes .npmrc sends elsewhere are skipped' },
-  // What the Claude Code hook stops.
+  // What the agent hooks stop.
   { id: 'hook-run-tools', group: 'hook', defaultOn: true, summary: 'Hook: npx, npm create, pnpm dlx, yarn dlx, bunx, uvx and pipx must go through pkgsniff' },
-  { id: 'hook-manifest-edits', group: 'hook', defaultOn: true, summary: 'Hook: check dependencies an edit adds to package.json, pyproject.toml, requirements, Pipfile or Cargo.toml', cost: '~90 ms per manifest edit' },
+  { id: 'hook-manifest-edits', group: 'hook', defaultOn: true, summary: 'Hook: check dependencies an edit adds to package.json, pyproject.toml, requirements, Pipfile, Cargo.toml or a Gemfile', cost: '~90 ms per manifest edit' },
+  { id: 'hook-extensions', group: 'hook', defaultOn: true, summary: 'Hook: check the package an MCP server, hook command or OpenCode plugin an agent adds would run (it must name an exact version), and GitHub repositories it clones or installs skills and plugins from', cost: 'one lookup per package or repository' },
   { id: 'hook-updates', group: 'hook', defaultOn: false, summary: 'Hook: npm update, poetry update, cargo update and similar must go through pkgsniff' },
 ];
+
+/**
+ * Checks a config file may turn off for one package ("allow"): they judge the package as a whole,
+ * so once the user has looked at it, the answer stays the same. Not the signs of a hijacked
+ * release (cooldown, new-install-script, ...), which a later release of the same package must
+ * still set off, and not known malware, a missing package or what its dependencies do.
+ */
+const ALLOWABLE: ReadonlySet<string> = new Set<CheckId>(['age', 'popularity', 'install-scripts', 'name-similarity', 'deprecation']);
+export const isAllowable = (id: string): id is CheckId => ALLOWABLE.has(id);
 
 export const GROUP_TITLES: Record<CheckGroup, string> = {
   registry: 'Registry checks',
@@ -55,7 +65,7 @@ export const GROUP_TITLES: Record<CheckGroup, string> = {
   known: 'Known bad packages',
   dependencies: 'Dependencies',
   private: 'Private names',
-  hook: 'Claude Code hook',
+  hook: 'Agent hooks',
 };
 
 const BY_ID = new Map<string, CheckInfo>(CHECKS.map((c) => [c.id, c]));

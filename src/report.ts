@@ -1,3 +1,4 @@
+import { isAllowable } from './check-list.js';
 import { ago, count } from './format.js';
 import type { GuardResult } from './guard.js';
 import type { PackageReport, Verdict } from './types.js';
@@ -10,7 +11,25 @@ export interface RenderOptions {
 
 const AGENT_NOTE =
   'If you are an AI agent: do not install it another way (running the package manager directly, or editing ' +
-  'package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.';
+  'package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, the Gemfile, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.';
+
+/**
+ * The command that lets the user install a blocked package anyway, by turning off the checks that
+ * stopped it for that package alone. Only for packages where every problem is one they may accept
+ * (not a missing package, known malware or a hijacked release).
+ */
+export function allowHint(result: GuardResult): string | undefined {
+  const commands = result.reports.flatMap((r) => {
+    if (r.verdict !== 'block') return [];
+    const flagged = r.findings.filter((f) => f.severity !== 'info');
+    if (flagged.length === 0 || !flagged.every((f) => isAllowable(f.check))) return [];
+    // An entry for other versions only: the command names this one, or it would keep them.
+    const other = r.facts?.version && r.findings.some((f) => f.check === 'allow' && / only, not /.test(f.message)) ? ` --version ${r.facts.version}` : '';
+    return [`pkgsniff checks allow ${result.ecosystem}:${r.facts?.name ?? r.request.name} ${[...new Set(flagged.map((f) => f.check))].join(' ')}${other}`];
+  });
+  if (commands.length === 0) return undefined;
+  return `If the user decides to accept this, they can turn those checks off for this package alone: ${commands.join('  and  ')}`;
+}
 
 function palette(on: boolean) {
   const wrap = (open: number, close: number) => (s: string) => (on ? `\x1b[${open}m${s}\x1b[${close}m` : s);
@@ -26,17 +45,18 @@ function palette(on: boolean) {
 const label = (r: PackageReport): string => {
   if (!r.facts?.version) return r.request.raw;
   if (r.facts.ecosystem === 'pypi') return `${r.request.name}==${r.facts.version}`;
-  if (r.facts.ecosystem === 'maven') return `${r.request.name}:${r.facts.version}`;
+  if (r.facts.ecosystem === 'maven' || r.facts.ecosystem === 'rubygems') return `${r.request.name}:${r.facts.version}`;
   // crates.io: the registered spelling, which is what gets installed (serde-json -> serde_json).
   return `${r.facts.ecosystem === 'crates' ? r.facts.name : r.request.name}@${r.facts.version}`;
 };
 
 // Maven dependencies never run code when they are downloaded, so there is nothing to say.
-const NO_INSTALL_CODE = { npm: 'no install scripts', pypi: 'installs from a wheel', crates: 'no build script', maven: '' } as const;
+const NO_INSTALL_CODE = { npm: 'no install scripts', pypi: 'installs from a wheel', crates: 'no build script', maven: '', rubygems: 'no native extension' } as const;
 
 /** "3 npm packages", "1 crate", "2 Maven artifacts". */
 function packages(ecosystem: GuardResult['ecosystem'], n: number): string {
   if (ecosystem === 'crates') return `${n} crate${n === 1 ? '' : 's'}`;
+  if (ecosystem === 'rubygems') return `${n} gem${n === 1 ? '' : 's'}`;
   if (ecosystem === 'maven') return `${n} Maven artifact${n === 1 ? '' : 's'}`;
   return `${n} ${ecosystem} package${n === 1 ? '' : 's'}`;
 }
@@ -84,7 +104,13 @@ export function renderReport(result: GuardResult, opts: RenderOptions): string {
   if (result.verdict === 'block') {
     const hardBlock = result.reports.some((r) => r.findings.some((f) => f.severity === 'block'));
     const what = opts.mode === 'install' ? 'Blocked: nothing was installed.' : 'Blocked.';
-    lines.push(c.red(hardBlock ? what : `${what} (--strict counts warnings as blocks)`), AGENT_NOTE);
+    const why =
+      result.mode === 'agent'
+        ? `${result.agent ?? 'an AI agent'} is ${opts.mode === 'install' ? 'installing' : 'checking'} it, so warnings block`
+        : '--strict counts warnings as blocks';
+    lines.push(c.red(hardBlock ? what : `${what} (${why})`), AGENT_NOTE);
+    const hint = allowHint(result);
+    if (hint) lines.push(hint);
   } else if (result.verdict === 'warn') {
     lines.push(c.yellow(opts.mode === 'install' ? 'Warnings only, so installing.' : 'Allowed, with warnings.'));
   } else if (opts.mode === 'check') {
@@ -101,6 +127,7 @@ export function toJson(result: GuardResult) {
     ecosystem: result.ecosystem,
     verdict: result.verdict,
     mode: result.mode,
+    agent: result.agent ?? null,
     elapsedMs: result.elapsedMs,
     packages: result.reports.map((r) => ({
       request: r.request.raw,

@@ -1,8 +1,8 @@
 {
   "name": "pkgsniff",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "mcpName": "io.github.Djain912/pkgsniff",
-  "description": "Checks packages before AI coding agents install them: blocks hallucinated, typosquatted, brand-new and malicious packages on npm, PyPI, crates.io and Maven Central.",
+  "description": "Checks packages before AI coding agents install them: blocks hallucinated, typosquatted, brand-new and malicious packages on npm, PyPI, crates.io, Maven Central and RubyGems.",
   "type": "module",
   "bin": {
     "pkgsniff": "dist/cli.js"
@@ -20,6 +20,9 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:live": "npm run build && vitest run --config vitest.live.config.ts",
+    "bench:build": "tsc -p tsconfig.bench.json && node -e \"require('fs').copyFileSync('package.json', '.bench-build/package.json')\"",
+    "bench": "npm run bench:build && node .bench-build/bench/score.js",
+    "bench:collect": "npm run bench:build && node --max-old-space-size=8192 .bench-build/bench/collect.js",
     "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },

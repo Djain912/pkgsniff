@@ -212,10 +212,10 @@ function planNpm(tool: RunTool, args: string[], cwd: string): RunPlan {
   }
   const plan: RunPlan = { client: 'npm', specs: [command], build: (pinned) => make([pinned[0]!]) };
   // "npx eslint" in a project with eslint installed runs that copy, which was checked when it was installed.
+  // Not for a scoped name: npm looks for node_modules/.bin/@evil/vitest, finds no such bin, and fetches the package.
   const name = npmName(command);
-  if (name === command && tool !== 'yarn-dlx' && tool !== 'pnpm-dlx') {
-    const bin = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name;
-    const found = localBin(cwd, bin);
+  if (name === command && !name.startsWith('@') && tool !== 'yarn-dlx' && tool !== 'pnpm-dlx') {
+    const found = localBin(cwd, name);
     if (found) plan.local = { command: make([command]), bin: found };
   }
   return plan;

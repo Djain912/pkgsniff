@@ -173,7 +173,8 @@ export interface PythonEnv {
   /** Interpreter to run pip with. */
   python: string;
   pythonVersion?: string;
-  platform: NodeJS.Platform;
+  /** 'any': every wheel fits (a lockfile pins packages for every platform it supports). */
+  platform: NodeJS.Platform | 'any';
   arch: string;
 }
 
@@ -244,7 +245,7 @@ const ARCH: Record<string, { linux: string[]; mac: string[]; win: string[] }> = 
 };
 
 function platformOk(plat: string, env: PythonEnv): boolean {
-  if (plat === 'any') return true;
+  if (plat === 'any' || env.platform === 'any') return true;
   const arch = ARCH[env.arch];
   if (!arch) return false;
   if (env.platform === 'win32') return arch.win.includes(plat);
@@ -382,13 +383,80 @@ export function pypiHistory(
  * Requires-Dist lines as name -> specifier. Dependencies only installed with an extra
  * ("; extra == 'socks'") are left out: installing the package alone doesn't pull them in.
  */
-export function parseRequiresDist(lines: unknown): Record<string, string> {
+/** What PEP 508's platform markers are on this machine; python_version and the rest stay unknown. */
+function platformValues(env: Pick<PythonEnv, 'platform' | 'arch'>): Record<string, string[]> | undefined {
+  if (env.platform !== 'win32' && env.platform !== 'darwin' && env.platform !== 'linux') return undefined;
+  const machine: Record<string, string[]> = { x64: ['x86_64', 'amd64'], arm64: ['arm64', 'aarch64'], ia32: ['i386', 'i686', 'x86'] };
+  return {
+    platform_system: [{ win32: 'windows', darwin: 'darwin', linux: 'linux' }[env.platform]],
+    sys_platform: [env.platform],
+    os_name: [env.platform === 'win32' ? 'nt' : 'posix'],
+    ...(machine[env.arch] ? { platform_machine: machine[env.arch]! } : {}),
+  };
+}
+
+/**
+ * Whether a marker is plainly false here: platform_system == "Linux" on Windows. Anything it can't
+ * judge (python_version, implementation_name) counts as maybe, so the requirement is still checked:
+ * a hijacked release could add evil; python_version >= "3".
+ */
+export function markerFalseHere(marker: string, env: Pick<PythonEnv, 'platform' | 'arch'>): boolean {
+  const known = platformValues(env);
+  if (!known) return false;
+  const tokens = marker.match(/\(|\)|\band\b|\bor\b|not\s+in\b|\bin\b|[=!<>~]=?=?|"[^"]*"|'[^']*'|[\w.]+/g) ?? [];
+  let at = 0;
+  // true, false, or undefined for "can't tell".
+  const value = (t: string | undefined) => (t && /^["']/.test(t) ? { text: t.slice(1, -1).toLowerCase() } : t && known[t] ? { have: known[t]! } : undefined);
+  const compare = (): boolean | undefined => {
+    if (tokens[at] === '(') {
+      at++;
+      const v = or();
+      at++; // ")"
+      return v;
+    }
+    const [left, op, right] = [value(tokens[at]), tokens[at + 1], value(tokens[at + 2])];
+    at += 3;
+    const have = left?.have ?? right?.have;
+    const text = left?.text ?? right?.text;
+    if (!have || text === undefined) return undefined;
+    if (op === '==' || op === '===') return have.includes(text);
+    if (op === '!=') return !have.includes(text);
+    // platform_machine in "x86_64 AMD64"; the other way round, the string is looked for in the value.
+    const inside = have.some((h) => (left?.have ? text.includes(h) : h.includes(text)));
+    if (op === 'in') return inside;
+    if (op?.startsWith('not')) return !inside;
+    return undefined;
+  };
+  const and = (): boolean | undefined => {
+    let v = compare();
+    while (tokens[at] === 'and') {
+      at++;
+      const w = compare();
+      v = v === false || w === false ? false : v === true && w === true ? true : undefined;
+    }
+    return v;
+  };
+  const or = (): boolean | undefined => {
+    let v = and();
+    while (tokens[at] === 'or') {
+      at++;
+      const w = and();
+      v = v === true || w === true ? true : v === false && w === false ? false : undefined;
+    }
+    return v;
+  };
+  return or() === false && at >= tokens.length;
+}
+
+/** Requires-Dist, without extras, direct URLs, and (given the machine) requirements whose platform markers rule this one out. */
+export function parseRequiresDist(lines: unknown, env?: Pick<PythonEnv, 'platform' | 'arch'>): Record<string, string> {
   const out: Record<string, string> = Object.create(null); // names come from the index
   if (!Array.isArray(lines)) return out;
   for (const line of lines) {
     if (typeof line !== 'string') continue;
     const [requirement = '', marker = ''] = line.split(';');
     if (/\bextra\s*==/.test(marker)) continue;
+    if (env && marker.trim() && markerFalseHere(marker, env)) continue;
     const m = /^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$/.exec(requirement);
     if (!m || /^@/.test(m[2]!.trim())) continue; // a direct URL reference
     out[normalizePypiName(m[1]!)] = m[2]!.trim().replace(/^\((.*)\)$/, '$1').trim();
@@ -486,7 +554,8 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
   async function dependenciesOf(facts: PackageFacts, version: string, ctx: LookupContext): Promise<Record<string, string> | undefined> {
     if (facts.registry !== PYPI_INDEX) return undefined; // other indexes have no JSON API
     const name = normalizePypiName(facts.name);
-    const key = `pypi:requires:${name}@${version}`;
+    // What's left out depends on the machine (and a lockfile's "any" leaves nothing out).
+    const key = `pypi:requires:${name}@${version}:${adapterEnv.platform}/${adapterEnv.arch}`;
     const hit = ctx.cache?.get<Record<string, string>>(key);
     if (hit) return hit.value;
     try {
@@ -494,7 +563,7 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
         ctx,
         `${PYPI_JSON}/${name}/${encodeURIComponent(version)}/json`,
         { name: `${name} ${version}`, accept: 'application/json' },
-        (raw) => parseRequiresDist((raw as { info?: { requires_dist?: unknown } }).info?.requires_dist),
+        (raw) => parseRequiresDist((raw as { info?: { requires_dist?: unknown } }).info?.requires_dist, adapterEnv),
       );
       if (result.status !== 'found') return undefined;
       ctx.cache?.set(key, result.doc, ctx.now);
