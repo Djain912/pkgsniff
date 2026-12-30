@@ -12,6 +12,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D20.3-brightgreen.svg)](package.json)
 
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/djain912/pkgsniff)
+
+[![pkgsniff MCP server](https://mcprush.com/badge/pkgsniff-mcp/card.svg)](https://mcprush.com/to/pkgsniff-mcp?ref=badge)
+
 **[Website](https://djain912.github.io/pkgsniff/)** · [npm](https://www.npmjs.com/package/pkgsniff) · [GitHub Marketplace](https://github.com/marketplace/actions/pkgsniff) · [AI agents guide](docs/agents.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [llms.txt](https://djain912.github.io/pkgsniff/llms.txt)
 
 Guides: [What is slopsquatting?](https://djain912.github.io/pkgsniff/slopsquatting/) · [Typosquatting on npm and PyPI](https://djain912.github.io/pkgsniff/typosquatting/) · [pip install cv2, sklearn, PIL?](https://djain912.github.io/pkgsniff/pip-install-import-names/) · [Stop Claude Code installing bad packages](https://djain912.github.io/pkgsniff/claude-code/) · [MCP server](https://djain912.github.io/pkgsniff/mcp-server/) · [GitHub Action](https://djain912.github.io/pkgsniff/github-action/) · [Check a package before installing](https://djain912.github.io/pkgsniff/check-package-before-install/) · [All 22 checks](https://djain912.github.io/pkgsniff/checks/) · [How it compares](https://djain912.github.io/pkgsniff/compare/)
