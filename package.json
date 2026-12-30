@@ -1,6 +1,6 @@
 {
   "name": "pkgsniff",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "mcpName": "io.github.Djain912/pkgsniff",
   "description": "Checks packages before AI coding agents install them: blocks hallucinated, typosquatted, brand-new and malicious packages on npm, PyPI, crates.io, Maven Central and RubyGems.",
   "type": "module",
