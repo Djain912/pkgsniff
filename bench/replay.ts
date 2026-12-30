@@ -294,6 +294,8 @@ const PINNED: Record<BenchEcosystem, (name: string, version: string) => string> 
 
 /** Findings that mean the dataset couldn't show the package as it was, not that pkgsniff judged it. */
 const GAP = /Not found on |Cannot be installed: |security placeholder|has quarantined|Could not (?:verify|get|check)|could not be found/;
+/** Dependency metadata the dataset didn't keep: not a judgment, so the warning is left out of the score. */
+const UNREAD_DEPENDENCIES = /^Could not read the dependencies of /;
 
 export function policyFor(run: Pick<RunSpec, 'agent' | 'score'>) {
   const checks = new Set<CheckId>(DEFAULT_CHECKS);
@@ -328,19 +330,21 @@ export async function replay(data: Dataset, c: BenchCase, run: RunSpec): Promise
     timeoutMs: 30_000,
   });
   const report = result.reports[0]!;
-  const out: Outcome = { at: now.toISOString(), verdict: report.verdict, findings: report.findings, misses };
+  const findings = report.findings.filter((f) => !UNREAD_DEPENDENCIES.test(f.message));
+  const verdict = findings.length === report.findings.length ? report.verdict : verdictOf(findings, run.agent);
+  const out: Outcome = { at: now.toISOString(), verdict, findings, misses };
   if (report.facts?.version !== undefined) out.picked = report.facts.version;
   if (report.facts?.skippedNewer) out.heldBack = report.facts.skippedNewer.version;
-  const missing = report.findings.find((f) => f.check === 'existence' || f.check === 'registry');
+  const missing = findings.find((f) => f.check === 'existence' || f.check === 'registry');
   const isGap = (f: Finding) => f.check === 'new-dependencies' && GAP.test(f.message);
-  const gaps = report.findings.filter(isGap);
+  const gaps = findings.filter(isGap);
   if (misses.length > 0) out.invalid = `missing data (${misses.length})`;
   // pkgsniff treats an unknown count as "not established", which a used package's real count would not have been.
   else if ((c.set.startsWith('legit') || c.set === 'compromised') && unknownCounts.has(osvKey(c.ecosystem, c.name))) out.invalid = 'downloads: count unknown';
   else if (run.score === 'full' && data.osv[osvKey(c.ecosystem, c.name)]?.some((e) => e.listedUnknown)) out.invalid = 'osv: listing time unknown';
   else if (missing) out.invalid = `${missing.check}: ${missing.message}`;
   else if (gaps.length > 0) {
-    const rest = report.findings.filter((f) => !isGap(f));
+    const rest = findings.filter((f) => !isGap(f));
     // A dependency with no data can only add blocks: when the rest already blocks, the verdict stands.
     if (verdictOf(rest, run.agent) === 'block') out.findings = rest;
     else [out.invalid, out.gap] = [`new-dependencies: ${gaps[0]!.message}`, 'dependency'];

@@ -105,4 +105,14 @@ build = "evil.rs"
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(doc.__proto__).toBe('x');
   });
+
+  it('rejects deeply nested arrays and inline tables with TomlError instead of overflowing the stack', () => {
+    const deepArray = `a = ${'['.repeat(65)}${']'.repeat(65)}`;
+    const deepTable = `a = ${'{ k = '.repeat(65)}1${' }'.repeat(65)}`;
+    expect(() => parseToml(deepArray)).toThrow(TomlError);
+    expect(() => parseToml(deepArray)).toThrow(/nesting is too deep/);
+    expect(() => parseToml(deepTable)).toThrow(TomlError);
+    expect(() => parseToml(deepTable)).toThrow(/nesting is too deep/);
+    expect(parseToml(`a = ${'['.repeat(10)}1${']'.repeat(10)}`)).toBeDefined();
+  });
 });

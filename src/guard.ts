@@ -54,6 +54,12 @@ const isPrivate = (ecosystem: Ecosystem, name: string, ctx: LookupContext): bool
   ctx.policy.checks.has('private-names') &&
   ((ecosystem === 'npm' && privateScopeOf(name, ctx.privateScopes) !== undefined) || matchesNamePattern(ecosystem, name, ctx.policy.privateNames));
 
+/** The public registry whose JSON API has dependency metadata, per ecosystem that reads it there. */
+const DEPENDENCY_API_REGISTRY: Partial<Record<Ecosystem, string>> = {
+  pypi: 'https://pypi.org/simple',
+  rubygems: 'https://rubygems.org',
+};
+
 /** The long list of popular names, loaded only when it could change the outcome. */
 async function extendedFor(adapter: EcosystemAdapter, facts: PackageFacts, policy: Policy): Promise<ReadonlySet<string> | undefined> {
   if (!adapter.extendedNames || !wantsExtendedNames(facts, policy, adapter.popularNames)) return undefined;
@@ -177,7 +183,7 @@ async function checkOne(
         : (await startOsv(ctx, facts.ecosystem, [facts.name]))[0]!;
     return osvFindings(own, facts, step1);
   };
-  const dependencies = !ctx.nested && verdictOf(findings, false) !== 'block' ? dependencyFindings(adapter, facts, ctx, off.has('age')) : Promise.resolve([]);
+  const dependencies = !ctx.nested && verdictOf(findings, false) !== 'block' ? dependencyFindings(adapter, facts, ctx, off.has('age'), request.extras) : Promise.resolve([]);
   const [knownFindings, dependencyResults] = await Promise.all([known(), dependencies]);
   findings.push(...knownFindings, ...dependencyResults);
   if (allowed.length > 0) {
@@ -225,7 +231,13 @@ async function mapLimit<T, R>(items: T[], limit: number, work: (item: T) => Prom
  * all of them (dependencies, --deep). Each is checked like a package of its own, at the
  * version the package manager would pick, and only its blocking findings are reported.
  */
-async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts, ctx: LookupContext, ageAllowed: boolean): Promise<Finding[]> {
+async function dependencyFindings(
+  adapter: EcosystemAdapter,
+  facts: PackageFacts,
+  ctx: LookupContext,
+  ageAllowed: boolean,
+  extras: readonly string[] = [],
+): Promise<Finding[]> {
   const all = ctx.policy.checks.has('dependencies');
   const added = ctx.policy.checks.has('new-dependencies');
   if ((!all && !added) || !adapter.dependencyRequest || !facts.exists || facts.version === undefined) return [];
@@ -234,17 +246,30 @@ async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts
   const firstRelease = facts.previous === undefined;
   if (!all && firstRelease && !ageAllowed) return [];
 
-  let deps = facts.release?.dependencies;
-  let before = facts.previous?.dependencies;
-  if (adapter.dependenciesOf) {
-    // PyPI: from its JSON API (both versions at once; cached for good).
-    const wantBefore = !all && facts.previous !== undefined;
+  // Extras change which requirements apply, so a dependencies list read without them isn't used.
+  const useExtras = extras.length > 0;
+  let deps = useExtras ? undefined : facts.release?.dependencies;
+  let before = useExtras ? undefined : facts.previous?.dependencies;
+  const readDeps = adapter.dependenciesOf !== undefined && facts.registry.replace(/\/+$/, '') === DEPENDENCY_API_REGISTRY[facts.ecosystem];
+  const wantBefore = !all && facts.previous !== undefined;
+  let failed = false;
+  if (readDeps && (deps === undefined || (wantBefore && before === undefined))) {
+    // PyPI and RubyGems: from their JSON APIs (both versions at once; cached for good).
     [deps, before] = await Promise.all([
-      deps ?? adapter.dependenciesOf(facts, facts.version, ctx),
-      wantBefore ? (before ?? adapter.dependenciesOf(facts, facts.previous!.version, ctx)) : Promise.resolve(before),
+      deps ?? adapter.dependenciesOf!(facts, facts.version, ctx, extras),
+      wantBefore ? (before ?? adapter.dependenciesOf!(facts, facts.previous!.version, ctx, extras)) : Promise.resolve(before),
     ]);
+    failed = deps === undefined || (wantBefore && before === undefined);
   }
-  if (deps === undefined) return [];
+  const check: CheckId = all ? 'dependencies' : 'new-dependencies';
+  if (deps === undefined) {
+    // A source that doesn't publish dependency metadata (a custom index) isn't a failure; a failed read is.
+    if (failed) return [{ check, severity: 'warn', message: `Could not read the dependencies of ${facts.name}@${facts.version}, so the dependency checks did not run.` }];
+    return [];
+  }
+  if (failed) {
+    return [{ check, severity: 'warn', message: `Could not read the dependencies of ${facts.name}@${facts.previous!.version}, so new-dependencies could not compare this release.` }];
+  }
   const isNew = (name: string) =>
     before !== undefined && !Object.keys(before).some((b) => comparable(facts.ecosystem, b) === comparable(facts.ecosystem, name));
   const picked = Object.entries(deps).filter(([name]) => all || firstRelease || isNew(name));
@@ -276,7 +301,6 @@ async function dependencyFindings(adapter: EcosystemAdapter, facts: PackageFacts
     ),
   );
 
-  const check: CheckId = all ? 'dependencies' : 'new-dependencies';
   const findings: Finding[] = [];
   for (const { name, req } of requests.filter((r) => r.request === undefined)) {
     // A URL, git or file dependency: its code comes from wherever it points, and nothing checks it there.

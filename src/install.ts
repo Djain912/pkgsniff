@@ -1,7 +1,7 @@
 import { spawn, type StdioOptions } from 'node:child_process';
 import { UsageError, type Command } from './types.js';
 
-// cmd.exe expands %VAR% even inside quotes, and a stray quote ends the quoting.
+// cmd.exe expands %VAR% even inside quotes, and a stray quote ends the quoting. (!VAR! is handled by /v:off below.)
 const CMD_UNSAFE = /["%\r\n]/;
 const CMD_NEEDS_QUOTES = /[\s&|<>^(),;=!]/;
 
@@ -28,12 +28,13 @@ export async function runCommand(cmd: Command, opts: { stdoutToStderr?: boolean 
   // npm is npm.cmd on Windows, which Node only starts through a shell. Build the
   // command line ourselves so every argument is quoted. cmd.exe looks in the current folder
   // before PATH, so a project could ship its own npm.cmd; NoDefaultCurrentDirectoryInExePath
-  // makes it use PATH only.
+  // makes it use PATH only. /v:off: with delayed expansion on (a registry setting), cmd.exe
+  // would expand !VAR! even inside quotes.
   const child =
     process.platform === 'win32'
-      ? spawn([cmd.command, ...cmd.args].map(quoteForCmd).join(' '), {
+      ? spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/v:off', '/s', '/c', `"${[cmd.command, ...cmd.args].map(quoteForCmd).join(' ')}"`], {
           stdio,
-          shell: true,
+          windowsVerbatimArguments: true,
           env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
         })
       : spawn(cmd.command, cmd.args, { stdio });

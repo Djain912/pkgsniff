@@ -104,6 +104,24 @@ describe('private names', () => {
     expect(matchesNamePattern('npm', 'react', [])).toBe(false);
   });
 
+  it('matches a hostile pattern without backtracking, so it cannot stall the hook', () => {
+    const started = Date.now();
+    expect(matchesNamePattern('npm', `${'a'.repeat(200)}!`, ['a*a*a*a*a*a*a*a*a*a*b'])).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(matchesNamePattern('npm', `${'a'.repeat(10)}b`, ['a*a*a*a*a*a*a*a*a*a*b'])).toBe(true);
+    expect(matchesNamePattern('npm', 'acme', ['*', 'x'])).toBe(true);
+    expect(matchesNamePattern('npm', 'Acme-ui', ['acme-*'])).toBe(false); // npm names are case-sensitive
+  });
+
+  it('caps the privateNames an untrusted project file adds, and says so', () => {
+    write(join(dir, '.pkgsniff.json'), { privateNames: [...Array.from({ length: 1001 }, (_, i) => `pkg-${i}`), 'a'.repeat(257)] });
+    const untrusted = load({ trustFile: null });
+    expect(untrusted.privateNames).toHaveLength(1000);
+    expect(untrusted.ignored.join()).toMatch(/2 privateNames beyond 1000/);
+    write(join(dir, 'user.json'), { privateNames: Array.from({ length: 1500 }, (_, i) => `corp-${i}`) });
+    expect(load({ trustFile: null, userFile: join(dir, 'user.json') }).privateNames).toHaveLength(2500); // your own config isn't capped
+  });
+
   it('reads only the scope registry lines of .npmrc, and skips public registries', () => {
     const scopes = parseNpmrcScopes(
       [

@@ -122,6 +122,7 @@ interface OsvVuln {
   id?: string;
   summary?: string;
   aliases?: string[];
+  severity?: Array<{ type?: unknown; score?: unknown }>;
   database_specific?: { severity?: unknown };
   affected?: Array<{
     package?: { name?: string; ecosystem?: string };
@@ -130,6 +131,56 @@ interface OsvVuln {
     database_specific?: { severity?: unknown };
     ecosystem_specific?: { severity?: unknown };
   }>;
+}
+
+/** CVSS v3 base score from its vector string, as the specification defines it. */
+export function cvssV3Score(vector: string): number | undefined {
+  if (!/CVSS:3\.\d+\//.test(vector)) return undefined;
+  const parts = new Map<string, string>();
+  for (const piece of vector.split('/')) {
+    const at = piece.indexOf(':');
+    if (at > 0) parts.set(piece.slice(0, at).toUpperCase(), piece.slice(at + 1).toUpperCase());
+  }
+  const get = (table: Record<string, number>, key: string): number | undefined => table[parts.get(key) ?? ''];
+  const av = get({ N: 0.85, A: 0.62, L: 0.55, P: 0.2 }, 'AV');
+  const ac = get({ L: 0.77, H: 0.44 }, 'AC');
+  const ui = get({ N: 0.85, R: 0.62 }, 'UI');
+  const scope = parts.get('S');
+  if (av === undefined || ac === undefined || ui === undefined || (scope !== 'U' && scope !== 'C')) return undefined;
+  const pr = get(scope === 'C' ? { N: 0.85, L: 0.68, H: 0.5 } : { N: 0.85, L: 0.62, H: 0.27 }, 'PR');
+  const cia = { H: 0.56, L: 0.22, N: 0 };
+  const c = get(cia, 'C');
+  const i = get(cia, 'I');
+  const a = get(cia, 'A');
+  if (pr === undefined || c === undefined || i === undefined || a === undefined) return undefined;
+  const iss = 1 - (1 - c) * (1 - i) * (1 - a);
+  const impact = scope === 'U' ? 6.42 * iss : 7.52 * (iss - 0.029) - 3.25 * Math.pow(iss - 0.02, 15);
+  if (impact <= 0) return 0;
+  const exploitability = 8.22 * av * ac * pr * ui;
+  const raw = scope === 'U' ? Math.min(impact + exploitability, 10) : Math.min(1.08 * (impact + exploitability), 10);
+  return Math.ceil(raw * 10 - 1e-9) / 10;
+}
+
+const SEVERITY_RANK: Record<string, number> = { LOW: 1, MODERATE: 2, MEDIUM: 2, HIGH: 3, CRITICAL: 4 };
+
+/** CRITICAL, HIGH, MODERATE or LOW from a CVSS v3 vector, or undefined for other formats. */
+export function cvssSeverity(vector: string): string | undefined {
+  const score = cvssV3Score(vector);
+  if (score === undefined || score <= 0) return undefined;
+  if (score >= 9) return 'CRITICAL';
+  if (score >= 7) return 'HIGH';
+  if (score >= 4) return 'MODERATE';
+  return 'LOW';
+}
+
+function severityFromVectors(v: OsvVuln): string | undefined {
+  let best: string | undefined;
+  for (const s of v.severity ?? []) {
+    if (typeof s?.score !== 'string') continue;
+    const got = cvssSeverity(s.score);
+    if (got !== undefined && (SEVERITY_RANK[got] ?? 0) > (SEVERITY_RANK[best ?? ''] ?? 0)) best = got;
+  }
+  return best;
 }
 
 function toAdvisory(v: OsvVuln, ecosystem: Ecosystem, name: string): Advisory | undefined {
@@ -147,6 +198,7 @@ function toAdvisory(v: OsvVuln, ecosystem: Ecosystem, name: string): Advisory | 
     const s = affected.ecosystem_specific?.severity ?? affected.database_specific?.severity;
     if (!severity && typeof s === 'string') severity = s;
   }
+  severity ??= severityFromVectors(v);
   if (severity) a.severity = severity.toUpperCase();
   if (fixed.size > 0) a.fixed = [...fixed];
   return a;
@@ -233,6 +285,18 @@ export function startOsv(ctx: LookupContext, ecosystem: Ecosystem, names: string
   );
 }
 
+/** Whether two version spellings mean the same version in the ecosystem (PyPI "2.0" and "2.0.0" are equal). */
+function sameVersion(ecosystem: Ecosystem, a: string, b: string): boolean {
+  if (a === b) return true;
+  if (ecosystem === 'pypi') {
+    const [x, y] = [parseVersion(a), parseVersion(b)];
+    return x !== undefined && y !== undefined && compareVersions(x, y) === 0;
+  }
+  if (ecosystem === 'rubygems') return compareGemVersions(a, b) === 0;
+  if (ecosystem === 'maven') return compareMavenVersions(a, b) === 0;
+  return semver.valid(a) !== null && semver.valid(b) !== null && semver.eq(a, b);
+}
+
 /** Whether `fix` comes after `version` in the ecosystem's order; true when either can't be read, so the hole is still reported. */
 function newer(ecosystem: Ecosystem, fix: string, version: string): boolean {
   if (ecosystem === 'maven') return compareMavenVersions(fix, version) > 0;
@@ -266,7 +330,7 @@ export async function osvFindings(ctx: LookupContext, facts: PackageFacts, step1
       // The reports say which versions they cover: no more requests.
       const version = facts.version;
       advisories = step1.malware
-        .filter((r) => r.all || r.versions?.includes(version))
+        .filter((r) => r.all || r.versions?.some((v) => sameVersion(facts.ecosystem, v, version)))
         .map((r) => ({ id: r.id, malware: true, ...(r.summary ? { summary: r.summary } : {}) }));
     } else {
       // Malware only: the ids for this version are enough, and that answer is ~100 times smaller.

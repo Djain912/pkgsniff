@@ -427,6 +427,23 @@ describe('pkgsniff audit', () => {
     expect(JSON.stringify(post.calls)).not.toContain('acme');
   });
 
+  it('reads the .npmrc next to each lockfile in a monorepo', async () => {
+    file('web/package.json', { name: 'web' });
+    file('web/.npmrc', '@web-private:registry=https://npm.web.internal/\n');
+    file('web/package-lock.json', {
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/@web-private/secret': { version: '1.0.0', resolved: 'https://registry.npmjs.org/@web-private/secret/-/secret-1.0.0.tgz' },
+        'node_modules/left-pad': { version: '1.3.0', resolved: 'https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz' },
+      },
+    });
+    network();
+    expect(await run('audit', '--json', 'web')).toBe(0);
+    expect(json()).toMatchObject({ packages: 1, privateSkipped: 1 });
+    expect(JSON.stringify(post.calls)).toContain('left-pad');
+    expect(JSON.stringify(post.calls)).not.toContain('secret');
+  });
+
   it('skips packages from non-public registries and source-less lockfile entries', async () => {
     file('package-lock.json', {
       name: 'demo',

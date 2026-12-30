@@ -116,7 +116,7 @@ export function slimSimpleIndex(raw: unknown): PypiProject {
   const byKey = new Map<string, string>();
   for (const v of doc.versions ?? []) byKey.set(versionKey(v), v);
 
-  const releases: Record<string, PypiRelease> = {};
+  const releases: Record<string, PypiRelease> = Object.create(null) as Record<string, PypiRelease>;
   const counts = new Map<string, { files: number; yanked: number; reason: string }>();
   for (const file of doc.files ?? []) {
     const filename = file.filename ?? '';
@@ -176,6 +176,10 @@ export interface PythonEnv {
   /** 'any': every wheel fits (a lockfile pins packages for every platform it supports). */
   platform: NodeJS.Platform | 'any';
   arch: string;
+  /** Linux C library the machine uses, when known: musllinux wheels only install on musl, manylinux only on glibc. */
+  libc?: 'glibc' | 'musl';
+  /** glibc version on Linux when known ("2.35"), so a wheel needing a newer one is ruled out. */
+  glibcVersion?: string;
 }
 
 /** The adapter's environment: the Python version may still be on its way (it means starting Python). */
@@ -254,8 +258,21 @@ function platformOk(plat: string, env: PythonEnv): boolean {
     return m !== null && arch.mac.includes(m[1]!);
   }
   if (env.platform === 'linux') {
-    const m = /^(?:manylinux(?:1|2010|2014|_\d+_\d+)|musllinux_\d+_\d+|linux)_(.+)$/.exec(plat);
-    return m !== null && arch.linux.includes(m[1]!);
+    const musl = /^musllinux_\d+_\d+_(.+)$/.exec(plat);
+    if (musl) return env.libc !== 'glibc' && arch.linux.includes(musl[1]!); // libc unknown: don't rule it out
+    const legacy = /^manylinux(1|2010|2014)_(.+)$/.exec(plat);
+    const modern = /^manylinux_(\d+)_(\d+)_(.+)$/.exec(plat);
+    if (legacy || modern) {
+      if (env.libc === 'musl') return false;
+      const machine = legacy ? legacy[2]! : modern![3]!;
+      if (!arch.linux.includes(machine)) return false;
+      const need = legacy ? (legacy[1] === '1' ? [2, 5] : legacy[1] === '2010' ? [2, 12] : [2, 17]) : [Number(modern![1]), Number(modern![2])];
+      const have = /^(\d+)\.(\d+)/.exec(env.glibcVersion ?? '');
+      if (!have) return true; // glibc version unknown: don't rule the wheel out
+      return Number(have[1]) > need[0]! || (Number(have[1]) === need[0]! && Number(have[2]) >= need[1]!);
+    }
+    const plain = /^linux_(.+)$/.exec(plat);
+    return plain !== null && arch.linux.includes(plain[1]!);
   }
   return false;
 }
@@ -379,10 +396,9 @@ export function pypiHistory(
   return out;
 }
 
-/**
- * Requires-Dist lines as name -> specifier. Dependencies only installed with an extra
- * ("; extra == 'socks'") are left out: installing the package alone doesn't pull them in.
- */
+/** PEP 685 extra names compare without case or separator differences. */
+const normalizeExtra = (extra: string): string => extra.toLowerCase().replace(/[-_.]+/g, '-');
+
 /** What PEP 508's platform markers are on this machine; python_version and the rest stay unknown. */
 function platformValues(env: Pick<PythonEnv, 'platform' | 'arch'>): Record<string, string[]> | undefined {
   if (env.platform !== 'win32' && env.platform !== 'darwin' && env.platform !== 'linux') return undefined;
@@ -400,9 +416,10 @@ function platformValues(env: Pick<PythonEnv, 'platform' | 'arch'>): Record<strin
  * judge (python_version, implementation_name) counts as maybe, so the requirement is still checked:
  * a hijacked release could add evil; python_version >= "3".
  */
-export function markerFalseHere(marker: string, env: Pick<PythonEnv, 'platform' | 'arch'>): boolean {
-  const known = platformValues(env);
-  if (!known) return false;
+export function markerFalseHere(marker: string, env: Pick<PythonEnv, 'platform' | 'arch'>, extras: readonly string[] = []): boolean {
+  const known: Record<string, string[]> = { ...(platformValues(env) ?? {}) };
+  // extra is known whenever the marker mentions it (empty extras: installing the base package).
+  if (extras.length > 0 || /\bextra\b/.test(marker)) known['extra'] = extras.map(normalizeExtra);
   const tokens = marker.match(/\(|\)|\band\b|\bor\b|not\s+in\b|\bin\b|[=!<>~]=?=?|"[^"]*"|'[^']*'|[\w.]+/g) ?? [];
   let at = 0;
   // true, false, or undefined for "can't tell".
@@ -411,13 +428,17 @@ export function markerFalseHere(marker: string, env: Pick<PythonEnv, 'platform' 
     if (tokens[at] === '(') {
       at++;
       const v = or();
-      at++; // ")"
+      if (tokens[at] !== ')') return undefined; // unbalanced: the marker can't be judged
+      at++;
       return v;
     }
     const [left, op, right] = [value(tokens[at]), tokens[at + 1], value(tokens[at + 2])];
+    // PEP 685: metadata may spell an extra "Google_Auth"; it is the same extra as google-auth.
+    const extra = tokens[at] === 'extra' || tokens[at + 2] === 'extra';
     at += 3;
     const have = left?.have ?? right?.have;
-    const text = left?.text ?? right?.text;
+    const raw = left?.text ?? right?.text;
+    const text = extra && raw !== undefined ? normalizeExtra(raw) : raw;
     if (!have || text === undefined) return undefined;
     if (op === '==' || op === '===') return have.includes(text);
     if (op === '!=') return !have.includes(text);
@@ -448,15 +469,19 @@ export function markerFalseHere(marker: string, env: Pick<PythonEnv, 'platform' 
   return or() === false && at >= tokens.length;
 }
 
-/** Requires-Dist, without extras, direct URLs, and (given the machine) requirements whose platform markers rule this one out. */
-export function parseRequiresDist(lines: unknown, env?: Pick<PythonEnv, 'platform' | 'arch'>): Record<string, string> {
+/**
+ * Requires-Dist lines as name -> specifier, for the base install plus any requested extras
+ * ("extras" from requests[socks]). Direct URLs and, given the machine, requirements whose
+ * markers rule this machine out are left out. An extra's requirement is included only when
+ * that extra was requested.
+ */
+export function parseRequiresDist(lines: unknown, env?: Pick<PythonEnv, 'platform' | 'arch'>, extras: readonly string[] = []): Record<string, string> {
   const out: Record<string, string> = Object.create(null); // names come from the index
   if (!Array.isArray(lines)) return out;
   for (const line of lines) {
     if (typeof line !== 'string') continue;
     const [requirement = '', marker = ''] = line.split(';');
-    if (/\bextra\s*==/.test(marker)) continue;
-    if (env && marker.trim() && markerFalseHere(marker, env)) continue;
+    if (marker.trim() && markerFalseHere(marker, env ?? { platform: 'any', arch: '' }, extras)) continue;
     const m = /^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$/.exec(requirement);
     if (!m || /^@/.test(m[2]!.trim())) continue; // a direct URL reference
     out[normalizePypiName(m[1]!)] = m[2]!.trim().replace(/^\((.*)\)$/, '$1').trim();
@@ -551,11 +576,12 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
   }
 
   /** Requires-Dist from pypi.org's JSON API; published releases never change, so it's cached for good. */
-  async function dependenciesOf(facts: PackageFacts, version: string, ctx: LookupContext): Promise<Record<string, string> | undefined> {
+  async function dependenciesOf(facts: PackageFacts, version: string, ctx: LookupContext, extras: readonly string[] = []): Promise<Record<string, string> | undefined> {
     if (facts.registry !== PYPI_INDEX) return undefined; // other indexes have no JSON API
     const name = normalizePypiName(facts.name);
-    // What's left out depends on the machine (and a lockfile's "any" leaves nothing out).
-    const key = `pypi:requires:${name}@${version}:${adapterEnv.platform}/${adapterEnv.arch}`;
+    // What's left out depends on the machine (and a lockfile's "any" leaves nothing out), and on the extras asked for.
+    const extraKey = extras.length > 0 ? `:${[...new Set(extras.map(normalizeExtra))].sort().join(',')}` : '';
+    const key = `pypi:requires:${name}@${version}:${adapterEnv.platform}/${adapterEnv.arch}${extraKey}`;
     const hit = ctx.cache?.get<Record<string, string>>(key);
     if (hit) return hit.value;
     try {
@@ -563,7 +589,7 @@ export function createPypiAdapter(adapterEnv: PypiAdapterEnv): EcosystemAdapter 
         ctx,
         `${PYPI_JSON}/${name}/${encodeURIComponent(version)}/json`,
         { name: `${name} ${version}`, accept: 'application/json' },
-        (raw) => parseRequiresDist((raw as { info?: { requires_dist?: unknown } }).info?.requires_dist, adapterEnv),
+        (raw) => parseRequiresDist((raw as { info?: { requires_dist?: unknown } }).info?.requires_dist, adapterEnv, extras),
       );
       if (result.status !== 'found') return undefined;
       ctx.cache?.set(key, result.doc, ctx.now);

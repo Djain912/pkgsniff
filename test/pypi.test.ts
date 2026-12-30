@@ -194,7 +194,15 @@ describe('wheelSupported', () => {
     ['cp38-abi3-win_amd64', WIN, true],
     ['cp312-cp312-win32', WIN, false],
     ['cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64', LINUX_ARM, true],
+    // musllinux wheels only install on musl, manylinux only on glibc; an unknown libc rules neither out.
     ['cp312-cp312-musllinux_1_2_aarch64', LINUX_ARM, true],
+    ['cp312-cp312-musllinux_1_2_aarch64', { ...LINUX_ARM, libc: 'glibc' }, false],
+    ['cp312-cp312-musllinux_1_2_aarch64', { ...LINUX_ARM, libc: 'musl' }, true],
+    ['cp312-cp312-manylinux_2_17_aarch64', { ...LINUX_ARM, libc: 'musl' }, false],
+    ['cp312-cp312-manylinux_2_17_aarch64', { ...LINUX_ARM, libc: 'glibc', glibcVersion: '2.17' }, true],
+    ['cp312-cp312-manylinux_2_17_aarch64', { ...LINUX_ARM, libc: 'glibc', glibcVersion: '2.12' }, false],
+    ['cp312-cp312-manylinux2014_aarch64', { ...LINUX_ARM, libc: 'glibc', glibcVersion: '2.28' }, true],
+    ['cp312-cp312-manylinux2010_x86_64', { python: 'python', pythonVersion: '3.12.1', platform: 'linux', arch: 'x64', libc: 'glibc', glibcVersion: '2.11' }, false],
     ['cp312-cp312-manylinux2014_x86_64', LINUX_ARM, false],
     ['cp312-cp312-macosx_11_0_arm64', { ...WIN, platform: 'darwin', arch: 'arm64' }, true],
     ['cp312-cp312-macosx_10_9_universal2', { ...WIN, platform: 'darwin', arch: 'x64' }, true],
@@ -474,6 +482,21 @@ describe('PyPI release history', () => {
     expect(previousPypiVersion(p, 'not a version')).toBeUndefined();
   });
 
+  it('reads Requires-Dist for requested extras, leaving out unrequested extras and direct URLs', () => {
+    const lines = [
+      'requests>=2',
+      'PySocks!=1.5.7,>=1.5.6; extra == "socks"',
+      'brotli; extra == "brotli"',
+      'winonly; extra == "socks" and sys_platform == "win32"',
+    ];
+    expect(Object.keys(parseRequiresDist(lines))).toEqual(['requests']);
+    expect(Object.keys(parseRequiresDist(lines, WIN, ['socks']))).toEqual(['requests', 'pysocks', 'winonly']);
+    expect(Object.keys(parseRequiresDist(lines, LINUX_ARM, ['socks']))).toEqual(['requests', 'pysocks']);
+    expect(Object.keys(parseRequiresDist(lines, WIN, ['brotli', 'socks']))).toEqual(['requests', 'pysocks', 'brotli', 'winonly']);
+    // PEP 685: the metadata's spelling of an extra doesn't matter.
+    expect(Object.keys(parseRequiresDist(['google-auth; extra == "Google_Auth"'], WIN, ['google-auth']))).toEqual(['google-auth']);
+  });
+
   it('reads Requires-Dist, leaving out extras and direct URLs', () => {
     expect(
       parseRequiresDist([
@@ -505,12 +528,14 @@ describe('PyPI release history', () => {
     expect(names('linux')).toEqual(['nvidia-cublas', 'uvloop', 'triton', 'colorama', 'evil']);
     expect(names('linux', 'arm64')).toEqual(['nvidia-cublas', 'uvloop', 'colorama', 'evil', 'arm-only']);
     expect(names('any')).toHaveLength(lines.length);
+    // An unbalanced parenthesis is not a plain "false": the marker isn't judged.
+    expect(Object.keys(parseRequiresDist(['x; (platform_system == "Linux"'], { platform: 'win32', arch: 'x64' }))).toEqual(['x']);
   });
 
   describe('dependencies from the JSON API', () => {
     const routes = (): Record<string, Route> => ({
       ...project('app', [{ v: '1.0', at: daysAgo(900) }, { v: '2.0', at: daysAgo(100) }]),
-      [`${PYPI_JSON}/app/2.0/json`]: { status: 200, body: { info: { requires_dist: ['requests>=2', 'ghost-dep-xyz>=1'] } } },
+      [`${PYPI_JSON}/app/2.0/json`]: { status: 200, body: { info: { requires_dist: ['requests>=2', 'ghost-dep-xyz>=1', 'PySocks>=1; extra == "socks"'] } } },
       [`${PYPI_JSON}/app/1.0/json`]: { status: 200, body: { info: { requires_dist: ['requests>=2'] } } },
       ...project('requests', [{ v: '2.32.3', at: daysAgo(400) }]),
     });
@@ -546,10 +571,30 @@ describe('PyPI release history', () => {
       expect(f.calls.some((u) => u.startsWith(PYPI_JSON))).toBe(false);
     });
 
-    it('goes ahead without dependency findings when the JSON API fails', async () => {
+    it('checks dependencies pulled in only by a requested extra', async () => {
+      const f = mockFetch(routes());
+      const result = await checkPackages(pypi, [parsePypiSpec('app[socks]')], ctx(f));
+      expect(result.verdict).toBe('block');
+      const messages = result.reports[0]!.findings.filter((x) => x.check === 'new-dependencies').map((x) => x.message);
+      expect(messages.some((m) => /^Dependency "pysocks@>=1" \(new in this version\):/i.test(m))).toBe(true);
+      // Without the extra, PySocks is not installed and is not checked.
+      const base = mockFetch(routes());
+      const plain = await checkPackages(pypi, [parsePypiSpec('app')], ctx(base));
+      expect(plain.reports[0]!.findings.some((x) => x.message.toLowerCase().includes('pysocks'))).toBe(false);
+    });
+
+    it('warns instead of silently skipping the dependency checks when the JSON API fails', async () => {
       const f = mockFetch({ ...routes(), [`${PYPI_JSON}/app/2.0/json`]: new Error('ECONNRESET') });
       const result = await checkPackages(pypi, [parsePypiSpec('app')], ctx(f));
-      expect(result.verdict).toBe('pass');
+      expect(result.verdict).toBe('warn');
+      expect(result.reports[0]!.findings).toContainEqual({
+        check: 'new-dependencies',
+        severity: 'warn',
+        message: 'Could not read the dependencies of app@2.0, so the dependency checks did not run.',
+      });
+      // For an agent a warning blocks: a failed check never fails open.
+      const agent = await checkPackages(pypi, [parsePypiSpec('app')], ctx(mockFetch({ ...routes(), [`${PYPI_JSON}/app/2.0/json`]: new Error('ECONNRESET') }), { policy: { ...policy(), agent: 'claude-code' } }));
+      expect(agent.verdict).toBe('block');
     });
   });
 });

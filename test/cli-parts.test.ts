@@ -6,7 +6,7 @@ import { parseArgs, splitArgs } from '../src/args.js';
 import { detectProjects } from '../src/detect.js';
 import { projectRustVersion } from '../src/rust.js';
 import { count, duration } from '../src/format.js';
-import { formatCommand, quoteForCmd } from '../src/install.js';
+import { formatCommand, quoteForCmd, runCommand } from '../src/install.js';
 import { editDistance, findLookalike, suggestName } from '../src/similarity.js';
 import { UsageError } from '../src/types.js';
 
@@ -145,6 +145,11 @@ describe('splitArgs', () => {
       passthrough: ['-r', 'requirements.txt', '-U'],
     });
     expect(splitArgs('install', 'npm', ['-f', 'react'])).toMatchObject({ specs: ['react'], passthrough: ['-f'] });
+    // pip's -c is a constraints file and -C a build setting, not uv's --config-file.
+    expect(splitArgs('install', 'pip', ['-c', 'constraints.txt', '-C', 'k=v', 'requests'])).toMatchObject({
+      specs: ['requests'],
+      passthrough: ['-c', 'constraints.txt', '-C', 'k=v'],
+    });
     expect(splitArgs('install', 'uv', ['--group', 'test', 'pytest'])).toMatchObject({ specs: ['pytest'] });
     expect(splitArgs('install', 'poetry', ['-G', 'dev', 'pytest'])).toMatchObject({ specs: ['pytest'] });
     expect(splitArgs('check', 'pip', ['requests', '-i', 'https://idx.example/simple'])).toEqual({
@@ -191,6 +196,15 @@ describe('splitArgs', () => {
     ['install', 'npm', ['zod', '--@acme:registry=https://evil.example/'], /scoped registry/],
     ['install', 'npm', ['zod', '--userconfig', './x.npmrc'], /--userconfig is not supported/],
     ['install', 'cargo', ['serde', '--config', 'source.crates-io.replace-with="x"'], /--config is not supported/],
+    ['install', 'pnpm', ['zod', '--config.registry=https://evil.example/'], /--config\.registry is not supported/],
+    ['install', 'pnpm', ['zod', '--config.@acme:registry=https://evil.example/'], /--config\.@acme:registry is not supported/],
+    ['install', 'bun', ['zod', '--config', './bunfig.toml'], /--config is not supported/],
+    ['install', 'bun', ['zod', '-c', './bunfig.toml'], /-c is not supported/],
+    ['install', 'yarn', ['zod', '--use-yarnrc', './x'], /--use-yarnrc is not supported/],
+    ['install', 'uv', ['six', '--config-file', './uv.toml'], /--config-file is not supported/],
+    ['install', 'uv', ['six', '--allow-insecure-host', 'example.com'], /--allow-insecure-host is not supported/],
+    ['install', 'uv-pip', ['six', '--config-file', './uv.toml'], /--config-file is not supported/],
+    ['install', 'npm', ['zod', '--script-shell', '/bin/sh'], /--script-shell is not supported/],
   ] as const)('%s with %s rejects %j', (command, client, args, message) => {
     expect(() => splitArgs(command, client, [...args])).toThrow(message);
   });
@@ -361,5 +375,11 @@ describe('Windows command quoting', () => {
 
   it('shows commands readably', () => {
     expect(formatCommand({ command: 'npm', args: ['install', '-D', 'a@1.0.0'] })).toBe('npm install -D a@1.0.0');
+  });
+
+  it('passes ! and spaces through unchanged and returns the exit code', async () => {
+    // On Windows this goes through cmd.exe /v:off, so !OS! is not expanded even if delayed expansion is on.
+    const args = ['-e', "process.exit(process.argv[1] === 'a!OS!b c' && process.argv[2] === '!x' ? 7 : 3)", 'a!OS!b c', '!x'];
+    expect(await runCommand({ command: 'node', args }, { stdoutToStderr: true })).toBe(7);
   });
 });

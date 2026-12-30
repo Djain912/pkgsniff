@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Options, ParsedArgs } from './args.js';
 import type { AuditJson } from './audit/audit.js';
-import { lockfileEcosystem, scanLockfile, type LockedPackage } from './audit/lockfiles.js';
+import { lockfileDefaultsFor, lockfileEcosystem, scanLockfile, type LockedPackage } from './audit/lockfiles.js';
 import { findProjectConfig, PROJECT_CONFIG, type ConfigInputs, type LoadedConfig } from './config.js';
 import { addedArtifacts, buildFileKind } from './hook/build-files.js';
 import { privateGroups } from './hook/edits.js';
@@ -208,8 +208,9 @@ function lockLines(text: string): (p: LockedPackage) => number {
 }
 
 /** The packages `after` pins that `before` did not: new ones, and new versions of old ones. */
-function newPins(file: string, before: string, after: string): LockedPackage[] {
-  const pins = (text: string) => (text === '' ? [] : scanLockfile(file, text).packages);
+function newPins(file: string, before: string, after: string, cwd: string): LockedPackage[] {
+  const defaults = lockfileDefaultsFor(path.dirname(path.join(cwd, file)));
+  const pins = (text: string) => (text === '' ? [] : scanLockfile(file, text, defaults).packages);
   let old: Set<string>;
   try {
     old = new Set(pins(before).map((p) => `${p.name}\0${p.version}`));
@@ -256,7 +257,7 @@ export function addedSince(base: string | undefined, cwd: string, git: CiDeps['g
     if (lock) {
       let pins: LockedPackage[];
       try {
-        pins = newPins(file, before, after);
+        pins = newPins(file, before, after, cwd);
       } catch (e) {
         throw new UsageError(`${file} could not be read (${(e as Error).message}), so the packages it pins can't be checked.`);
       }

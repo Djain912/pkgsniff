@@ -128,6 +128,16 @@ describe('MCP server: errors and odd messages', () => {
     expect(await pending).toBeUndefined();
   });
 
+  it('keeps the cancelled-id set bounded: the oldest ids drop out first', async () => {
+    const s = server();
+    for (let id = 1; id <= 1001; id++) {
+      await s.handle({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id } });
+    }
+    // 1 was evicted, so its answer is sent; 1001 is still cancelled.
+    expect(await s.handle(req(1, 'ping'))).toEqual({ jsonrpc: '2.0', id: 1, result: {} });
+    expect(await s.handle(req(1001, 'ping'))).toBeUndefined();
+  });
+
   it('writes one JSON message per line on stdout, and answers requests still running when stdin closes', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

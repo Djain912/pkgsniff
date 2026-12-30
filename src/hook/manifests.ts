@@ -87,6 +87,48 @@ function npmDependency(key: string, value: unknown): ManifestDependency | undefi
   return raw === undefined ? undefined : { ecosystem: 'npm', name, spec, raw };
 }
 
+/**
+ * The package a selector in npm overrides, pnpm overrides or Yarn resolutions names: "foo@^1",
+ * "@scope/pkg", pnpm's "parent>child" and Yarn's "parent/(any depth)/child": the child comes last.
+ */
+function npmSelectorName(key: string): string | undefined {
+  // Split at a ">" that starts a package name, not one in a range ("foo@>=1").
+  const parts = key.trim().split(/>(?=[@A-Za-z_])/).pop()!.trim().split('/');
+  const scoped = parts.length >= 2 && parts[parts.length - 2]!.startsWith('@');
+  let text = scoped ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : parts[parts.length - 1]!;
+  const at = text.indexOf('@', text.startsWith('@') ? 1 : 0);
+  if (at > 0) text = text.slice(0, at); // drop the version selector ("foo@^1")
+  return text === '' || text === '.' ? undefined : text;
+}
+
+/** Dependencies named in overrides/resolutions trees: keys name packages, string values carry specs. */
+function overrideDependencies(entries: Record<string, unknown>, out: ManifestDependency[]): void {
+  for (const [key, value] of Object.entries(entries)) {
+    if (isObject(value)) {
+      for (const [childKey, childValue] of Object.entries(value)) {
+        overrideDependencies({ [childKey === '.' ? key : childKey]: childValue }, out);
+      }
+    } else if (typeof value === 'string') {
+      const spec = value.trim();
+      if (spec.startsWith('$') || spec === '-') continue; // a reference to a direct dependency, checked there; pnpm's "-" removes one
+      const name = npmSelectorName(key);
+      if (name === undefined) continue;
+      const d = npmDependency(name, spec);
+      if (d) out.push(d);
+    }
+  }
+}
+
+/** String specs in an overrides/resolutions tree, for the source check. */
+function overrideSpecs(entries: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const value of Object.values(entries)) {
+    if (isObject(value)) out.push(...overrideSpecs(value));
+    else if (typeof value === 'string') out.push(value.trim());
+  }
+  return out;
+}
+
 function packageJsonDependencies(text: string): ManifestDependency[] | undefined {
   let doc: unknown;
   try {
@@ -103,6 +145,10 @@ function packageJsonDependencies(text: string): ManifestDependency[] | undefined
       const d = npmDependency(key, value);
       if (d) out.push(d);
     }
+  }
+  // Transitive swaps: overrides, resolutions, pnpm overrides.
+  for (const tree of [doc.overrides, doc.resolutions, isObject(doc.pnpm) ? doc.pnpm.overrides : undefined]) {
+    if (isObject(tree)) overrideDependencies(tree, out);
   }
   return out;
 }
@@ -247,7 +293,12 @@ function pyprojectDependencies(text: string): ManifestDependency[] | undefined {
   for (const list of Object.values(tableAt(project, 'optional-dependencies') ?? {})) strings(list);
   for (const list of Object.values(tableAt(doc, 'dependency-groups') ?? {})) strings(list);
   const tool = tableAt(doc, 'tool');
-  strings(tableAt(tool, 'uv')?.['dev-dependencies']);
+  const uv = tableAt(tool, 'uv');
+  strings(uv?.['dev-dependencies']);
+  // Build-time requirements can run code before any dependency is installed.
+  strings(tableAt(doc, 'build-system')?.requires);
+  strings(uv?.['override-dependencies']);
+  strings(uv?.['constraint-dependencies']);
 
   const poetry = tableAt(tool, 'poetry');
   const poetryTables = [tableAt(poetry, 'dependencies'), tableAt(poetry, 'dev-dependencies')];
@@ -499,6 +550,10 @@ export function sourcesIn(text: string, kind: ManifestKind): string[] | undefine
         if (typeof spec === 'string' && (REMOTE_SOURCE.test(spec) || NPM_SHORTHAND.test(spec.trim()))) out.push(`${name}: ${spec}`);
       }
     }
+    for (const tree of [doc.overrides, doc.resolutions, isObject(doc.pnpm) ? doc.pnpm.overrides : undefined]) {
+      if (!isObject(tree)) continue;
+      for (const spec of overrideSpecs(tree)) if (REMOTE_SOURCE.test(spec) || NPM_SHORTHAND.test(spec)) out.push(`override = ${spec}`);
+    }
     return out;
   }
   if (kind === 'requirements') {
@@ -518,7 +573,13 @@ export function sourcesIn(text: string, kind: ManifestKind): string[] | undefine
     const uv = tableAt(tool, 'uv');
     const poetry = tableAt(tool, 'poetry');
     const lists = [project?.dependencies, ...Object.values(tableAt(project, 'optional-dependencies') ?? {})];
-    lists.push(...Object.values(tableAt(doc, 'dependency-groups') ?? {}), uv?.['dev-dependencies']);
+    lists.push(
+      ...Object.values(tableAt(doc, 'dependency-groups') ?? {}),
+      uv?.['dev-dependencies'],
+      tableAt(doc, 'build-system')?.requires,
+      uv?.['override-dependencies'],
+      uv?.['constraint-dependencies'],
+    );
     for (const list of lists) if (Array.isArray(list)) for (const item of list) remote('dependency', item);
     for (const key of ['index-url', 'extra-index-url', 'find-links']) {
       for (const url of [uv?.[key]].flat()) if (url !== undefined && !isPypi(url)) out.push(`tool.uv.${key} = ${String(url)}`);

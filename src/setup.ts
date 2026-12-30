@@ -40,7 +40,20 @@ export async function adapterFor(client: Client, cwd: string, passthrough: strin
   const python = findPython(cwd);
   const version = pythonVersion(python);
   const { createPypiAdapter } = await import('./adapters/pypi.js');
-  return createPypiAdapter({ python, pythonVersion: version, platform: process.platform, arch: process.arch });
+  return createPypiAdapter({ python, pythonVersion: version, platform: process.platform, arch: process.arch, ...linuxLibc() });
+}
+
+/** Linux libc and glibc version, so musllinux and manylinux wheel tags match this machine; unknown leaves every wheel in. */
+function linuxLibc(): { libc?: 'glibc' | 'musl'; glibcVersion?: string } {
+  if (process.platform !== 'linux') return {};
+  try {
+    const header = (process.report?.getReport() as unknown as { header?: { glibcVersionRuntime?: unknown } } | undefined)?.header;
+    if (header === undefined) return {};
+    // Node reports glibcVersionRuntime on glibc builds only.
+    return typeof header.glibcVersionRuntime === 'string' ? { libc: 'glibc', glibcVersion: header.glibcVersionRuntime } : { libc: 'musl' };
+  } catch {
+    return {};
+  }
 }
 
 /** The policy: defaults, then config files and environment, then this run's flags. */

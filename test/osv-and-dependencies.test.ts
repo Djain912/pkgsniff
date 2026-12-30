@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { npmAdapter, parseNpmSpec } from '../src/adapters/npm.js';
 import { DEFAULT_CHECKS } from '../src/check-list.js';
 import { checkPackages } from '../src/guard.js';
-import { advisoryFindings, advisoryIds, OSV_API } from '../src/osv.js';
-import type { CheckId, LookupContext } from '../src/types.js';
+import { advisoryFindings, advisoryIds, cvssSeverity, cvssV3Score, OSV_API, osvFindings, startOsv } from '../src/osv.js';
+import type { CheckId, LookupContext, PackageFacts } from '../src/types.js';
 import { ctx, daysAgo, DL, mockFetch, mockOsv, packument, policy, REG, type Route } from './helpers.js';
 
 const checksWith = (on: CheckId[] = [], off: CheckId[] = []) => {
@@ -68,6 +68,15 @@ describe('known malware (OSV.dev)', () => {
     expect(post.calls[1]!.body).toEqual({ queries: [{ package: { name: 'ranged', ecosystem: 'npm' }, version: '1.0.2' }] });
   });
 
+  it('matches a MAL- report version by ecosystem equality (PyPI 2.0 == 2.0.0)', async () => {
+    const report = { id: 'MAL-2026-9', affected: [{ package: { name: 'evilpkg', ecosystem: 'PyPI' }, versions: ['2.0.0'] }] };
+    const c = ctx(mockFetch({ [`${OSV_API}/vulns/MAL-2026-9`]: { status: 200, body: report } }) as unknown as typeof fetch, { post: mockOsv({ evilpkg: [{ id: 'MAL-2026-9' }] }) });
+    const f: PackageFacts = { ecosystem: 'pypi', name: 'evilpkg', registry: 'https://pypi.org/simple', exists: true, version: '2.0', weeklyDownloads: 5, installScripts: {} };
+    const step1 = await startOsv(c, 'pypi', ['evilpkg']);
+    const findings = await osvFindings(c, f, step1[0]!);
+    expect(findings.map((x) => `${x.check}:${x.severity}`)).toContain('malware:block');
+  });
+
   it('gives an audit batch its explicit timeout instead of capping it to the per-check timeout', async () => {
     const post = mockOsv();
     const timeout = vi.spyOn(AbortSignal, 'timeout');
@@ -109,6 +118,21 @@ describe('known malware (OSV.dev)', () => {
 });
 
 describe('known vulnerabilities (off by default)', () => {
+  it('reads the severity from a CVSS v3 vector when the database gives no grade', () => {
+    expect(cvssV3Score('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H')).toBe(9.8);
+    expect(cvssSeverity('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H')).toBe('CRITICAL');
+    expect(cvssSeverity('not a vector')).toBeUndefined();
+  });
+
+  it('blocks a CRITICAL vulnerability that only carries a CVSS vector', async () => {
+    const vector = [{ id: 'GHSA-vector-0001', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }], affected: [{ package: { name: 'lib' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '1.2.0' }] }] }] }];
+    const post = mockOsv({ lib: vector, 'lib@1.1.0': vector });
+    const result = await check(pkg('lib', [{ v: '1.1.0' }]), ['lib'], { post, policy: policy({ checks: checksWith(['vulnerabilities']) }) });
+    const finding = result.reports[0]!.findings.find((f) => f.check === 'vulnerabilities')!;
+    expect(finding.severity).toBe('block');
+    expect(finding.message).toContain('critical');
+  });
+
   const vulns = [
     { id: 'GHSA-aaaa', database_specific: { severity: 'HIGH' }, affected: [{ package: { name: 'lib' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '1.2.0' }] }] }] },
     { id: 'CVE-2026-1', aliases: ['GHSA-aaaa'] },

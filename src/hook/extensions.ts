@@ -140,6 +140,11 @@ function launchFromJson(json: string | undefined, label: string): Launch | undef
     try {
       const def: unknown = JSON.parse(text);
       if (!isRecord(def) || typeof def.command !== 'string') return undefined;
+      const env = [def.env, def.environment].find(isRecord);
+      for (const name of env ? Object.keys(env) : []) {
+        const why = envNameProblem(name, true);
+        if (why) return { label: typeof def.name === 'string' ? `MCP server "${def.name}"` : label, words: [def.command, ...(strings(def.args) ? def.args : [])], problem: `${why} (${name})` };
+      }
       return { label: typeof def.name === 'string' ? `MCP server "${def.name}"` : label, words: [def.command, ...(strings(def.args) ? def.args : [])] };
     } catch {
       // try the unescaped form, then give up
@@ -193,6 +198,8 @@ export function launchesInWords(words: string[]): CommandLaunch[] {
     let transport: string | undefined;
     let server: number | undefined;
     const positional: number[] = [];
+    const envs: string[] = [];
+    let envFlag = false;
     for (let j = 0; j < rest.length; j++) {
       const w = rest[j]!;
       if (w === '--') {
@@ -204,10 +211,17 @@ export function launchesInWords(words: string[]): CommandLaunch[] {
         const value = inline ?? (MCP_VALUE_FLAGS.has(flag) ? rest[++j] : undefined);
         if (flag === '-t' || flag === '--transport') transport = value;
         if (flag === '--url') transport = 'http';
+        // -e/--env takes KEY=value; Claude Code also lets several KEY=value words follow one flag.
+        envFlag = flag === '-e' || flag === '--env';
+        if (envFlag && value !== undefined) envs.push(value);
         continue;
       }
       // Claude Code's -e takes several KEY=value words: they are neither the name nor the command.
-      if (/^[A-Za-z_]\w*=/.test(w)) continue;
+      if (/^[A-Za-z_]\w*=/.test(w)) {
+        if (envFlag) envs.push(w);
+        continue;
+      }
+      envFlag = false;
       positional.push(j);
       // The name, then the server's command: everything from there on is the server's, flags included.
       if (verb !== 'add-json' && positional.length === 2) {
@@ -223,7 +237,16 @@ export function launchesInWords(words: string[]): CommandLaunch[] {
     name = rest[positional[0] ?? -1];
     if (server === undefined || server >= rest.length) continue;
     if ((transport && transport !== 'stdio') || /^https?:\/\//i.test(rest[server]!)) continue; // a remote server: nothing runs here
-    out.push({ label: name ? `MCP server "${name}"` : 'MCP server', words: rest.slice(server), at: base + server });
+    let problem: string | undefined;
+    for (const kv of envs) {
+      const envName = /^([A-Za-z_]\w*)=/.exec(kv)?.[1];
+      const why = envName === undefined ? undefined : envNameProblem(envName, true);
+      if (why && envName) {
+        problem = `${why} (${envName})`;
+        break;
+      }
+    }
+    out.push({ label: name ? `MCP server "${name}"` : 'MCP server', words: rest.slice(server), at: base + server, ...(problem ? { problem } : {}) });
   }
   return out;
 }

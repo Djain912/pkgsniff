@@ -35,6 +35,9 @@ import {
 } from './types.js';
 
 export const PROJECT_CONFIG = '.pkgsniff.json';
+/** How many privateNames, and how long, a project file you haven't trusted may add: each costs a match per package name. */
+const UNTRUSTED_PRIVATE_NAMES = 1000;
+const UNTRUSTED_PATTERN_LENGTH = 256;
 
 /** An accepted risk: the checks turned off for one package, and why, until when and for which versions. */
 export interface AllowEntry {
@@ -445,7 +448,10 @@ export function loadConfig(inputs: ConfigInputs): LoadedConfig {
         if (on.has(id) && managed?.cfg.checks?.[id] !== true) untrusted.push(id);
       } else set(id, value, file);
     }
-    privateNames.push(...(cfg.privateNames ?? []));
+    const names = cfg.privateNames ?? [];
+    const kept = trusted ? names : names.filter((n) => n.length <= UNTRUSTED_PATTERN_LENGTH).slice(0, UNTRUSTED_PRIVATE_NAMES);
+    if (kept.length < names.length) ignored.push(`lists ${names.length - kept.length} privateNames beyond ${UNTRUSTED_PRIVATE_NAMES}, or longer than ${UNTRUSTED_PATTERN_LENGTH} characters`);
+    privateNames.push(...kept);
     for (const [key, value] of Object.entries(cfg.allow ?? {})) {
       if (trusted) admit(key, value, file);
       else ignored.push(`allows ${key}`);

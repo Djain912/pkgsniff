@@ -10,7 +10,7 @@ import { matchesNamePattern, privateScopeOf, privateScopesFor } from '../private
 import type { ConfigInputs } from '../config.js';
 import { configFor, lookupContext, policyFor } from '../setup.js';
 import { UsageError } from '../types.js';
-import { findLockfiles, LOCKFILE_NAMES, scanLockfile, type LockedPackage } from './lockfiles.js';
+import { findLockfiles, LOCKFILE_NAMES, lockfileDefaultsFor, scanLockfile, type LockedPackage } from './lockfiles.js';
 
 interface Io {
   out(text: string): void;
@@ -34,6 +34,8 @@ export interface AuditJson {
 
 interface Located extends LockedPackage {
   file: string;
+  /** npm scopes that .npmrc files send to a private registry, for this lockfile. */
+  scopes?: ReadonlyMap<string, string>;
 }
 
 /** The lockfiles named, or found in the folders named (the current folder by default). */
@@ -76,6 +78,8 @@ export async function runAudit(
   const packages: Located[] = [];
   const perFile: Array<{ file: string; packages: number }> = [];
   let sourceSkipped = 0;
+  // npm scopes on a private registry, from the .npmrc files where audit runs.
+  const rootScopes = policy.checks.has('private-names') ? privateScopesFor(cwd) : undefined;
   for (const file of files) {
     let text: string;
     try {
@@ -85,21 +89,22 @@ export async function runAudit(
     }
     let locked: LockedPackage[];
     try {
-      const scanned = scanLockfile(file, text);
+      const scanned = scanLockfile(file, text, lockfileDefaultsFor(path.dirname(file)));
       locked = scanned.packages;
       sourceSkipped += scanned.sourceSkipped;
     } catch (e) {
       throw new UsageError((e as Error).message);
     }
+    // A monorepo package can have its own .npmrc: its scopes count as well as those where audit runs.
+    const scopes = rootScopes && new Map([...rootScopes, ...privateScopesFor(path.dirname(file))]);
     perFile.push({ file: path.relative(cwd, file) || file, packages: locked.length });
-    for (const p of locked) packages.push({ ...p, file: path.relative(cwd, file) || file });
+    for (const p of locked) packages.push({ ...p, file: path.relative(cwd, file) || file, ...(scopes ? { scopes } : {}) });
   }
 
   // Your private packages stay private: they are not sent to OSV.dev.
-  const scopes = policy.checks.has('private-names') ? privateScopesFor(cwd) : undefined;
-  const isPrivate = (p: LockedPackage) =>
+  const isPrivate = (p: Located) =>
     policy.checks.has('private-names') &&
-    ((p.ecosystem === 'npm' && privateScopeOf(p.name, scopes) !== undefined) || matchesNamePattern(p.ecosystem, p.name, policy.privateNames));
+    ((p.ecosystem === 'npm' && privateScopeOf(p.name, p.scopes) !== undefined) || matchesNamePattern(p.ecosystem, p.name, policy.privateNames));
   const unique = new Map<string, Located>();
   for (const p of packages) if (!isPrivate(p)) unique.set(`${p.ecosystem}\0${p.name}\0${p.version}`, p);
   const queried = [...unique.values()];

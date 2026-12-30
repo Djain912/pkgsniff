@@ -162,6 +162,7 @@ spring = { id = "org.springframework.boot", version = "3.3.0" }
       { group: 'junit', artifact: 'junit', version: '4.13.2' },
       { group: 'org.junit', artifact: 'junit-bom', version: '5.10.2' },
       { group: 'org.springframework.boot', artifact: 'spring-boot-starter-web' },
+      // No plugin: its marker is on plugins.gradle.org, so Maven Central would call it "not found".
     ]);
     expect(catalogArtifacts('[libraries\nbroken')).toEqual([]);
   });

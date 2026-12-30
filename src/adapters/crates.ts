@@ -85,7 +85,7 @@ export interface CrateIndex {
 /** crates.io dependencies of one index entry; renamed ones under their real name, other registries left out. */
 function depsOf(entry: Record<string, unknown>): Record<string, string> | undefined {
   if (!Array.isArray(entry.deps)) return undefined;
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null) as Record<string, string>; // names come from the index
   for (const d of entry.deps as Array<Record<string, unknown>>) {
     if (d?.kind === 'dev' || (typeof d?.registry === 'string' && d.registry !== '')) continue;
     const name = typeof d?.package === 'string' ? d.package : d?.name;
@@ -97,7 +97,7 @@ function depsOf(entry: Record<string, unknown>): Record<string, string> | undefi
 /** The index file is one JSON line per version; feature lists are dropped, dependencies kept for the dependency checks. */
 export function slimCrateIndex(text: string): CrateIndex {
   let name = '';
-  const releases: Record<string, CrateRelease> = {};
+  const releases: Record<string, CrateRelease> = Object.create(null) as Record<string, CrateRelease>;
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue;
     const e = JSON.parse(line) as Record<string, unknown>;
@@ -398,7 +398,7 @@ export function weeklyFromDaily(body: unknown, now: Date): number | undefined {
 }
 
 function scriptsOf(info: BuildInfo): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (info.unreadable) out['build script'] = 'unknown: its Cargo.toml could not be read';
   else if (info.buildScript !== undefined) {
     out['build script'] = info.links ? `${info.buildScript}, links the native library "${info.links}"` : info.buildScript;

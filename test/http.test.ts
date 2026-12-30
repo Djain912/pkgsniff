@@ -116,6 +116,62 @@ describe('httpGet', () => {
     await expect(httpGet(`${base}/loop`)).rejects.toThrow('too many redirects');
   });
 
+  it('keeps credentials on same-origin redirects and strips them across origins (including A -> B -> A)', async () => {
+    let secondSeen: IncomingMessage | undefined;
+    let bounceSeen: IncomingMessage | undefined;
+    const second = createServer((req, res) => {
+      secondSeen = req;
+      if (req.url === '/bounce') {
+        res.writeHead(302, { location: `${base}/json` });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+    await new Promise<void>((resolve) => second.listen(0, '127.0.0.1', resolve));
+    const otherBase = `http://127.0.0.1:${(second.address() as AddressInfo).port}`;
+    routes['/cross-origin'] = (_req, res) => {
+      res.writeHead(302, { location: `${otherBase}/target` });
+      res.end();
+    };
+    routes['/bounce-back'] = (_req, res) => {
+      res.writeHead(302, { location: `${otherBase}/bounce` });
+      res.end();
+    };
+    try {
+      // Same-origin redirect keeps Authorization.
+      const sameHeaders = { Authorization: 'Bearer SAME_ORIGIN', 'user-agent': 'pkgsniff-test' };
+      await httpGet(`${base}/moved`, { headers: sameHeaders });
+      expect(seen.at(-1)!.headers.authorization).toBe('Bearer SAME_ORIGIN');
+
+      // Cross-origin redirect (different port) strips sensitive headers without mutating caller headers.
+      const crossHeaders = {
+        Authorization: 'Bearer SECRET_TOKEN',
+        'Proxy-Authorization': 'Basic c2VjcmV0',
+        Cookie: 'sid=secret',
+        Accept: 'application/json',
+      };
+      await httpGet(`${base}/cross-origin`, { headers: crossHeaders });
+      expect(secondSeen?.headers.authorization).toBeUndefined();
+      expect(secondSeen?.headers['proxy-authorization']).toBeUndefined();
+      expect(secondSeen?.headers.cookie).toBeUndefined();
+      expect(secondSeen?.headers.accept).toBe('application/json');
+      expect(crossHeaders.Authorization).toBe('Bearer SECRET_TOKEN');
+
+      // A -> B -> A must not restore stripped credentials on the return to A.
+      await httpGet(`${base}/bounce-back`, { headers: { authorization: 'Bearer SECRET_TOKEN' } });
+      bounceSeen = seen.at(-1);
+      expect(bounceSeen?.url).toBe('/json');
+      expect(bounceSeen?.headers.authorization).toBeUndefined();
+    } finally {
+      delete routes['/cross-origin'];
+      delete routes['/bounce-back'];
+      second.closeAllConnections();
+      await new Promise((resolve) => second.close(resolve));
+    }
+  });
+
   it('does not follow a redirect from HTTPS to plain HTTP', async () => {
     // A fake HTTPS answer (no certificate needed): 302 to the plain-HTTP test server.
     const request = vi.spyOn(https, 'request').mockImplementation(((_url: URL, _opts: unknown, callback: (res: unknown) => void) => {

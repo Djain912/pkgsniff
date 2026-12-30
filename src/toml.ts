@@ -19,6 +19,8 @@ const SCALAR = /[0-9A-Za-z_+.:-]+/y;
 const TIME_AFTER_DATE = / [0-9]{2}:[0-9]{2}[0-9A-Za-z_+.:-]*/y;
 const ESCAPES: Record<string, string> = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', e: '\x1b', '"': '"', '\\': '\\' };
 
+const MAX_DEPTH = 64;
+
 const newTable = (): TomlTable => Object.create(null) as TomlTable;
 const isTable = (v: TomlValue | undefined): v is TomlTable => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -26,6 +28,7 @@ export function parseToml(source: string): TomlTable {
   const src = source.replace(/^\uFEFF/, '');
   const n = src.length;
   let i = 0;
+  let depth = 0;
   const root = newTable();
   let current = root;
 
@@ -171,43 +174,53 @@ export function parseToml(source: string): TomlTable {
     if (c === '"') return basicString();
     if (c === "'") return literalString();
     if (c === '[') {
-      i++;
-      const items: TomlValue[] = [];
-      for (;;) {
-        skipBlank();
-        if (src[i] === ']') {
-          i++;
-          return items;
+      if (++depth > MAX_DEPTH) fail('nesting is too deep');
+      try {
+        i++;
+        const items: TomlValue[] = [];
+        for (;;) {
+          skipBlank();
+          if (src[i] === ']') {
+            i++;
+            return items;
+          }
+          items.push(value());
+          skipBlank();
+          if (src[i] === ',') i++;
+          else if (src[i] === ']') {
+            i++;
+            return items;
+          } else fail('expected , or ] in an array');
         }
-        items.push(value());
-        skipBlank();
-        if (src[i] === ',') i++;
-        else if (src[i] === ']') {
-          i++;
-          return items;
-        } else fail('expected , or ] in an array');
+      } finally {
+        depth--;
       }
     }
     if (c === '{') {
-      i++;
-      const table = newTable();
-      for (;;) {
-        skipBlank();
-        if (src[i] === '}') {
-          i++;
-          return table;
-        }
-        const path = key();
-        if (src[i] !== '=') fail('expected = in an inline table');
+      if (++depth > MAX_DEPTH) fail('nesting is too deep');
+      try {
         i++;
-        skipSpaces();
-        assign(table, path, value());
-        skipBlank();
-        if (src[i] === ',') i++;
-        else if (src[i] === '}') {
+        const table = newTable();
+        for (;;) {
+          skipBlank();
+          if (src[i] === '}') {
+            i++;
+            return table;
+          }
+          const path = key();
+          if (src[i] !== '=') fail('expected = in an inline table');
           i++;
-          return table;
-        } else fail('expected , or } in an inline table');
+          skipSpaces();
+          assign(table, path, value());
+          skipBlank();
+          if (src[i] === ',') i++;
+          else if (src[i] === '}') {
+            i++;
+            return table;
+          } else fail('expected , or } in an inline table');
+        }
+      } finally {
+        depth--;
       }
     }
     const token = sticky(SCALAR);

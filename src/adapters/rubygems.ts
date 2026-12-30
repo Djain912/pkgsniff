@@ -11,7 +11,7 @@ import { cooldownOf, errorText, fetchDoc, loadWithCache, pickWithCooldown, reque
 
 export const RUBYGEMS = 'https://rubygems.org';
 /** rubygems.org written as a gem source, the one pkgsniff checks. */
-export const RUBYGEMS_URL = /^https?:\/\/(?:www\.)?rubygems\.org\/?$/i;
+export const RUBYGEMS_URL = /^https:\/\/(?:www\.)?rubygems\.org\/?$/i;
 const WEEK = 7 * 86_400_000;
 
 /** Popular gems in lower case, as lookalikes are compared (rubygems.org registers names case-insensitively). */
@@ -202,7 +202,7 @@ export function gemHistory(doc: GemDoc, version: string): Pick<PackageFacts, 're
  * The file list says what a gem ships, not what its gemspec declares, so this errs towards "runs code";
  * a Rakefile counts only below a folder, as almost every gem has one at the top.
  */
-const EXTENSION = /(?:^|\/)(?:extconf\.rb|mkrf_conf[^/]*\.rb|configure|cmakelists\.txt|cargo\.toml)$|^.+\/rakefile$/i;
+const EXTENSION = /(?:^|\/)(?:[^/]*extconf[^/]*\.rb|mkrf_conf[^/]*\.rb|configure|cmakelists\.txt|cargo\.toml)$|^.+\/rakefile$/i;
 /** RubyGems loads rubygems_plugin(.rb, .so...) from any require path on every gem command. */
 const PLUGIN = /(?:^|\/)rubygems_plugin(?:\.[a-z]+)?$/i;
 const NO_FILE_LIST = 'possibly a native extension';
@@ -225,7 +225,9 @@ async function installCode(ctx: LookupContext, name: string, version: string): P
     if (res.status !== 404) {
       if (!res.ok) throw new RegistryError(`rubygems.org answered HTTP ${res.status} for the files of ${name} ${version}`);
       const body: unknown = await res.json();
-      if (typeof body !== 'object' || body === null) throw new RegistryError(`rubygems.org gave an unreadable file list for ${name} ${version}`);
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+        throw new RegistryError(`rubygems.org gave an unreadable file list for ${name} ${version}`);
+      }
       files = Object.keys(body);
     }
   } catch (err) {

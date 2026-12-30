@@ -254,6 +254,8 @@ function hookProtections(text: string): Set<string> {
   try {
     if (text.trim() !== '') doc = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
+    // Settings that can't be read keep nothing known: a sentinel nothing else has makes any change fail closed.
+    if (text.trim() !== '') out.add(`unreadable ${text}`);
     return out;
   }
   if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return out;
@@ -266,7 +268,8 @@ function hookProtections(text: string): Set<string> {
     const g = group as { matcher?: unknown; hooks?: unknown } | null;
     for (const hook of Array.isArray(g?.hooks) ? g.hooks : []) {
       const command = (hook as { command?: unknown } | null)?.command;
-      if (typeof command === 'string' && /\bpkgsniff\b/.test(command)) out.add(`hook ${String(g?.matcher)} ${command}`);
+      // The whole hook entry is kept, keys sorted: its command, type and timeout all matter (a short timeout makes it fail open).
+      if (typeof command === 'string' && /\bpkgsniff\b/.test(command)) out.add(`hook ${String(g?.matcher)} ${JSON.stringify(hook, Object.keys(hook as object).sort())}`);
     }
   }
   return out;
@@ -366,15 +369,35 @@ async function decideConfigEdit(event: EditEvent, file: string, read: (file: str
   return decideLaunchEdit(file, before, after, typeof event.cwd === 'string' ? event.cwd : path.dirname(file));
 }
 
+/** Lines that appear in one text and not the other (multiset difference, both ways). */
+function changedLines(before: string, after: string): string[] {
+  const count = (text: string) => {
+    const m = new Map<string, number>();
+    for (const line of text.split('\n')) m.set(line, (m.get(line) ?? 0) + 1);
+    return m;
+  };
+  const b = count(before);
+  const a = count(after);
+  const out: string[] = [];
+  for (const [line, n] of b) if ((a.get(line) ?? 0) < n) out.push(line);
+  for (const [line, n] of a) if ((b.get(line) ?? 0) < n) out.push(line);
+  return out;
+}
+
+/** Package-manager settings that change where packages come from, or let someone in between read or change them. */
+const SENSITIVE_PM_SETTING =
+  /registry|index|replace-with|find-links|source|mirror|cafile|strict-ssl|_authToken|trusted-host|proxy|extra-index|allow-insecure|(?:^|\s)-s(?:\s|=|$)/i;
+
 /** Blocks edits to pkgsniff's settings, and to the registry or index npm and pip install from. */
-function decideSettingsEdit(event: EditEvent, file: string): HookOutcome {
-  const input = event.tool_input ?? {};
-  const edits = Array.isArray(input.edits) ? (input.edits as Array<TextEdit | null>).map((e) => e?.new_string) : [];
-  const added = [input.content, input.new_string, ...edits].filter((t): t is string => typeof t === 'string').join('\n');
+function decideSettingsEdit(event: EditEvent, file: string, read: (file: string) => string): HookOutcome {
   const packageManagerConfig = !/\.pkgsniff\.json$|[\\/]pkgsniff[\\/](?:config|trusted|policy)\.json$/i.test(file);
-  // Package-manager config holds other settings too; only where packages come from is pkgsniff's business.
-  // .gemrc's :sources: and "gem: --source x" (or -s x), Bundler's mirror.* and BUNDLE_MIRROR__*.
-  if (packageManagerConfig && !/registry|index|replace-with|find-links|source|mirror|(?:^|\s)-s\s/i.test(added)) return { exitCode: 0, stderr: '' };
+  if (packageManagerConfig) {
+    // Replay the edit and look at the lines it changes, not just the new text: a partial edit can keep
+    // "registry" in a word outside the replaced part, or change a line that didn't have the keyword at all.
+    const { before, after } = replay(event, read);
+    if (after === undefined) return { exitCode: 0, stderr: '' }; // the agent rejects an edit that doesn't apply
+    if (!changedLines(before, after).some((line) => SENSITIVE_PM_SETTING.test(line))) return { exitCode: 0, stderr: '' };
+  }
   const what = packageManagerConfig ? 'it changes the registry packages are installed from' : "it changes pkgsniff's settings";
   return { exitCode: 2, stderr: `pkgsniff blocked this edit to ${path.basename(file)}: ${what}.\n\n${ASK_THE_USER}` };
 }
@@ -382,7 +405,7 @@ function decideSettingsEdit(event: EditEvent, file: string): HookOutcome {
 export async function decideEdit(event: EditEvent, deps: EditHookDeps = defaultDeps): Promise<HookOutcome> {
   const raw = event.tool_input?.file_path;
   const target = typeof raw === 'string' ? filePath(raw) : raw;
-  if (typeof target === 'string' && SETTINGS_FILE.test(target)) return decideSettingsEdit(event, target);
+  if (typeof target === 'string' && SETTINGS_FILE.test(target)) return decideSettingsEdit(event, target, deps.read);
   if (typeof target === 'string' && AGENT_SETTINGS.test(target)) {
     const outcome = decideAgentSettingsEdit(event, target, deps.read);
     // Hook scripts and OpenCode's plugin files are code, protected whole above; config files list what runs.

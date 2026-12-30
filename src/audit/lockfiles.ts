@@ -4,7 +4,7 @@
  * are left out, because OSV knows nothing about them and their names may belong to someone else
  * on the registry.
  */
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseToml, tableAt, type TomlTable, type TomlValue } from '../toml.js';
 
@@ -44,7 +44,18 @@ interface Found {
   /** Valid pins left out because their source isn't a known public registry. */
   skipped: Set<string>;
 }
-type Reader = (text: string, base: string) => Found;
+
+/** Whether a lockfile entry with no registry of its own comes from the public registry. */
+export interface LockfileDefaults {
+  /** pnpm: the default registry, from the nearest .npmrc, is the public one. */
+  npmPublic: boolean;
+  /** Bun: the default registry, from bunfig.toml (or .npmrc), is the public one. */
+  bunPublic: boolean;
+}
+
+const ALL_PUBLIC: LockfileDefaults = { npmPublic: true, bunPublic: true };
+
+type Reader = (text: string, base: string, defaults: LockfileDefaults) => Found;
 const emptyFound = (): Found => ({ pins: [], skipped: new Set() });
 
 const FORMATS: Record<string, { ecosystem: LockEcosystem; read: Reader }> = {
@@ -87,7 +98,7 @@ export interface LockfileScan {
  * name internal packages from private registries; sending those names to OSV.dev would leak
  * them, so a missing or non-public source is skipped rather than assumed public.
  */
-export function scanLockfile(fileName: string, text: string): LockfileScan {
+export function scanLockfile(fileName: string, text: string, defaults: LockfileDefaults = ALL_PUBLIC): LockfileScan {
   const base = baseName(fileName);
   const format = formatOf(base);
   if (!format) {
@@ -99,7 +110,7 @@ export function scanLockfile(fileName: string, text: string): LockfileScan {
     }
     throw new Error(`${base} is not a lockfile pkgsniff can read.`);
   }
-  const read = format.read(text.replace(/^\uFEFF/, ''), base);
+  const read = format.read(text.replace(/^\uFEFF/, ''), base, defaults);
   const seen = new Map<string, LockedPackage>();
   for (const [name, version] of read.pins) {
     const key = `${name}\0${version}`;
@@ -116,6 +127,61 @@ export function scanLockfile(fileName: string, text: string): LockfileScan {
  */
 export function parseLockfile(fileName: string, text: string): LockedPackage[] {
   return scanLockfile(fileName, text).packages;
+}
+
+const readFileText = (file: string): string | undefined => {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+};
+
+/** From the lines "registry=<url>" of an .npmrc: whether the default registry is the public one; undefined if unset. */
+function npmrcDefaultPublic(text: string): boolean | undefined {
+  let result: boolean | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*registry\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s#;]+))/i.exec(line);
+    if (!m) continue;
+    result = isPublicNpmRegistry(m[1] ?? m[2] ?? m[3] ?? '');
+  }
+  return result;
+}
+
+/** The default npm registry, from the nearest .npmrc in `dir` or a parent folder. */
+function npmDefaultPublic(dir: string): boolean {
+  let current = path.resolve(dir);
+  const { root } = path.parse(current);
+  for (;;) {
+    const text = readFileText(path.join(current, '.npmrc'));
+    if (text !== undefined) {
+      const value = npmrcDefaultPublic(text);
+      if (value !== undefined) return value;
+    }
+    if (current === root || path.dirname(current) === current) break;
+    current = path.dirname(current);
+  }
+  return true;
+}
+
+/** Bun's default registry from bunfig.toml; undefined when it does not set one. */
+function bunDefaultPublic(dir: string): boolean | undefined {
+  const text = readFileText(path.join(dir, 'bunfig.toml'));
+  if (text === undefined) return undefined;
+  let doc: TomlTable;
+  try {
+    doc = parseToml(text);
+  } catch {
+    return false; // unreadable config: don't assume the public registry
+  }
+  const registry = tableAt(doc, 'install')?.['registry'];
+  return registry === undefined ? undefined : typeof registry === 'string' && isPublicNpmRegistry(registry);
+}
+
+/** Reads the local registry config that decides what blank lockfile sources point at. */
+export function lockfileDefaultsFor(dir: string): LockfileDefaults {
+  const npmPublic = npmDefaultPublic(dir);
+  return { npmPublic, bunPublic: bunDefaultPublic(dir) ?? npmPublic };
 }
 
 /**
@@ -281,10 +347,11 @@ function yamlKey(line: string, explicit: boolean): string | undefined {
  * Registry packages have an integrity hash; git, directory and local tarball ones don't.
  * True means a public registry, false a non-public tarball, undefined a non-registry source.
  */
-function pnpmRegistryResolution(resolution: string): boolean | undefined {
+function pnpmRegistryResolution(resolution: string, npmPublic: boolean): boolean | undefined {
   if (/\b(?:type|directory|repo|commit|path):/.test(resolution)) return undefined;
   const tarball = /\btarball:\s*['"]?([^\s,}'"]+)/.exec(resolution)?.[1];
-  return tarball === undefined || isPublicNpmTarball(tarball);
+  // An integrity-only resolution has no tarball URL: the package came from the default registry.
+  return tarball === undefined ? npmPublic : isPublicNpmTarball(tarball);
 }
 
 /**
@@ -304,7 +371,7 @@ function pnpmKeyPin(key: string, major: number): Pin | undefined {
   return [name, version];
 }
 
-function readPnpmLock(text: string, base: string): Found {
+function readPnpmLock(text: string, base: string, defaults: LockfileDefaults): Found {
   const lines = text.split(/\r?\n/);
   let major: number | undefined;
   const entries: Array<{ key: string; body: string[] }> = [];
@@ -352,7 +419,7 @@ function readPnpmLock(text: string, base: string): Found {
       const own = indentOf(body[start]!);
       let resolution = body[start]!;
       for (let i = start + 1; i < body.length && indentOf(body[i]!) > own; i++) resolution += ` ${body[i]!.trim()}`;
-      const registry = pnpmRegistryResolution(resolution);
+      const registry = pnpmRegistryResolution(resolution, defaults.npmPublic);
       if (registry === undefined) continue;
       sourcePublic = registry;
     }
@@ -484,7 +551,7 @@ export function stripJsonc(text: string): string {
     .replace(new RegExp(`${STRING}|,(\\s*[}\\]])`, 'g'), (m, close: string | undefined) => close ?? m);
 }
 
-function readBunLock(text: string, base: string): Found {
+function readBunLock(text: string, base: string, defaults: LockfileDefaults): Found {
   const doc = readJson(stripJsonc(text), base);
   const packages = doc['packages'];
   if (packages === undefined) return emptyFound();
@@ -496,7 +563,8 @@ function readBunLock(text: string, base: string): Found {
     const spec = splitAt(entry[0]);
     if (!spec) continue;
     const registry = entry[1];
-    const sourcePublic = typeof registry === 'string' && (registry === '' || isPublicNpmRegistry(registry));
+    // "" means the default registry from bunfig.toml or .npmrc, not necessarily the public one.
+    const sourcePublic = typeof registry === 'string' && (registry === '' ? defaults.bunPublic : isPublicNpmRegistry(registry));
     npmPin(out, spec[0], spec[1], sourcePublic);
   }
   return out;
@@ -685,7 +753,7 @@ function readGemfileLock(text: string): Found {
     const remote = /^ {2}remote: (\S+)/.exec(line);
     if (remote) {
       remotes++;
-      allRubygems &&= /^https?:\/\/(?:www\.)?rubygems\.org\/?$/i.test(remote[1]!);
+      allRubygems &&= /^https:\/\/(?:www\.)?rubygems\.org\/?$/i.test(remote[1]!);
     }
     const spec = /^ {4}([^\s(]+) \(([^)\s]+)\)$/.exec(line);
     if (!spec || !['GEM', 'GIT', 'PATH'].includes(section)) continue;

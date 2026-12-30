@@ -272,10 +272,33 @@ function checkDeprecation(f: PackageFacts): Finding[] {
 // Each compares the release being installed with the one before it, using what the registry
 // lookup already returned, so none of them costs a request.
 
-/** This version runs install code and the version before it didn't. */
+/** Script commands compared with their spacing normalised: "node  x.js" and "node x.js" run the same. */
+const scriptKey = (command: string): string => command.replace(/\s+/g, ' ').trim();
+
+/** npm: lifecycle hooks this version adds that run a command the version before didn't (a renamed hook isn't new code). */
+function addedNpmHooks(now: Record<string, string>, before: Record<string, string>): Record<string, string> {
+  const oldCommands = new Set(Object.values(before).map(scriptKey));
+  return Object.fromEntries(Object.entries(now).filter(([hook, command]) => !Object.hasOwn(before, hook) && !oldCommands.has(scriptKey(command))));
+}
+
+/** This version runs install code and the version before it didn't, or (npm) adds a hook to the ones it had. */
 function checkNewInstallScript(f: PackageFacts, policy: Policy): Finding[] {
   const before = f.previous?.installScripts;
-  if (before === undefined || Object.keys(before).length > 0 || Object.keys(f.installScripts).length === 0) return [];
+  if (before === undefined || Object.keys(f.installScripts).length === 0) return [];
+  if (Object.keys(before).length > 0) {
+    // Other registries' "scripts" are files found in the package, not hooks: only npm's can be compared one by one.
+    const added = f.ecosystem === 'npm' ? addedNpmHooks(f.installScripts, before) : {};
+    if (Object.keys(added).length === 0) return [];
+    return [
+      {
+        check: 'new-install-script',
+        severity: policy.relaxed ? 'warn' : 'block',
+        message:
+          `${f.version} adds an install script ${f.previous!.version} didn't have (${scriptList(added)}). ` +
+          'Hijacked packages often add one in a new release.',
+      },
+    ];
+  }
   if (f.ecosystem === 'pypi') {
     // Wheels are often uploaded a little after the source release, so this one only warns.
     return [

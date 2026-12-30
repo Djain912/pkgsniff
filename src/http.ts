@@ -30,6 +30,17 @@ export type HttpPost = (url: string, body: string, init: HttpInit) => Promise<Ht
 
 const MAX_REDIRECTS = 10;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+/** Credentials never follow a redirect to another origin (scheme, host or port). */
+const SENSITIVE_REDIRECT_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie']);
+
+function redirectInit(init: HttpInit, from: URL, to: URL): HttpInit {
+  if (from.origin === to.origin || !init.headers) return init;
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(init.headers)) {
+    if (!SENSITIVE_REDIRECT_HEADERS.has(key.toLowerCase())) headers[key] = value;
+  }
+  return { ...init, headers };
+}
 /** Largest body accepted off the wire, before decompression. Large enough for the 9 MB `windows` crate. */
 export const MAX_ENCODED_BYTES = 32 * 1024 * 1024;
 /** Largest body accepted after decompression: stops decompression bombs, not big packages (`renovate`'s npm document was 75 MB in 2026). */
@@ -75,7 +86,7 @@ function get(url: URL, init: HttpInit, redirects: number, body?: string): Promis
         if (url.protocol === 'https:' && next.protocol !== 'https:') {
           return reject(new Error(`refused a redirect from HTTPS to ${next.protocol.replace(/:$/, '')} (${url.host})`));
         }
-        get(next, init, redirects + 1).then(resolve, reject);
+        get(next, redirectInit(init, url, next), redirects + 1).then(resolve, reject);
         return;
       }
       resolve(toResponse(res, status, signal));

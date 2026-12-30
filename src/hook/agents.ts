@@ -226,7 +226,8 @@ const READ: Record<Exclude<HookAgent, 'claude' | 'windsurf'>, (event: Json) => R
       try {
         args = JSON.parse(args);
       } catch {
-        return [];
+        // The call can't be read, so pkgsniff can't know what it runs or changes: fail closed.
+        return [{ block: `pkgsniff can't read this Copilot tool call (${String(e.toolName ?? 'unknown tool')}), so it is blocked. Send it again with valid JSON in toolArgs.` }];
       }
     }
     if (e.toolName === 'apply_patch') return typeof args === 'string' ? patchEdits(args, cwd) : [];

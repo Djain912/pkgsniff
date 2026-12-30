@@ -21,26 +21,36 @@ const normalize = (ecosystem: Ecosystem, name: string): string =>
         ? name.toLowerCase()
         : name;
 
-const patternCache = new Map<string, RegExp>();
-function patternRe(ecosystem: Ecosystem, pattern: string): RegExp {
-  const key = `${ecosystem}\0${pattern}`;
-  let re = patternCache.get(key);
-  if (!re) {
-    const body = normalize(ecosystem, pattern)
-      .split('*')
-      .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-      .join('.*');
-    re = new RegExp(`^${body}$`, ecosystem === 'npm' ? '' : 'i');
-    patternCache.set(key, re);
+/**
+ * Whether `text` matches a glob pattern where `*` stands for any run of characters. Two pointers,
+ * no regex: a hostile pattern like "a*a*a*b" from a project file can't make it backtrack for seconds.
+ */
+function globMatch(text: string, pattern: string): boolean {
+  let t = 0;
+  let p = 0;
+  let star = -1;
+  let mark = 0;
+  while (t < text.length) {
+    if (p < pattern.length && pattern[p] === text[t]) {
+      t++;
+      p++;
+    } else if (p < pattern.length && pattern[p] === '*') {
+      star = p++;
+      mark = t;
+    } else if (star !== -1) {
+      p = star + 1;
+      t = ++mark;
+    } else return false;
   }
-  return re;
+  while (p < pattern.length && pattern[p] === '*') p++;
+  return p === pattern.length;
 }
 
 /** Whether `name` matches one of the names or patterns ("@acme/*", "acme-*"), spelled the way the ecosystem compares names. */
 export function matchesNamePattern(ecosystem: Ecosystem, name: string, patterns: readonly string[]): boolean {
   if (patterns.length === 0) return false;
   const n = normalize(ecosystem, name);
-  return patterns.some((p) => patternRe(ecosystem, p).test(n));
+  return patterns.some((p) => globMatch(n, normalize(ecosystem, p)));
 }
 
 /** The private registry an npm package's scope is sent to, if any. */

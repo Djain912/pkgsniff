@@ -154,7 +154,14 @@ export function slimPackument(doc: Packument): Packument {
     if (typeof manifest.deprecated === 'string' && manifest.deprecated !== '') slim.deprecated = manifest.deprecated;
     if (/security holding package/i.test(manifest.description ?? '')) slim.description = 'security holding package';
     if (typeof manifest._npmUser?.name === 'string') slim.publisher = manifest._npmUser.name;
-    if (manifest.dist?.attestations) slim.provenance = true;
+    // Attestations count only when they hold something real: an empty object is not signed provenance.
+    const att = manifest.dist?.attestations as { url?: unknown; provenance?: unknown } | undefined;
+    const realAttestation =
+      typeof att === 'object' &&
+      att !== null &&
+      !Array.isArray(att) &&
+      ((typeof att.provenance === 'object' && att.provenance !== null) || (typeof att.url === 'string' && att.url !== ''));
+    if (realAttestation) slim.provenance = true;
     if (typeof manifest.dist?.unpackedSize === 'number') slim.size = manifest.dist.unpackedSize;
     const deps = dependenciesOf(manifest);
     if (deps) slim.deps = deps;

@@ -153,6 +153,25 @@ describe('looking up a gem on rubygems.org', () => {
     expect(await adapter.lookup(adapter.parseSpec('raills'), ctx(fetch))).toMatchObject({ exists: false });
   });
 
+  it('treats an array file list (contents.json []) as unreadable, not as an empty gem', async () => {
+    const fetch = mockFetch({
+      [versionsUrl('weird')]: { status: 200, body: [row('1.0.0', daysAgo(30))] },
+      [filesUrl('weird', '1.0.0')]: { status: 200, body: [] },
+    });
+    await expect(adapter.lookup(adapter.parseSpec('weird'), ctx(fetch))).rejects.toThrow(/unreadable file list/);
+  });
+
+  it('counts a gem whose extconf has a prefix or suffix (my_extconf.rb, extconf_win.rb)', async () => {
+    const fetch = mockFetch({
+      [versionsUrl('prefixed')]: { status: 200, body: [row('1.0.0', daysAgo(30))] },
+      [filesUrl('prefixed', '1.0.0')]: { status: 200, body: { 'lib/my_extconf.rb': 'x' } },
+      [versionsUrl('windows')]: { status: 200, body: [row('1.0.0', daysAgo(30))] },
+      [filesUrl('windows', '1.0.0')]: { status: 200, body: { 'extconf_win.rb': 'x' } },
+    });
+    expect((await adapter.lookup(adapter.parseSpec('prefixed'), ctx(fetch))).installScripts).toEqual({ 'native extension': 'lib/my_extconf.rb' });
+    expect((await adapter.lookup(adapter.parseSpec('windows'), ctx(fetch))).installScripts).toEqual({ 'native extension': 'extconf_win.rb' });
+  });
+
   it('reads the plain ruby build, or any build when a gem has only precompiled ones', async () => {
     const fetch = mockFetch({
       [versionsUrl('polars-df')]: { status: 200, body: [row('0.27.1', daysAgo(30))] },
@@ -433,5 +452,10 @@ describe('Gemfiles, gemspecs and Gemfile.lock', () => {
       { ecosystem: 'rubygems', name: 'nokogiri', version: '1.18.9' },
       { ecosystem: 'rubygems', name: 'rails', version: '8.1.4' },
     ]);
+  });
+
+  it('skips plaintext http://rubygems.org sources in Gemfile.lock', () => {
+    const lock = ['GEM', '  remote: http://rubygems.org/', '  specs:', '    rails (8.0.0)', ''].join('\n');
+    expect(parseLockfile('Gemfile.lock', lock)).toEqual([]);
   });
 });

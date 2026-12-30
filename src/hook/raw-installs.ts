@@ -1,10 +1,12 @@
+import semver from 'semver';
 import { parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parsePypiSpec } from '../adapters/pypi.js';
 import { parseGemSpec, RUBYGEMS_URL } from '../adapters/rubygems.js';
-import { isGemfile, REMOTE_SOURCE, runToolAt, sourceFlagProblem, VALUE_FLAGS, type RunTool } from '../args.js';
-import { planRun, readCreate, runsNpmPackage, type RunPlan } from '../run-tools.js';
-import { CLIENTS, ecosystemOf, type Client, type PackageRequest } from '../types.js';
+import { isGemfile, isLooseningPackageManagerFlag, REMOTE_SOURCE, runToolAt, sourceFlagProblem, VALUE_FLAGS, type RunTool } from '../args.js';
+import { planRun, readCreate, runsNpmPackage, splitPythonSpecs, type RunPlan } from '../run-tools.js';
+import { CLIENTS, ecosystemOf, isClient, type Client, type PackageRequest } from '../types.js';
+import { VERSION } from '../version.js';
 
 /** A package install, one-off tool run or update in a shell command that bypasses pkgsniff. */
 export interface RawInstall {
@@ -175,7 +177,9 @@ export function splitCommands(input: string): string[][] {
     } else if (ch === '"') {
       let j = i + 1;
       for (; j < input.length && input[j] !== '"'; j++) {
-        if (input[j] === '\\' && j + 1 < input.length) j++;
+        // Inside double quotes a backslash only escapes another quote, a backslash, or a shell variable.
+        // It stays a path separator in Windows paths like "C:\\Users\\bob\\npm\\npm.cmd".
+        if (input[j] === '\\' && j + 1 < input.length && /["\\$`\n]/.test(input[j + 1]!)) j++;
         word += input[j];
       }
       inWord = true;
@@ -418,6 +422,15 @@ const RUN_HINTS: Record<RunTool, string> = {
   'pipx-install': 'pkgsniff pipx install <package>',
 };
 
+/** Whether a one-off tool spec runs pkgsniff at a version at least as new as this build. */
+function trustedPkgsniff(spec: string): boolean {
+  if (spec === 'pkgsniff' || spec === 'pkgsniff@latest') return true;
+  const m = /^pkgsniff@(.+)$/.exec(spec);
+  if (!m) return false;
+  const version = semver.valid(m[1]!);
+  return version !== null && semver.valid(VERSION) !== null && semver.gte(version, VERSION);
+}
+
 /** npx, npm create, pnpm dlx, uvx, pipx...: downloads a package and runs it straight away. */
 function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | undefined {
   const program = knownProgramName(words[0]!, (name) => RUN_PROGRAMS.has(name));
@@ -457,8 +470,8 @@ function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | unde
   try {
     plan = planRun(run.tool, args, opts.cwd ?? process.cwd());
     if (plan.local) return undefined; // the project's own copy, checked when it was installed
-    // "npx pkgsniff npm install x": pkgsniff itself, which then checks x.
-    if (plan.specs.length === 1 && /^pkgsniff(?:@|$)/.test(plan.specs[0]!)) return undefined;
+    // "npx pkgsniff npm install x": pkgsniff itself, which then checks x. An old pinned copy isn't trusted.
+    if (plan.specs.length === 1 && trustedPkgsniff(plan.specs[0]!)) return undefined;
     packages = plan.specs;
     suggestion = ['pkgsniff', ...head.slice(0, run.length), ...args].map((w) => shellWord(w, opts.shell)).join(' ');
   } catch {
@@ -486,7 +499,7 @@ function analyzeUvRunWith(words: string[], opts: RawInstallOptions): RawInstall 
   let unknown = false;
   let remote: string | undefined;
   const addPackages = (value: string) => {
-    const values = value.split(',').map((v) => v.trim());
+    const values = splitPythonSpecs(value);
     remote ??= values.find((v) => REMOTE_SOURCE.test(v));
     packages.push(...values.filter((v) => fromRegistry(v, parsePypiSpec, 'pypi')));
   };
@@ -720,6 +733,8 @@ const SETTINGS_ENV = /PKGSNIFF_(?:DISABLE|CONFIG|CACHE_DIR|NPM_REGISTRY|PYPI_IND
  * emptied in any way, or the whole environment cleared. Read with quotes and escapes removed.
  */
 const AGENT_ENV = /\b(?:CLAUDECODE|AI_AGENT|PKGSNIFF_AGENT)\b|\benv\b[^;&|]*\s(?:-[a-z]*i[a-z]*|--ignore-environment|-)(?=\s|$)|Env:\S*\*/i;
+/** Saved for every later session, the hook's included: setx CLAUDECODE 0, SetEnvironmentVariable, the registry (read with \ as /). */
+const AGENT_ENV_SAVED = /\bsetx\s+['"]?(?:CLAUDECODE|AI_AGENT|PKGSNIFF_AGENT)\b|SetEnvironmentVariable\W+(?:CLAUDECODE|AI_AGENT|PKGSNIFF_AGENT)\b|HK(?:CU|EY_CURRENT_USER):?\/Environment\b[^;&|]*\b(?:CLAUDECODE|AI_AGENT|PKGSNIFF_AGENT)\b/i;
 /** The folders pkgsniff's settings are read from: the user's (always trusted), and on Windows the organization's policy. */
 const SETTINGS_HOMES = 'APPDATA|XDG_CONFIG_HOME|HOME|USERPROFILE|PROGRAMDATA|ALLUSERSPROFILE';
 /** In a command that runs pkgsniff: moving one of those folders. */
@@ -740,9 +755,10 @@ const BREAKS_FILE = /\b(?:ln|mklink|truncate|chmod|chown|icacls|install|shred|dd
  * (BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/), so they run up to the "=".
  */
 const REGISTRY_ENV_NAMES =
-  'npm_config_(?:registry|userconfig|globalconfig)|PIP_(?:INDEX_URL|EXTRA_INDEX_URL|FIND_LINKS|CONFIG_FILE)|' +
-  'UV_(?:INDEX_URL|EXTRA_INDEX_URL|DEFAULT_INDEX|INDEX|FIND_LINKS|CONFIG_FILE)|CARGO_REGISTRIES_\\w+_INDEX|' +
-  'YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY|GEMRC|BUNDLE_(?:CONFIG|USER_CONFIG|USER_HOME|APP_CONFIG)';
+  'npm_config_(?:registry|userconfig|globalconfig|strict_ssl)|PIP_(?:INDEX_URL|EXTRA_INDEX_URL|FIND_LINKS|CONFIG_FILE|TRUSTED_HOST|NO_BINARY)|' +
+  'UV_(?:INDEX_URL|EXTRA_INDEX_URL|DEFAULT_INDEX|INDEX|FIND_LINKS|CONFIG_FILE|NO_BINARY|NO_BINARY_PACKAGE|INSECURE_HOST)|' +
+  'CARGO_REGISTRIES_\\w+_INDEX|YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY|GEMRC|BUNDLE_(?:CONFIG|USER_CONFIG|USER_HOME|APP_CONFIG)|' +
+  'POETRY_(?:REPOSITORIES_\\w+_URL|CONFIG_FILE)|NODE_TLS_REJECT_UNAUTHORIZED';
 const REGISTRY_ENV = new RegExp(
   `\\b(?:(?:${REGISTRY_ENV_NAMES})\\b|BUNDLE_MIRROR__[^\\s='"]+)(?:\\s*=|['"]\\s*,)|\\bsetx\\s+(?:${REGISTRY_ENV_NAMES}|BUNDLE_MIRROR__)`,
   'i',
@@ -785,7 +801,7 @@ const MCP_CONFIG_WORD =
   /(?:^|[\s'"=\/\\])(?:\.?mcp\.json|mcp_config(?:\.local)?\.json|mcp-config\.json|(?:cline_)?mcp_settings\.json|claude_desktop_config\.json|\.claude\.json)(?![\w.-])/i;
 /** Shell ways of writing, replacing or deleting a file (not 2>/dev/null, sed -n or Get-Content, which only read). */
 const WRITES_FILE =
-  /(?<![\d&])>(?!&|\s*(?:\/dev\/null|\$null|nul)\b)|\btee\b|\bsed\b[^|;&]*\s-(?:[a-z]*i|-in-place)|\b(?:cp|mv|copy|move|rm|del|erase|unlink)\b|(?:Set|Add|Clear)-Content|(?:New|Remove|Move|Copy|Rename)-Item|Out-File/i;
+  /(?<![\d&])>(?!&|\s*(?:\/dev\/null|\$null|nul)\b)|\btee\b|\bsed\b[^|;&]*\s-(?:[a-z]*i|-in-place)|\b(?:cp|mv|copy|move|rm|del|erase|unlink)\b|\btruncate\b|\bpatch\b|\bperl\b[^|;&]*\s-(?:[a-z]*i|pe)|\b(?:curl|wget)\b[^|;&]*\s-(?:[a-z]*[oO]|output)\b|(?:Set|Add|Clear)-Content|(?:New|Remove|Move|Copy|Rename)-Item|Out-File/i;
 
 /** Whether a command writes a file of MCP servers, where the servers it adds go unchecked; the Edit and Write tools are checked. */
 export const writesMcpConfig = (command: string): boolean => MCP_CONFIG_WORD.test(command) && WRITES_FILE.test(command);
@@ -794,12 +810,34 @@ export const writesMcpConfig = (command: string): boolean => MCP_CONFIG_WORD.tes
  * Why a command loosens pkgsniff, if it does: it turns checks off, points pkgsniff or the
  * package manager at another registry, or rewrites pkgsniff's settings. Only the user decides that.
  */
+/** The package managers a pkgsniff command line invokes: the word after pkgsniff (skipping its own flags). */
+function packageManagerClientsIn(args: string[]): Client[] {
+  let at = 0;
+  while (at < args.length && args[at]!.startsWith('-')) {
+    // pkgsniff's own value flags can take the next word.
+    if (/^--(?:enable|disable)$/.test(args[at]!)) at++;
+    at++;
+  }
+  const out: Client[] = [];
+  const first = args[at];
+  const second = args[at + 1];
+  if (first === undefined) return out;
+  for (const name of programNames(first)) {
+    if (isClient(name)) out.push(name);
+    else if (name === 'mvn') out.push('maven');
+  }
+  if (programNames(first).includes('uv') && second !== undefined && programNames(second).includes('pip')) out.push('uv-pip');
+  if (programNames(first).includes('cargo') && (second === 'install' || second === 'i')) out.push('cargo-install');
+  return out;
+}
+
 export function loosensPkgsniff(command: string): string | undefined {
   // As the shell reads it: "export PKGSNIFF_AGENT\"=0\"" and "unset CLAUDE''CODE" set and unset those variables.
   const flat = command.replace(/['"`\\^]/g, '');
   const runsPkgsniff = /pkgsniff(?!_)/i.test(flat);
   if (SETTINGS_ENV.test(command) || SETTINGS_ENV.test(flat)) return 'it sets an environment variable that changes what pkgsniff checks';
   if (runsPkgsniff && AGENT_ENV.test(flat)) return 'it changes the variables that tell pkgsniff an AI agent is installing';
+  if (AGENT_ENV_SAVED.test(command.replace(/\\+/g, '/')) || AGENT_ENV_SAVED.test(flat)) return 'it changes the variables that tell pkgsniff an AI agent is installing';
   // Paths as the file system reads them: quotes gone, \ as /, doubled separators and ./ parts collapsed.
   const paths = command.replace(/['"`^]/g, '').replace(/[\\/]+(?:\.[\\/]+)*/g, '/');
   if ((runsPkgsniff && (CONFIG_HOME_ENV.test(flat) || CONFIG_HOME_ENV.test(command))) || CONFIG_HOME_SAVED.test(paths)) {
@@ -841,6 +879,10 @@ export function loosensPkgsniff(command: string): string | undefined {
     if (action !== undefined) return `it runs "pkgsniff checks ${action}"`;
     const flag = args.find((a) => LOOSENING_FLAG.test(a));
     if (flag) return `it runs pkgsniff with ${flag.replace(/=.*/, '')}`;
+    // A flag the package manager reads as another source, including abbreviations (--reg) and clusters (-qi...).
+    const clients = packageManagerClientsIn(args);
+    const pmFlag = args.find((a) => clients.some((client) => isLooseningPackageManagerFlag(client, a)));
+    if (pmFlag) return `it runs pkgsniff with ${pmFlag.replace(/=.*/, '')}`;
   }
   return undefined;
 }

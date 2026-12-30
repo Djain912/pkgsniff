@@ -273,6 +273,7 @@ const REJECTED_FLAGS: Record<Ecosystem, Record<string, string>> = {
     '--before': 'Put the version on the package instead, e.g. react@18.2.0.',
     '--userconfig': 'pkgsniff checks one registry; a config file can point the install at another.',
     '--globalconfig': 'pkgsniff checks one registry; a config file can point the install at another.',
+    '--script-shell': 'pkgsniff checks the install scripts; --script-shell runs them through another program.',
   },
   pypi: {
     '--pre': 'Put the pre-release on the package instead, e.g. "pkg==2.0rc1".',
@@ -312,8 +313,21 @@ const REJECTED_FLAGS: Record<Ecosystem, Record<string, string>> = {
   },
 };
 
+const UV_REJECTED = {
+  '--config-file': 'pkgsniff checks one index; a config file can point the install at another.',
+  '--allow-insecure-host': 'pkgsniff checks packages from the index over HTTPS; --allow-insecure-host lets it install from an untrusted host.',
+};
+
 /** Flags refused for one package manager only, where its meaning differs from the others'. */
 const CLIENT_REJECTED_FLAGS: Partial<Record<Client, Record<string, string>>> = {
+  // uv's own flags; pip would read --config or --allow as abbreviations of them.
+  uv: UV_REJECTED,
+  'uv-pip': UV_REJECTED,
+  yarn: { '--use-yarnrc': 'pkgsniff checks one registry; a Yarn config file can point the install at another.' },
+  bun: {
+    '-c': 'pkgsniff checks one registry; a Bun config file can point the install at another.',
+    '--config': 'pkgsniff checks one registry; a Bun config file can point the install at another.',
+  },
   // pipenv's -i is --index (pip's -i is --index-url, the index pkgsniff checks).
   pipenv: { '-i': 'pkgsniff checks one index; another index can serve a different package under the same name. Use --pypi-mirror for a PyPI mirror.' },
   gem: {
@@ -695,6 +709,10 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
       const written = arg.startsWith('--') ? arg.split('=')[0]! : arg;
       throw new UsageError(`${written === flag ? flag : `${written} (${flag})`} is not supported. ${rejected}`);
     }
+    // pnpm takes any setting as --config.<key>=<value>, including the registry and scoped registries.
+    if (client === 'pnpm' && /^--config\./i.test(flag)) {
+      throw new UsageError(`${flag} is not supported. pkgsniff checks one registry; a config override can replace it with another.`);
+    }
     if (ecosystemOf(client) === 'npm' && /^--@[^=]*:registry$/i.test(flag)) {
       throw new UsageError(`${flag} is not supported. pkgsniff checks one registry; a scoped registry can serve a different package under the same name.`);
     }
@@ -736,4 +754,18 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
   }
   if (command === 'check' && specs.length === 0) throw new UsageError('Name at least one package to check.');
   return { specs, passthrough, registry };
+}
+
+/**
+ * Whether an argument to a package-manager command changes the registry, index, config file or
+ * install source. Reads abbreviations and short-flag clusters the same way splitArgs does.
+ */
+export function isLooseningPackageManagerFlag(client: Client, arg: string): boolean {
+  if (!arg.startsWith('-') || arg === '-') return false;
+  if ((client === 'pnpm' || client === 'bun') && /^--config\./i.test(arg)) return true;
+  if (ecosystemOf(client) === 'npm' && /^--@[^=]*:registry(?:=|$)/i.test(arg)) return true;
+  const rejected = { ...REJECTED_FLAGS[ecosystemOf(client)], ...CLIENT_REJECTED_FLAGS[client] };
+  const sensitive = [...new Set([...Object.keys(rejected), ...REGISTRY_FLAGS[client]])];
+  const read = readFlag(client, arg, { value: VALUE_FLAGS[client], sensitive });
+  return sensitive.includes(read.flag);
 }

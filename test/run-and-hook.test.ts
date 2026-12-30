@@ -77,6 +77,9 @@ describe('planRun', () => {
     expect(planRun('npx', ['eslint@9', '.'], project).local).toBeUndefined();
     // npm runs a scoped package's bin from the registry, not node_modules/.bin/eslint.
     expect(planRun('npx', ['@evil/eslint', '.'], project).local).toBeUndefined();
+    // A path is never a local bin: npx ../../file must be checked as a package, not run from disk.
+    expect(planRun('npx', ['../../package.json'], join(project, 'src')).local).toBeUndefined();
+    expect(planRun('npx', ['..\\..\\x'], project).local).toBeUndefined();
   });
 
   it('runs Python tools at the version checked', () => {
@@ -100,6 +103,16 @@ describe('planRun', () => {
     expect(() => planRun('npx', ['-c', 'echo hi'], dir)).toThrow(/not supported/);
     expect(() => planRun('npx', ['--registry=https://evil.example', 'x'], dir)).toThrow(/not supported/);
     expect(() => planRun('uvx', ['--index-url', 'https://evil.example', 'ruff'], dir)).toThrow(/not supported/);
+    expect(() => planRun('bunx', ['--config', './bunfig.toml', 'x'], dir)).toThrow(/not supported/);
+    expect(() => planRun('yarn-dlx', ['--use-yarnrc', './x', 'x'], dir)).toThrow(/not supported/);
+    expect(() => planRun('pnpm-dlx', ['--config.registry=https://evil.example/', 'x'], dir)).toThrow(/not supported/);
+    expect(() => planRun('uvx', ['--config-file', './uv.toml', 'ruff'], dir)).toThrow(/not supported/);
+    expect(() => planRun('uvx', ['--allow-insecure-host', 'example.com', 'ruff'], dir)).toThrow(/not supported/);
+  });
+
+  it('keeps a Python version specifier whole when --with lists packages, and splits separate ones', () => {
+    expect(planRun('uvx', ['--with', 'requests>=2,<3', 'tool'], dir).specs).toEqual(['tool', 'requests>=2,<3']);
+    expect(planRun('uvx', ['--with', 'rich,click', 'tool'], dir).specs).toEqual(['tool', 'rich', 'click']);
   });
 
   it('keeps --no and --no-install without adding --yes', () => {

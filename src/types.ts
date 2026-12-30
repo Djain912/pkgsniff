@@ -295,7 +295,7 @@ export interface EcosystemAdapter {
    * Registry dependencies (name -> requirement) of `version`, for registries that don't list
    * them in the document lookup() reads (PyPI). Undefined when unknown.
    */
-  dependenciesOf?(facts: PackageFacts, version: string, ctx: LookupContext): Promise<Record<string, string> | undefined>;
+  dependenciesOf?(facts: PackageFacts, version: string, ctx: LookupContext, extras?: readonly string[]): Promise<Record<string, string> | undefined>;
   /** A request for a dependency as the registry lists it, or undefined when it can't be checked (git, URL). */
   dependencyRequest?(name: string, requirement: string): PackageRequest | undefined;
 }

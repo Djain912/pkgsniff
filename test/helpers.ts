@@ -45,7 +45,14 @@ export function packument(opts: {
       gypfile: spec.gypfile,
       ...(spec.publisher ? { _npmUser: { name: spec.publisher } } : {}),
       ...(spec.provenance || spec.size !== undefined
-        ? { dist: { ...(spec.provenance ? { attestations: { url: 'https://registry.npmjs.org/-/npm/v1/attestations/x' } } : {}), ...(spec.size !== undefined ? { unpackedSize: spec.size } : {}) } }
+        ? {
+            dist: {
+              ...(spec.provenance
+                ? { attestations: { url: 'https://registry.npmjs.org/-/npm/v1/attestations/x', provenance: { predicateType: 'https://slsa.dev/provenance/v1' } } }
+                : {}),
+              ...(spec.size !== undefined ? { unpackedSize: spec.size } : {}),
+            },
+          }
         : {}),
       ...(spec.dependencies ? { dependencies: spec.dependencies } : {}),
     };

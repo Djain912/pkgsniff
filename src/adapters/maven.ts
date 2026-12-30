@@ -66,7 +66,8 @@ export function parseMetadata(xml: string): string[] {
  * the time it was created (UTC, to the minute). One request covers every version.
  */
 export function parseListing(html: string): Record<string, string> {
-  const out: Record<string, string> = {};
+  // Version names come from the listing HTML: with no prototype, "__proto__" stays an ordinary key.
+  const out: Record<string, string> = Object.create(null);
   for (const m of html.matchAll(/<a href="([^"/?#]+)\/"[^>]*>[^<]*<\/a>\s+(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/g)) {
     out[decodeURIComponent(m[1]!)] = `${m[2]}T${m[3]}:00Z`;
   }
@@ -231,7 +232,12 @@ function option(passthrough: string[], flag: string): string | undefined {
   return value;
 }
 
+const MAVEN_SCOPES = new Set(['compile', 'provided', 'runtime', 'test', 'system', 'import']);
+
 function pomSnippet(items: InstallItem[], scope: string | undefined): string {
+  if (scope !== undefined && !MAVEN_SCOPES.has(scope)) {
+    throw new UsageError(`"${scope}" is not a valid Maven scope. Use one of: ${[...MAVEN_SCOPES].join(', ')}.`);
+  }
   const blocks = items.map(({ spec }) => {
     const [group, artifact, version] = spec.split(':') as [string, string, string];
     return [

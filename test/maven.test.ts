@@ -94,6 +94,9 @@ describe('Maven Central documents', () => {
       '1.0': '2011-09-28T16:04:00Z',
       '2.0-rc1': '2026-11-19T08:30:00Z',
     });
+    const proto = parseListing(listing([['__proto__', '2026-11-19T08:30:00Z']]));
+    expect(Object.getPrototypeOf(proto)).toBeNull();
+    expect(proto['__proto__']).toBe('2026-11-19T08:30:00Z');
   });
 });
 
@@ -275,8 +278,9 @@ describe('maven add / gradle add', () => {
     expect(catalog).toContain('implementation(libs.guava)');
   });
 
-  it('refuses options it does not know, and needs an artifact', () => {
+  it('refuses options it does not know, invalid scopes, and needs an artifact', () => {
     expect(() => createMavenAdapter('.').instructions!(items, ['-D'], 'maven')).toThrow(UsageError);
+    expect(() => createMavenAdapter('.').instructions!(items, ['--scope', 'test</scope><evil>'], 'maven')).toThrow(/not a valid Maven scope/);
     expect(() => createMavenAdapter('.').installCommands([], [], 'maven')).toThrow(/Name at least one artifact/);
   });
 });

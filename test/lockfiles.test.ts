@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findLockfiles, LOCKFILE_NAMES, lockfileEcosystem, parseLockfile, scanLockfile } from '../src/audit/lockfiles.js';
+import { findLockfiles, LOCKFILE_NAMES, lockfileDefaultsFor, lockfileEcosystem, parseLockfile, scanLockfile } from '../src/audit/lockfiles.js';
 
 /** name@version of every package a lockfile pins, in the order found. */
 const ids = (file: string, text: string): string[] => parseLockfile(file, text).map((p) => `${p.name}@${p.version}`);
@@ -1293,6 +1293,48 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 "checksum libc 0.2.80 (registry+https://github.com/rust-lang/crates.io-index)" = "4d58d1b70b004888f764dfbf6a26a3b0342a1632d33968e4a179d8011c760614"
 `;
     expect(ids('/repo/Cargo.lock', v1)).toEqual(['libc@0.2.80']);
+  });
+});
+
+describe('local registry config for blank lockfile sources', () => {
+  const secret = { npmPublic: false, bunPublic: false };
+
+  it('skips bun.lock entries with a blank registry when the project defaults to a private one', () => {
+    const lock = JSON.stringify({
+      lockfileVersion: 1,
+      packages: { pub: ['pub@1.0.0', '', {}, SHA], explicit: ['explicit@2.0.0', 'https://registry.npmjs.org/', {}, SHA] },
+    });
+    expect(ids('bun.lock', lock)).toEqual(['pub@1.0.0', 'explicit@2.0.0']);
+    const scanned = scanLockfile('bun.lock', lock, secret);
+    expect(scanned.packages.map((p) => `${p.name}@${p.version}`)).toEqual(['explicit@2.0.0']);
+    expect(scanned.sourceSkipped).toBe(1);
+  });
+
+  it('skips pnpm integrity-only resolutions when .npmrc points at a private registry', () => {
+    const lock = `lockfileVersion: '6.0'\n\npackages:\n\n  /left-pad@1.3.0:\n    resolution: {integrity: ${SHA}}\n    dev: false\n`;
+    expect(ids('pnpm-lock.yaml', lock)).toEqual(['left-pad@1.3.0']);
+    expect(scanLockfile('pnpm-lock.yaml', lock, secret).packages).toEqual([]);
+    expect(scanLockfile('pnpm-lock.yaml', lock, secret).sourceSkipped).toBe(1);
+  });
+
+  it('reads the default registry from .npmrc and bunfig.toml in the lockfile folder or a parent', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'pkgsniff-defaults-'));
+    try {
+      const app = path.join(root, 'packages', 'app');
+      mkdirSync(app, { recursive: true });
+      expect(lockfileDefaultsFor(app)).toEqual({ npmPublic: true, bunPublic: true });
+      writeFileSync(path.join(root, '.npmrc'), 'registry=https://npm.internal.example/\n');
+      writeFileSync(path.join(app, 'bunfig.toml'), '[install]\nregistry = "https://registry.npmjs.org/"\n');
+      expect(lockfileDefaultsFor(app)).toEqual({ npmPublic: false, bunPublic: true });
+      // The nearest .npmrc wins over a parent one.
+      writeFileSync(path.join(app, '.npmrc'), 'registry=https://registry.npmjs.org/\n');
+      expect(lockfileDefaultsFor(app).npmPublic).toBe(true);
+      // An unreadable config is not treated as public.
+      writeFileSync(path.join(app, 'bunfig.toml'), '[install\nregistry = ');
+      expect(lockfileDefaultsFor(app).bunPublic).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

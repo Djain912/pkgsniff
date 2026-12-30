@@ -58,6 +58,8 @@ const failure = (id: Id | null, code: number, message: string, data?: unknown): 
   error: data === undefined ? { code, message } : { code, message, data },
 });
 
+const MAX_CANCELLED = 1_000;
+
 export class McpServer {
   private readonly cancelled = new Set<Id>();
   private readonly info = { name: 'pkgsniff', title: 'pkgsniff', version: VERSION, websiteUrl: 'https://djain912.github.io/pkgsniff/' };
@@ -95,7 +97,13 @@ export class McpServer {
     if (typeof message.method !== 'string') return undefined;
     const params = isObject(message.params) ? message.params : {};
     if (!hasId) {
-      if (message.method === 'notifications/cancelled' && isId(params.requestId)) this.cancelled.add(params.requestId);
+      if (message.method === 'notifications/cancelled' && isId(params.requestId)) {
+        if (this.cancelled.size >= MAX_CANCELLED) {
+          const oldest = this.cancelled.values().next().value;
+          if (oldest !== undefined) this.cancelled.delete(oldest);
+        }
+        this.cancelled.add(params.requestId);
+      }
       return undefined;
     }
     if (!isId(message.id)) return failure(null, INVALID_REQUEST, 'Invalid request: the id must be a string or an integer.');

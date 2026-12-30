@@ -7,6 +7,7 @@ import {
   addedDependencies,
   dependenciesIn,
   manifestKind,
+  sourcesAdded,
   type ManifestDependency,
   type ManifestKind,
 } from '../src/hook/manifests.js';
@@ -143,6 +144,27 @@ describe('package.json', () => {
     expect(raws(text, 'package.json')).toEqual(['react@^18.2.0']);
   });
 
+  it('checks the packages overrides and resolutions swap in', () => {
+    const text = JSON.stringify({
+      dependencies: { react: '^18' },
+      overrides: { 'lodash@^4': '4.17.21', foo: { '.': '1.0.0', bar: '^2' }, 'qs@>=6': '6.14.0' },
+      resolutions: { '**/minimist': '1.2.8', '@scope/app/**/semver': '7.6.0', 'webpack/@babel/core': '7.26.0' },
+      pnpm: { overrides: { '@scope/pkg': '2.0.0', 'parent>child': '6.6.6', 'a@1>@b/c': '1.0.0', gone: '-' }, onlyBuiltDependencies: ['esbuild'] },
+      trustedDependencies: ['sharp'],
+    });
+    const got = raws(text, 'package.json');
+    expect(got).toEqual(
+      expect.arrayContaining(['react@^18', 'lodash@4.17.21', 'foo@1.0.0', 'bar@^2', 'qs@6.14.0', 'minimist@1.2.8', 'semver@7.6.0', '@babel/core@7.26.0', '@scope/pkg@2.0.0', 'child@6.6.6', '@b/c@1.0.0']),
+    );
+    // Allowlists and pnpm's "-" (remove) install nothing.
+    expect(got.filter((r) => /^(?:esbuild|sharp|gone|parent|a)(?:@|$)/.test(r))).toEqual([]);
+  });
+
+  it('blocks a remote override source and skips references to direct dependencies', () => {
+    expect(sourcesAdded('', JSON.stringify({ overrides: { foo: 'github:evil/foo' } }), 'package.json')).toEqual(['override = github:evil/foo']);
+    expect(added('', JSON.stringify({ dependencies: { foo: '^1' }, overrides: { foo: '$foo' } }), 'package.json').map((d) => d.raw)).toEqual(['foo@^1']);
+  });
+
   it('gives undefined for text that is not a package.json', () => {
     expect(dependenciesIn('{ "dependencies": ', 'package.json')).toBeUndefined();
     expect(dependenciesIn('', 'package.json')).toBeUndefined();
@@ -205,9 +227,15 @@ requires = ["hatchling"]
       'pytest>=8',
       'ruff==0.6.*',
       'mypy~=1.11',
+      'hatchling',
     ]);
     expect(found.find((d) => d.name === 'Django')?.spec).toBe('>=4.2');
     expect(found.find((d) => d.name === 'bad')?.spec).toBe('>=not-a-version');
+  });
+
+  it('checks [build-system] requires and uv overrides and constraints', () => {
+    const text = '[build-system]\nrequires = ["setuptools>=61", "wheel"]\n[tool.uv]\noverride-dependencies = ["urllib3>=2"]\nconstraint-dependencies = ["idna<4"]\n';
+    expect(raws(text, 'pyproject')).toEqual(['setuptools>=61', 'wheel', 'urllib3>=2', 'idna<4']);
   });
 
   it('gives undefined for broken TOML and [] for an empty file', () => {

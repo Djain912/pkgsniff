@@ -44,6 +44,9 @@ const NPM_REJECTED: Record<string, string> = {
   '--before': 'Put the version on the package instead, e.g. react@18.2.0.',
   '--node-options': 'Node options can run other code before the checked package.',
   '--node-arg': 'Node arguments can run other code before the checked package.',
+  '--config': 'pkgsniff checks one registry; a config file can point the tool at another.',
+  '--use-yarnrc': 'pkgsniff checks one registry; a Yarn config file can point the tool at another.',
+  '--script-shell': 'pkgsniff checks the install scripts; --script-shell runs them through another program.',
 };
 const NPM_PACKAGE_FLAGS = new Set(['-p', '--package']);
 /** Switches pkgsniff sets itself unless the user asked for the opposite. */
@@ -84,6 +87,8 @@ const PY_REJECTED: Record<string, string> = {
   '--prerelease': 'Put the pre-release on the package instead, e.g. "tool==2.0rc1".',
   '--no-binary': 'pkgsniff checks the wheel that would be installed; --no-binary builds from source instead, running the package\'s build code.',
   '--no-binary-package': 'pkgsniff checks the wheel that would be installed; --no-binary-package builds from source instead, running the package\'s build code.',
+  '--config-file': 'pkgsniff checks one index; a config file can point the tool at another.',
+  '--allow-insecure-host': 'pkgsniff checks packages from the index over HTTPS; --allow-insecure-host lets it install from an untrusted host.',
 };
 /** uv and pipx flags that take a value (the value isn't a package). */
 const PY_VALUE_FLAGS = new Set([
@@ -109,6 +114,8 @@ const PY_SHORT_VALUE = new Set(
 
 /** The bin a package name would run, if the project already has it in node_modules/.bin. */
 export function localBin(cwd: string, bin: string): string | undefined {
+  // Only a bare file name can be a bin: a path ("../../package.json") would run a file outside node_modules/.bin.
+  if (bin === '' || bin === '.' || bin === '..' || /[\\/:]/.test(bin)) return undefined;
   let dir = cwd;
   const { root } = parse(cwd);
   for (;;) {
@@ -164,6 +171,9 @@ function planNpm(tool: RunTool, args: string[], cwd: string): RunPlan {
     const piece = readNpmFlag(arg, booleanFlags);
     const { flag } = piece;
     if (NPM_REJECTED[flag]) throw new UsageError(`${flag} is not supported. ${NPM_REJECTED[flag]}`);
+    if (/^--config\./i.test(flag)) {
+      throw new UsageError(`${flag} is not supported. pkgsniff checks one registry; a config override can replace it with another.`);
+    }
     if (NPM_PACKAGE_FLAGS.has(flag)) {
       const v = piece.hasInline ? piece.inline : args[++i];
       if (!v) throw new UsageError(`${flag} needs a package.`);
@@ -398,6 +408,29 @@ const uvSpec = (token: string): string => {
   if (!m) return token;
   return m[2] === 'latest' ? m[1]! : `${m[1]}==${m[2]}`;
 };
+/**
+ * Splits a comma-separated list of Python requirements without breaking version specifiers:
+ * "requests>=2,<3" stays whole, while "rich,click" is two packages.
+ */
+export function splitPythonSpecs(value: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]!;
+    if (ch === '[' || ch === '(') depth++;
+    else if ((ch === ']' || ch === ')') && depth > 0) depth--;
+    else if (ch === ',' && depth === 0) {
+      const next = value.slice(i + 1).trimStart();
+      if (/^(?:===|~=|==|!=|<=|>=|<|>)/.test(next)) continue; // a version specifier clause
+      out.push(value.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(value.slice(start).trim());
+  return out.filter(Boolean);
+}
+
 /** The command a package spec runs: its name without extras or version. */
 const baseName = (spec: string): string => /^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(spec)?.[0] ?? spec;
 
@@ -456,7 +489,7 @@ function planPython(tool: RunTool, args: string[]): RunPlan {
         const value = piece.hasInline ? piece.inline : args[++i];
         if (value === undefined || value === '') throw new UsageError(`${flag} needs a package.`);
         const canonical = flag === '--with-executables-from' ? flag : '--with';
-        for (const spec of value.split(',').map((v) => v.trim()).filter(Boolean)) extras.push({ flag: canonical, spec });
+        for (const spec of splitPythonSpecs(value)) extras.push({ flag: canonical, spec });
         continue;
       }
       if (flag === '--from' || flag === '--spec') {

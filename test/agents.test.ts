@@ -69,7 +69,9 @@ describe('reading each agent’s hook event', () => {
     expect(read('copilot', { cwd: '/p', toolName: 'create', toolArgs: JSON.stringify({ path: 'package.json', file_text: '{}' }) })).toEqual([write]);
     expect(read('copilot', { cwd: '/p', toolName: 'edit', toolArgs: { path: pkg, old_str: 'a', new_str: 'b' } })).toEqual([edit]);
     expect(read('copilot', { cwd: '/p', toolName: 'str_replace_editor', toolArgs: { command: 'str_replace', path: pkg, old_str: 'a', new_str: 'b' } })).toEqual([edit]);
-    expect(read('copilot', { cwd: '/p', toolName: 'edit', toolArgs: '{not json' })).toEqual([]);
+    expect(read('copilot', { cwd: '/p', toolName: 'edit', toolArgs: '{not json' })).toEqual([
+      { block: expect.stringContaining("can't read this Copilot tool call (edit)") },
+    ]);
     expect(read('cline', { workspaceRoots: ['/p'], tool_call: { name: 'editor', input: { path: 'package.json', old_text: 'a', new_text: 'b' } } })).toEqual([edit]);
     expect(read('cline', { workspaceRoots: ['/p'], tool_call: { name: 'editor', input: { path: 'package.json', new_text: '{}' } } })).toEqual([
       { ...write, tool_input: { file_path: pkg, content: '{}' } },
