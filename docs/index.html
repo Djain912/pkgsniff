@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>pkgsniff: block hallucinated and malicious packages for AI agents</title>
-  <meta name="description" content="Free open-source CLI that checks npm, PyPI, crates.io, Maven and RubyGems packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.">
-  <meta name="keywords" content="pkgsniff, slopsquatting, package hallucination, AI agent security, Claude Code hook, Cursor, Codex, typosquatting, supply chain security, npm malware, PyPI malware, crates.io, Maven Central, RubyGems, dependency confusion, OSV.dev">
+  <meta name="description" content="Free open-source CLI that checks npm, PyPI, crates.io, Maven, RubyGems and Go packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.">
+  <meta name="keywords" content="pkgsniff, slopsquatting, package hallucination, AI agent security, Claude Code hook, Cursor, Codex, typosquatting, supply chain security, npm malware, PyPI malware, crates.io, Maven Central, RubyGems, Go modules, dependency confusion, OSV.dev">
   <meta name="author" content="Djain912">
   <meta name="application-name" content="pkgsniff">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -15,7 +15,7 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://djain912.github.io/pkgsniff/">
   <meta property="og:title" content="pkgsniff: sniff out bad packages before your AI agent installs them">
-  <meta property="og:description" content="Checks every npm, PyPI, crates.io, Maven and RubyGems package before it installs. Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases, then installs the exact version it checked.">
+  <meta property="og:description" content="Checks every npm, PyPI, crates.io, Maven, RubyGems and Go package before it installs. Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases, then installs the exact version it checked.">
   <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
@@ -27,7 +27,7 @@
   <meta property="og:video:height" content="1080">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="pkgsniff: sniff out bad packages before your AI agent installs them">
-  <meta name="twitter:description" content="Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases on npm, PyPI, crates.io, Maven Central and RubyGems.">
+  <meta name="twitter:description" content="Blocks hallucinated names, typosquats, brand-new uploads, known malware and hijacked releases on npm, PyPI, crates.io, Maven Central, RubyGems and Go modules.">
   <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta name="twitter:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
   <meta name="theme-color" content="#0B100E">
@@ -68,7 +68,7 @@
         "@id": "https://djain912.github.io/pkgsniff/#software",
         "name": "pkgsniff",
         "alternateName": ["pkg sniff", "pkgsniff CLI"],
-        "description": "Command-line tool that checks npm, PyPI, crates.io, Maven Central and RubyGems packages before they are installed, and blocks hallucinated names, typosquats, brand-new uploads, risky install scripts, known malware and hijacked releases. Includes a Claude Code hook so AI coding agents can't skip the check.",
+        "description": "Command-line tool that checks npm, PyPI, crates.io, Maven Central, RubyGems and Go modules packages before they are installed, and blocks hallucinated names, typosquats, brand-new uploads, risky install scripts, known malware and hijacked releases. Includes a Claude Code hook so AI coding agents can't skip the check.",
         "url": "https://djain912.github.io/pkgsniff/",
         "downloadUrl": "https://www.npmjs.com/package/pkgsniff",
         "installUrl": "https://www.npmjs.com/package/pkgsniff",
@@ -86,7 +86,7 @@
         },
         "image": "https://djain912.github.io/pkgsniff/assets/icon-512.png",
         "screenshot": "https://djain912.github.io/pkgsniff/assets/poster.jpg",
-        "keywords": "slopsquatting, package hallucination, typosquatting, AI agent security, Claude Code hook, supply chain security, npm, PyPI, crates.io, Maven Central, RubyGems",
+        "keywords": "slopsquatting, package hallucination, typosquatting, AI agent security, Claude Code hook, supply chain security, npm, PyPI, crates.io, Maven Central, RubyGems, Go modules",
         "license": "https://opensource.org/licenses/MIT",
         "isAccessibleForFree": true,
         "offers": {
@@ -192,7 +192,7 @@
         "@id": "https://djain912.github.io/pkgsniff/#webpage",
         "url": "https://djain912.github.io/pkgsniff/",
         "name": "pkgsniff: block hallucinated and malicious packages for AI agents",
-        "description": "Free open-source CLI that checks npm, PyPI, crates.io, Maven and RubyGems packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.",
+        "description": "Free open-source CLI that checks npm, PyPI, crates.io, Maven, RubyGems and Go packages before your AI agent installs them. Blocks slopsquatting, typosquats and known malware.",
         "inLanguage": "en",
         "isPartOf": {
           "@id": "https://djain912.github.io/pkgsniff/#website"
@@ -241,7 +241,7 @@
             "name": "Which package managers are supported?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central; gem and bundle for RubyGems. One-off tools run with npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too, and so are starters run with npm create, pnpm create, yarn create and bun create."
+              "text": "npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central; gem and bundle for RubyGems; go get, go install and go run for Go modules. One-off tools run with npx, pnpm dlx, yarn dlx, bunx, uvx and pipx are checked too, and so are starters run with npm create, pnpm create, yarn create and bun create."
             }
           },
           {
@@ -289,7 +289,7 @@
             "name": "Is there an MCP server for Cursor, VS Code or Claude Desktop?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. pkgsniff mcp is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools check_packages, audit_lockfiles and list_checks, so the agent can check npm, PyPI, crates.io, Maven or RubyGems packages before installing them. Add it to the client config as {\"mcpServers\":{\"pkgsniff\":{\"command\":\"npx\",\"args\":[\"-y\",\"pkgsniff\",\"mcp\"]}}}."
+              "text": "Yes. pkgsniff mcp is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools check_packages, audit_lockfiles and list_checks, so the agent can check npm, PyPI, crates.io, Maven, RubyGems or Go packages before installing them. Add it to the client config as {\"mcpServers\":{\"pkgsniff\":{\"command\":\"npx\",\"args\":[\"-y\",\"pkgsniff\",\"mcp\"]}}}."
             }
           }
         ]
@@ -352,7 +352,7 @@
             </a>
             <a class="btn btn-ghost" href="#catches">See what it catches</a>
           </div>
-          <p class="hero-meta"><span>npm · PyPI · crates.io · Maven&nbsp;Central · RubyGems</span><span>MIT</span><span>no telemetry</span></p>
+          <p class="hero-meta"><span>npm · PyPI · crates.io · Maven&nbsp;Central · RubyGems · Go</span><span>MIT</span><span>no telemetry</span></p>
         </div>
 
         <div>
@@ -682,7 +682,7 @@ lodahs@^4.17.21
       <div class="wrap">
         <div class="section-head reveal">
           <p class="kicker">Ecosystems</p>
-          <h2 id="eco-title">Five registries. <em>The tools you already use.</em></h2>
+          <h2 id="eco-title">Six registries. <em>The tools you already use.</em></h2>
           <p>pkgsniff runs your own package manager after the checks, so lockfiles, workspaces and flags work as usual.</p>
         </div>
         <div class="ecos">
@@ -716,10 +716,16 @@ lodahs@^4.17.21
             <div class="chips"><span>gem install</span><span>bundle add</span><span>Gemfile</span></div>
             <div class="snip"><code><span class="p">$</span> pkgsniff bundle add sidekiq</code></div>
           </article>
+          <article class="card eco reveal">
+            <span class="reg">proxy.golang.org</span>
+            <h3>Go</h3>
+            <div class="chips"><span>go get</span><span>go install</span><span>go run</span><span>go.mod</span></div>
+            <div class="snip"><code><span class="p">$</span> pkgsniff go get <wbr>github.com/google/uuid</code></div>
+          </article>
         </div>
         <div class="card detect reveal">
           <code>pkgsniff install &lt;package&gt;</code>
-          <span>picks the package manager from your project: <code>pnpm-lock.yaml</code> → pnpm, <code>uv.lock</code> → uv, <code>poetry.lock</code> → poetry, <code>Cargo.toml</code> → cargo, <code>build.gradle</code> → Gradle, <code>Gemfile</code> → bundle.</span>
+          <span>picks the package manager from your project: <code>pnpm-lock.yaml</code> → pnpm, <code>uv.lock</code> → uv, <code>poetry.lock</code> → poetry, <code>Cargo.toml</code> → cargo, <code>build.gradle</code> → Gradle, <code>Gemfile</code> → bundle, <code>go.mod</code> → go.</span>
         </div>
       </div>
     </section>
@@ -863,7 +869,7 @@ lodahs@^4.17.21
           </details>
           <details>
             <summary>Which package managers are supported?</summary>
-            <div class="a"><p>npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central; gem and bundle for RubyGems. One-off tools run with <code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> are checked too, and so are starters run with <code>npm create</code>, <code>pnpm create</code>, <code>yarn create</code> and <code>bun create</code>.</p></div>
+            <div class="a"><p>npm, pnpm, yarn and bun for the npm registry; pip, uv and poetry for PyPI; cargo for crates.io; Maven and Gradle for Maven Central; gem and bundle for RubyGems; go get, go install and go run for Go modules. One-off tools run with <code>npx</code>, <code>pnpm dlx</code>, <code>yarn dlx</code>, <code>bunx</code>, <code>uvx</code> and <code>pipx</code> are checked too, and so are starters run with <code>npm create</code>, <code>pnpm create</code>, <code>yarn create</code> and <code>bun create</code>.</p></div>
           </details>
           <details>
             <summary>How fast is pkgsniff?</summary>
@@ -887,7 +893,7 @@ lodahs@^4.17.21
           </details>
           <details>
             <summary>Is there an MCP server for Cursor, VS Code or Claude Desktop?</summary>
-            <div class="a"><p>Yes. <code>pkgsniff mcp</code> is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools <code>check_packages</code>, <code>audit_lockfiles</code> and <code>list_checks</code>, so the agent can check npm, PyPI, crates.io, Maven or RubyGems packages before installing them. Add it to the client config as <code>{"mcpServers":{"pkgsniff":{"command":"npx","args":["-y","pkgsniff","mcp"]}}}</code>; see <a href="mcp-server/">the MCP guide</a>.</p></div>
+            <div class="a"><p>Yes. <code>pkgsniff mcp</code> is a Model Context Protocol server on stdin and stdout. It gives any MCP client the tools <code>check_packages</code>, <code>audit_lockfiles</code> and <code>list_checks</code>, so the agent can check npm, PyPI, crates.io, Maven, RubyGems or Go packages before installing them. Add it to the client config as <code>{"mcpServers":{"pkgsniff":{"command":"npx","args":["-y","pkgsniff","mcp"]}}}</code>; see <a href="mcp-server/">the MCP guide</a>.</p></div>
           </details>
         </div>
       </div>

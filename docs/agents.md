@@ -64,13 +64,14 @@ It recognises these install commands:
 - **Python:** `pip install`, `pip3 install`, `python -m pip install`, `py -m pip install`, `uv add`, `uv pip install`, `poetry add`, `pipenv install` (and `python -m pipenv install`).
 - **Rust:** `cargo add`, `cargo install`.
 - **Ruby:** `gem install` (also `gem i` and other prefixes), `bundle add`, and `bundle exec gem install`.
+- **Go:** `go get` and `go install <pkg>@<version>` (also `go1.22.0` and other versioned `go` commands). `go install` without a version builds what `go.mod` already requires, and passes.
 
 It finds them inside longer commands (`cd api && uv add httpx`), and through `uv run`, `poetry run`, `pipenv run`, `pdm run`, `hatch run`, `bundle exec` and `corepack` (`poetry run pip install requests`). It also handles PowerShell commands continued over several lines with a backtick.
 
 If a package argument would still come from the registry but the hook can't read it, the command is blocked rather than let through. Examples are an npm alias such as `lodash-es@npm:lodash` and a pip requirement with markers.
 
 These pass through:
-- Restores: `npm install`, `npm ci`, `pip install -r requirements.txt`, `uv sync`, `poetry install`, `pipenv install`, `pipenv sync`, `cargo build`, `bundle install`.
+- Restores: `npm install`, `npm ci`, `pip install -r requirements.txt`, `uv sync`, `poetry install`, `pipenv install`, `pipenv sync`, `cargo build`, `bundle install`, `go mod download`. Also `go mod tidy`, `go build` and `go test`, which can add the modules imports need to `go.mod` (see Limitations).
 - Updates, unless the project turns `hook-updates` on (see below).
 - Local paths: `npm install ./lib`, `pip install -e .`, `cargo add --path`, a registry named in your own Cargo config (`cargo add --registry corp x`), `bundle add --path`, and `gem install` of a local `.gem` file or with `--local`.
 
@@ -83,7 +84,7 @@ With **`hook-updates`** on, these are blocked too, since they pick new versions 
 
 ## One-off tools
 
-`npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx` and `pipx` download a package and run it straight away, so a hallucinated or hijacked name runs its code before anything could check it. So do `npm create vite` (also `npm init vite`), `pnpm create`, `yarn create` and `bun create`: each runs the `create-vite` package. The hook blocks them and points to the pkgsniff form, which checks the package and then runs the same command at the exact version it checked:
+`npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `pipx` and `go run <pkg>@<version>` download a package and run it straight away, so a hallucinated or hijacked name runs its code before anything could check it. So do `npm create vite` (also `npm init vite`), `pnpm create`, `yarn create` and `bun create`: each runs the `create-vite` package. The hook blocks them and points to the pkgsniff form, which checks the package and then runs the same command at the exact version it checked:
 
 ```
 pkgsniff blocked this command: it downloads and runs a package without checking it first.
@@ -122,6 +123,7 @@ Agents also add dependencies by editing the manifest directly. The hook runs bef
 | `Pipfile` | `[packages]`, `[dev-packages]` and other package categories; a package pinned to a non-PyPI `index` is left out |
 | `Cargo.toml` | `[dependencies]`, dev and build dependencies, `[target.*]` and `[workspace.dependencies]`, renamed crates under their real name |
 | `Gemfile`, `gems.rb`, `*.gemspec` | `gem` lines, also inside `group` and `platforms` blocks, and `add_dependency` / `add_runtime_dependency` / `add_development_dependency`; read line by line, not run as Ruby |
+| `go.mod`, `go.work` | `require` lines and blocks, and `replace` targets that name another module at a version (a local path is left out) |
 | `pom.xml`, Gradle build files, `gradle/libs.versions.toml` | see below |
 
 Path, file and workspace dependencies are left out: they are your own code. An edit that adds a git or URL dependency, another index (`[[tool.uv.index]]`, a Poetry or Pipfile source, `--extra-index-url` in a requirements file, a Gemfile `source` other than rubygems.org, a `git`/`path` block or a `git:`/`github:`/`path:` gem, `eval_gemfile`) or `-r` of another file is blocked, because pkgsniff can't check what comes from there. A package that fails the checks blocks the edit:
@@ -301,7 +303,7 @@ What pkgsniff and its hook don't cover yet:
 - **Slow Maven Central.** The Java edit check can make up to three 10-second requests to Maven Central in a row. If that runs past the hook's time limit (30 seconds as `pkgsniff init` sets it up, 60 in the plugin), Claude Code stops the hook and the edit goes through.
 - **Other download tools.** The hook doesn't catch `cargo binstall`, `pip download` or `pip wheel`.
 - **Repositories and servers:** only GitHub repositories in commands are looked up, not GitLab, Codeberg or ClawHub skills, nor marketplaces added in a settings file (`extraKnownMarketplaces`). Docker images, `deno` and remote MCP servers aren't checked, and neither are MCP configs in YAML (Continue) or VS Code's `settings.json`.
-- **Hidden installs.** The hook reads commands the way an agent normally writes them. Installs hidden in `$(...)`, variables or scripts get past it. So do manifest changes made by shell commands (`sed`, `echo >>`, a script) instead of the Edit and Write tools.
+- **Hidden installs.** The hook reads commands the way an agent normally writes them. Installs hidden in variables (`$PM install x`) or scripts (`bash setup.sh`) get past it. So do manifest changes through a path held in a variable or made by a script file (`node update.js`); shell commands that name the file (`sed -i`, `echo >>`, `cp`) are blocked. `pkgsniff ci` checks what a manifest change adds once it is committed.
 - **Project settings.** A project's `.pkgsniff.json` can turn checks on and raise thresholds, but turns checks off, allows packages, lowers thresholds or changes `versionCooldownHours` only after you read it and run `pkgsniff checks trust`; a changed file needs trusting again. Until then pkgsniff prints a note listing what it ignored. It can turn the hook's own checks (`hook-*`) on but never off; your user config and `PKGSNIFF_DISABLE` can. The hook blocks the agent from editing `.pkgsniff.json`, your pkgsniff config or the pkgsniff hook in any agent's hook file, from turning the plugin off, from changing the registry in package-manager config or environment variables, from running `pkgsniff checks disable`, `reset`, `trust` or `allow` (also inside `bash -c` or `eval`, or as `node .../pkgsniff/dist/cli.js`), or pkgsniff with `--disable`, `--relaxed` or another registry, and, in a command that runs pkgsniff, from changing `CLAUDECODE`, `AI_AGENT` or `PKGSNIFF_AGENT`, clearing the environment, or moving the user config with `APPDATA`, `XDG_CONFIG_HOME` or `HOME`. The hook is not a sandbox: an agent that can run any code as you can still get around it.
 - **Agent mode is a hint.** pkgsniff tells an agent from environment variables, which an agent without a hook can unset. Under the Claude Code hook, a command that runs pkgsniff and changes `CLAUDECODE`, `AI_AGENT` or `PKGSNIFF_AGENT`, or clears the environment, is blocked.
 - **Agents without a hook.** Agents other than the [nine with one](#other-agents) get the rules and the MCP server, but nothing enforces them: the agent decides whether to check. The GitHub Action checks what a pull request adds, whoever wrote it.
@@ -310,4 +312,5 @@ What pkgsniff and its hook don't cover yet:
   - Repositories other than Maven Central and Google's (JitPack, company repositories) aren't checked; list private groups in `PKGSNIFF_MAVEN_PRIVATE_GROUPS`.
   - Dependencies declared inside a `<plugin>` aren't read.
 - **Rust:** only crates.io is supported, not other registries, git or path dependencies. `cargo install` builds with whatever versions of the tool's dependencies Cargo picks, unless you pass `--locked`.
-- **Not supported:** conda, NuGet and Go modules.
+- **Go:** `go mod tidy`, `go build` and `go test` add the modules a project's imports need to `go.mod` without the hook seeing a name; `pkgsniff ci` and the GitHub Action check them. Go modules are checked on proxy.golang.org (the checksum database makes every proxy serve the same code). Age is the GitHub repository's creation date (else the oldest version on the proxy); there are no download counts, so lookalikes of about 520 popular modules only warn; a version the module's go.mod retracts counts as yanked, and a `// Deprecated:` comment as deprecated. Modules matching `GOPRIVATE` or `GONOSUMDB` aren't checked or sent to OSV.dev. Version times are commit times, which an author can set back.
+- **Not supported:** conda and NuGet.

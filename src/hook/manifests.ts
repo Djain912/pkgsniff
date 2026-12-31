@@ -7,13 +7,14 @@ import { parseNpmSpec } from '../adapters/npm.js';
 import { parseVersion } from '../adapters/pep440.js';
 import { isGemfile, isRequirementsFile, REMOTE_SOURCE, sourceFlagProblem } from '../args.js';
 import { normalizePypiName, parsePypiSpec } from '../adapters/pypi.js';
+import { goModDirectives } from '../adapters/go.js';
 import { parseGemSpec, RUBYGEMS_URL } from '../adapters/rubygems.js';
 import { parseToml, tableAt, type TomlTable, type TomlValue } from '../toml.js';
 
-export type ManifestKind = 'package.json' | 'pyproject' | 'requirements' | 'pipfile' | 'cargo' | 'gemfile';
+export type ManifestKind = 'package.json' | 'pyproject' | 'requirements' | 'pipfile' | 'cargo' | 'gemfile' | 'gomod';
 
 export interface ManifestDependency {
-  ecosystem: 'npm' | 'pypi' | 'crates' | 'rubygems';
+  ecosystem: 'npm' | 'pypi' | 'crates' | 'rubygems' | 'go';
   /** The registry name (the real name for npm aliases and renamed crates). */
   name: string;
   /** The version requirement as written, '' when none. */
@@ -30,6 +31,7 @@ export function manifestKind(filePath: string): ManifestKind | undefined {
   if (base === 'pyproject.toml') return 'pyproject';
   if (base === 'pipfile') return 'pipfile';
   if (base === 'cargo.toml') return 'cargo';
+  if (base === 'go.mod' || base === 'go.work') return 'gomod';
   if (isGemfile(filePath)) return 'gemfile';
   return isRequirementsFile(filePath) ? 'requirements' : undefined;
 }
@@ -537,6 +539,8 @@ export function sourcesIn(text: string, kind: ManifestKind): string[] | undefine
     if (isTable(value) && keys.some((k) => k in value)) out.push(`${label} = ${JSON.stringify(value)}`);
   };
   if (kind === 'gemfile') return gemfileScan(text).sources;
+  // A replace with another module is checked as a dependency (goModDependencies); one with a local path fetches nothing.
+  if (kind === 'gomod') return [];
   if (kind === 'package.json') {
     let doc: unknown;
     try {
@@ -623,6 +627,14 @@ export function sourcesAdded(before: string, after: string, kind: ManifestKind):
 
 // --- what an edit adds -------------------------------------------------------------------------
 
+/** go.mod: each require, and each replace whose target is another module at a version (a local path has none). */
+function goModDependencies(text: string): ManifestDependency[] {
+  return goModDirectives(text).flatMap(({ verb, args }) => {
+    const [name, version] = verb === 'require' ? args : verb === 'replace' && args.includes('=>') ? args.slice(args.indexOf('=>') + 1) : [];
+    return name && version ? [{ ecosystem: 'go' as const, name, spec: version, raw: `${name}@${version}` }] : [];
+  });
+}
+
 /** Names as the registry compares them. */
 function nameKey(d: ManifestDependency): string {
   if (d.ecosystem === 'pypi') return normalizePypiName(d.name);
@@ -646,7 +658,9 @@ export function dependenciesIn(text: string, kind: ManifestKind): ManifestDepend
             ? pipfileDependencies(text)
             : kind === 'gemfile'
               ? gemfileScan(text).deps
-              : cargoDependencies(text);
+              : kind === 'gomod'
+                ? goModDependencies(text)
+                : cargoDependencies(text);
   if (!found) return undefined;
   // The same requirement in two sections (devDependencies and peerDependencies) is one dependency.
   const seen = new Set<string>();

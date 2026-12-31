@@ -4,7 +4,7 @@ import { crateKey } from './adapters/crate-spec.js';
 import { normalizePypiName } from './adapters/pypi.js';
 import { gemSpelling } from './adapters/rubygems.js';
 import { importHintText, importNameHint } from './import-names.js';
-import { findLookalikeDetailed, findMavenLookalike, suggestMavenName, suggestName, type Lookalike } from './similarity.js';
+import { findGoLookalike, findLookalikeDetailed, findMavenLookalike, suggestGoName, suggestMavenName, suggestName, type Lookalike } from './similarity.js';
 import { DEFAULT_THRESHOLDS, type CheckId, type Finding, type PackageFacts, type Policy, type Severity, type Verdict } from './types.js';
 
 export const DEFAULT_POLICY: Policy = {
@@ -44,7 +44,9 @@ function checkExistence(f: PackageFacts, popular: ReadonlySet<string>, extended?
     const found =
       f.ecosystem === 'maven'
         ? suggestMavenName(f.name, popular)
-        : (suggestName(comparableName(f), popular) ??
+        : f.ecosystem === 'go'
+          ? suggestGoName(f.name, popular)
+          : (suggestName(comparableName(f), popular) ??
           (extended ? suggestName(comparableName(f), extended, true) : undefined) ??
           // "numpy-py", "env-cross": a known name with a word added or moved.
           findLookalikeDetailed(comparableName(f), popular, extended, f.ecosystem)?.target);
@@ -147,8 +149,8 @@ function checkCooldown(f: PackageFacts, policy: Policy, now: Date): Finding[] {
 /** Enough people use it. */
 function checkPopularity(f: PackageFacts, policy: Policy): Finding[] {
   if (f.weeklyDownloads === null) {
-    // Maven repositories publish no download counts at all, so there is nothing to say per artifact.
-    if (f.firstParty || f.knownPopular || f.ecosystem === 'maven') return [];
+    // Maven repositories and the Go module proxy publish no download counts at all, so there is nothing to say per package.
+    if (f.firstParty || f.knownPopular || f.ecosystem === 'maven' || f.ecosystem === 'go') return [];
     return [{ check: 'popularity', severity: 'info', message: 'Weekly downloads unknown.' }];
   }
   if (f.weeklyDownloads < policy.lowDownloads) {
@@ -217,6 +219,7 @@ const LOOKALIKE_TEXT: Record<Lookalike['how'], (l: Lookalike) => string> = {
   reordered: (l) => `Name is the popular package "${l.target}" with its words reordered.`,
   'added-word': (l) => `Name is the popular package "${l.target}" with "${l.extra}" added.`,
   scope: (l) => `Name copies the scoped package "${l.target}" without its scope.`,
+  host: (l) => `Name is the popular module "${l.target}" on another host.`,
 };
 
 /** The name imitates a popular package (typosquatting and combosquatting). */
@@ -234,14 +237,16 @@ function checkNameSimilarity(
   if (f.ecosystem === 'maven') {
     const target = findMavenLookalike(f.name, popular);
     found = target === undefined ? undefined : { target, how: 'typo', strong: true };
+  } else if (f.ecosystem === 'go') {
+    found = findGoLookalike(f.name, popular);
   } else {
     found = findLookalikeDetailed(comparableName(f), popular, extended, f.ecosystem);
   }
   if (found === undefined) return [];
   const message = `${LOOKALIKE_TEXT[found.how](found)} Typosquats copy popular names; check which one you meant.`;
   const finding = (severity: Severity, extra = ''): Finding[] => [{ check: 'name-similarity', severity, message: message + extra }];
-  // Maven repositories publish no download counts, so a lookalike there can only be flagged.
-  if (f.ecosystem === 'maven') return finding('warn');
+  // Maven repositories and the Go module proxy publish no download counts, so a lookalike there can only be flagged.
+  if (f.ecosystem === 'maven' || f.ecosystem === 'go') return finding('warn');
   if (found.strong) {
     // A near-copy of one of the best-known names.
     if (downloads === null) return finding('block', " Its weekly downloads are unknown, so it can't be told apart from a typosquat.");
@@ -262,7 +267,7 @@ function checkDeprecation(f: PackageFacts): Finding[] {
     out.push({
       check: 'deprecation',
       severity: 'warn',
-      message: `Version ${f.version} was yanked (withdrawn) by its maintainers${f.yanked ? `: ${f.yanked}` : ''}.`,
+      message: `Version ${f.version} was yanked (withdrawn) by its maintainers${f.yanked ? `: ${f.yanked.replace(/\.+$/, '')}` : ''}.`,
     });
   }
   return out;
@@ -525,7 +530,7 @@ export function evaluate(
  * (better "did you mean") or is a little-used name that might imitate one.
  */
 export function wantsExtendedNames(facts: PackageFacts, policy: Policy, popular: ReadonlySet<string>): boolean {
-  if (facts.ecosystem === 'maven') return false;
+  if (facts.ecosystem === 'maven' || facts.ecosystem === 'go') return false;
   if (!facts.exists) return true;
   if (!policy.checks.has('name-similarity') || facts.firstParty || facts.knownPopular) return false;
   if (popular.has(comparableName(facts))) return false;

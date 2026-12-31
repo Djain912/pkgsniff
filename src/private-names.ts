@@ -108,3 +108,47 @@ export function privateScopesFor(cwd: string, home = homedir(), env: NodeJS.Proc
   }
   return scopes;
 }
+
+/** The file "go env -w" writes: GOENV, else go/env in the user's config folder, as Go's os.UserConfigDir finds it. */
+function goEnvFile(env: NodeJS.ProcessEnv, home: string): string | undefined {
+  if (env.GOENV === 'off') return undefined;
+  if (env.GOENV) return env.GOENV;
+  const config =
+    process.platform === 'win32'
+      ? (env.APPDATA ?? join(home, 'AppData', 'Roaming'))
+      : process.platform === 'darwin'
+        ? join(home, 'Library', 'Application Support')
+        : env.XDG_CONFIG_HOME || join(home, '.config');
+  return join(config, 'go', 'env');
+}
+
+/**
+ * Go modules that don't come through the public proxy and checksum database, so pkgsniff can't check
+ * them: the patterns of GONOSUMDB, or of GOPRIVATE (its default), from the environment or the go env
+ * file. Pattern -> the variable that set it. The go command itself isn't run.
+ */
+export function goPrivatePatterns(env: NodeJS.ProcessEnv = process.env, home = homedir()): Map<string, string> {
+  const file = goEnvFile(env, home);
+  const text = file === undefined ? undefined : readText(file);
+  const out = new Map<string, string>();
+  // As the go command reads them: an empty variable counts as unset, and an empty GONOSUMDB means GOPRIVATE.
+  for (const name of ['GONOSUMDB', 'GOPRIVATE']) {
+    const value = env[name] || text?.match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1];
+    if (!value) continue;
+    for (const p of value.split(',')) if (p.replace(/\/$/, '')) out.set(p.replace(/\/$/, ''), name);
+    return out;
+  }
+  return out;
+}
+
+/** The pattern a Go module or package path matches, as the go command reads them: "github.com/acme" matches github.com/acme/x/y. */
+export function goPrivateMatch(path: string, patterns: ReadonlyMap<string, string> | undefined): string | undefined {
+  const parts = path.split('/');
+  for (const [pattern, name] of patterns ?? []) {
+    const n = pattern.split('/').length;
+    // shortcut: * and ? only; a [a-z] class in a pattern is read as plain text, which no one writes in GOPRIVATE.
+    const glob = new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')}$`);
+    if (parts.length >= n && glob.test(parts.slice(0, n).join('/'))) return `${pattern}, set in ${name}`;
+  }
+  return undefined;
+}

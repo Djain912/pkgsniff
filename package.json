@@ -2,7 +2,7 @@
   "name": "pkgsniff",
   "version": "0.4.1",
   "mcpName": "io.github.Djain912/pkgsniff",
-  "description": "Checks packages before AI coding agents install them: blocks hallucinated, typosquatted, brand-new and malicious packages on npm, PyPI, crates.io, Maven Central and RubyGems.",
+  "description": "Checks packages before AI coding agents install them: blocks hallucinated, typosquatted, brand-new and malicious packages on npm, PyPI, crates.io, Maven Central, RubyGems and Go modules.",
   "type": "module",
   "bin": {
     "pkgsniff": "dist/cli.js"
@@ -48,6 +48,8 @@
     "crates",
     "maven",
     "gradle",
+    "rubygems",
+    "go",
     "cli",
     "package-hallucination",
     "hallucination",

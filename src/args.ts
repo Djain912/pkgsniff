@@ -17,7 +17,7 @@ export interface Options {
 /** One-off tools run through pkgsniff: checked, then run at the version checked. */
 export const RUN_TOOLS = [
   'npx', 'bunx', 'pnpm-dlx', 'yarn-dlx', 'npm-create', 'pnpm-create', 'yarn-create', 'bun-create',
-  'uvx', 'uv-tool-install', 'pipx-run', 'pipx-install',
+  'uvx', 'uv-tool-install', 'pipx-run', 'pipx-install', 'go-run',
 ] as const;
 export type RunTool = (typeof RUN_TOOLS)[number];
 
@@ -74,17 +74,19 @@ Usage
   pkgsniff maven add <group:artifact>     Check, then print the <dependency> to add to pom.xml (--scope test)
   pkgsniff gradle add <group:artifact>    Same for Gradle (--configuration testImplementation)
   pkgsniff gem install <gem...> [flags]   Same for Ruby: gem install, bundle add
+  pkgsniff go get <module...> [flags]     Same for Go modules; also go install <pkg>@<version>
   pkgsniff npm check <pkg...>             Check only; nothing is installed (pip check, cargo check, ...)
   pkgsniff install <pkg...>               Package manager detected from the project's files
   pkgsniff check <pkg...>
   pkgsniff npx <pkg> [args]               Check, then run a one-off tool at the version checked
-                                          (also bunx, pnpm dlx, yarn dlx, uvx, uv tool install, pipx run|install)
+                                          (also bunx, pnpm dlx, yarn dlx, uvx, uv tool install, pipx run|install,
+                                          go run <pkg>@<version>)
   pkgsniff npm create <name> [args]       Check the create-<name> package, then run it at the version checked
                                           (also npm init <name>, pnpm create, yarn create, bun create)
   pkgsniff audit [lockfile|folder...]     Look up every locked package in the known-malware database
   pkgsniff checks                         List the checks, which are on, and why
   pkgsniff checks allow npm:<pkg> <id...> Turn checks off for one package (age, popularity, install-scripts,
-                                          name-similarity, deprecation); also pypi:, crates:, maven:, rubygems:, github:
+                                          name-similarity, deprecation); also pypi:, crates:, maven:, rubygems:, go:, github:
                                           --reason <why>, --expires <YYYY-MM-DD|90d>, --version <v>: an accepted risk
   pkgsniff checks enable|disable <id...>  Turn checks on or off for this project (--global: for you)
   pkgsniff checks reset [id...]           Back to the defaults
@@ -145,6 +147,7 @@ Environment
   PKGSNIFF_ENABLE, PKGSNIFF_DISABLE  checks to turn on or off (comma-separated)
   PKGSNIFF_AGENT          1: agent mode on (warnings block); 0: off, for a person in an agent's terminal
   PKGSNIFF_CONFIG         user config file (default %APPDATA%\\pkgsniff\\config.json or ~/.config/pkgsniff/config.json)
+  HTTPS_PROXY, NO_PROXY   send requests through a proxy, except to the hosts listed (Node.js 22.21+ or 24.5+)
   NO_COLOR                 disable colours`;
 
 const OWN_FLAGS: Record<string, 'strict' | 'relaxed' | 'json' | 'dryRun' | 'noCache'> = {
@@ -222,6 +225,11 @@ const GEM_VALUE_FLAGS = [
   '--without', '-B', '--bulk-threshold', '-s', '--source', '--config-file', '--target-rbconfig', '-g', '--file',
   '-j', '--build-jobs', '--cooldown', '--document', '-p', '--http-proxy', '-C',
 ];
+// go get, go install and go run: Go's flag package reads -flag and --flag alike; the rest are switches.
+const GO_VALUE_FLAGS = [
+  'C', 'modfile', 'mod', 'tags', 'ldflags', 'gcflags', 'asmflags', 'gccgoflags', 'overlay', 'pkgdir', 'toolexec', 'exec', 'p',
+  'pgo', 'o', 'covermode', 'coverpkg', 'buildmode', 'compiler', 'installsuffix', 'debug-actiongraph', 'debug-runtime-trace', 'debug-trace',
+].flatMap((f) => [`-${f}`, `--${f}`]);
 const BUNDLE_VALUE_FLAGS = [
   '-v', '--version', '-g', '--group', '-r', '--require', '-s', '--source', '--path', '--git', '--github', '--branch', '--ref', '--glob',
   '--cooldown', '--retry', '--gemfile',
@@ -244,6 +252,8 @@ export const VALUE_FLAGS: Record<Client, ReadonlySet<string>> = {
   gradle: new Set(['--configuration']),
   gem: new Set(GEM_VALUE_FLAGS),
   bundle: new Set(BUNDLE_VALUE_FLAGS),
+  go: new Set(GO_VALUE_FLAGS),
+  'go-install': new Set(GO_VALUE_FLAGS),
 };
 
 /** Flags that point at the registry or index; pkgsniff checks against the same one. */
@@ -266,6 +276,9 @@ const REGISTRY_FLAGS: Record<Client, readonly string[]> = {
   // rubygems.org only.
   gem: [],
   bundle: [],
+  // proxy.golang.org; the checksum database makes every proxy serve the same code for a public module.
+  go: [],
+  'go-install': [],
 };
 
 /** Flags that change where packages come from or which version is picked, behind pkgsniff's back. */
@@ -313,6 +326,8 @@ const REJECTED_FLAGS: Record<Ecosystem, Record<string, string>> = {
     '--path': 'pkgsniff checks gems from rubygems.org. For a local gem, run bundle directly.',
     '--glob': 'pkgsniff checks gems from rubygems.org. For a local gem, run bundle directly.',
   },
+  // A module's path names where it comes from; -u is handled in splitArgs.
+  go: {},
 };
 
 const UV_REJECTED = {
@@ -429,7 +444,7 @@ function readFlag(
 }
 
 /** Clients typed as two words ("uv pip", "cargo install"), never as one. */
-const COMPOUND_CLIENTS: ReadonlySet<string> = new Set(['uv-pip', 'cargo-install']);
+const COMPOUND_CLIENTS: ReadonlySet<string> = new Set(['uv-pip', 'cargo-install', 'go-install']);
 
 function parseInit(args: string[], options: Options): ParsedArgs {
   let targets: InitTarget[] = [...INIT_TARGETS];
@@ -538,6 +553,7 @@ export function runToolAt(words: string[]): { tool: RunTool; length: number } | 
   if (a === 'yarn' && b === 'create') return { tool: 'yarn-create', length: 2 };
   if (a === 'bun' && (b === 'create' || b === 'c')) return { tool: 'bun-create', length: 2 };
   if (a === 'uvx') return { tool: 'uvx', length: 1 };
+  if (a === 'go' && b === 'run') return { tool: 'go-run', length: 2 };
   if (a === 'uv' && b === 'tool' && (c === 'run' || c === 'install')) return { tool: c === 'run' ? 'uvx' : 'uv-tool-install', length: 3 };
   if (a === 'pipx' && (b === 'run' || b === 'install')) return { tool: b === 'run' ? 'pipx-run' : 'pipx-install', length: 2 };
   return undefined;
@@ -656,13 +672,17 @@ export function parseArgs(argv: string[]): ParsedArgs {
     at = 1;
   }
   const action = rest[at];
-  // cargo add adds a dependency; cargo install builds and installs a tool.
+  // cargo add adds a dependency; cargo install builds and installs a tool. So do go get and go install.
   if (client === 'cargo' && (action === 'install' || action === 'i')) client = 'cargo-install';
+  if (client === 'go' && action !== undefined) {
+    if (action === 'install') client = 'go-install';
+    else if (action !== 'get' && action !== 'check') throw new UsageError(`Unknown command "${action}". pkgsniff handles go get, go install, go run and go check.`);
+  }
   if (action === undefined) {
     const name = client ? CLIENTS[client].display : 'npm';
     throw new UsageError(`Missing command, e.g. "pkgsniff ${name} ${client ? CLIENTS[client].addVerb : 'install'} <package>".`);
   }
-  const command = INSTALL_ACTIONS.has(action) ? 'install' : action === 'check' ? 'check' : undefined;
+  const command = action === 'check' ? 'check' : INSTALL_ACTIONS.has(action) || (client === 'go' && action === 'get') ? 'install' : undefined;
   if (command === undefined) {
     throw new UsageError(`Unknown command "${action}". pkgsniff handles install, check, audit, checks and init.`);
   }
@@ -707,6 +727,9 @@ export function splitArgs(command: 'install' | 'check', client: Client, args: st
       sensitive: [...Object.keys(rejectedFlags), ...registryFlags, ...REQUIREMENT_FLAGS, ...EDITABLE_FLAGS],
     });
     const flag = read.flag;
+    if (ecosystemOf(client) === 'go' && (flag === '-u' || flag === '--u')) {
+      throw new UsageError(`${flag} also moves the module's dependencies to newer versions pkgsniff hasn't checked. Name each module to update instead.`);
+    }
     const rejected = rejectedFlags[flag];
     if (rejected) {
       const written = arg.startsWith('--') ? arg.split('=')[0]! : arg;

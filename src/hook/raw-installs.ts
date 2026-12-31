@@ -2,6 +2,7 @@ import semver from 'semver';
 import { parseCrateSpec } from '../adapters/crate-spec.js';
 import { parseNpmSpec } from '../adapters/npm.js';
 import { parsePypiSpec } from '../adapters/pypi.js';
+import { parseGoSpec } from '../adapters/go.js';
 import { parseGemSpec, RUBYGEMS_URL } from '../adapters/rubygems.js';
 import { isGemfile, isLooseningPackageManagerFlag, REMOTE_SOURCE, runToolAt, sourceFlagProblem, VALUE_FLAGS, type RunTool } from '../args.js';
 import { BUILD_FILE, filePath, MANIFEST_FILE, MCP_CONFIG, WRITES_FILE } from './prefilter.js';
@@ -76,6 +77,9 @@ const ADD_COMMANDS: Record<Client, ReadonlySet<string>> = {
   gem: new Set(['install', 'i', 'ins', 'inst', 'insta', 'instal']),
   // Bundler (Thor) takes any unique prefix too: add is the only command starting with "a".
   bundle: new Set(['add', 'ad', 'a']),
+  go: new Set(['get']),
+  // go install pkg@version; without a version it builds what go.mod already requires.
+  'go-install': new Set(['install']),
 };
 
 /**
@@ -253,6 +257,15 @@ function parses(arg: string, parse: (raw: string) => PackageRequest): boolean {
   }
 }
 
+/** A Go module or package from outside this module: its first element is a domain (github.com/x/y/..., gopkg.in/yaml.v3). */
+const GO_REMOTE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/@]|$)/i;
+/** A word whose value the hook can't see: a variable, a command substitution, xargs' input. */
+const GO_UNSEEN = /[$%`{]|xargs-input/;
+/** -modfile: requirements from a file the hook doesn't read, so even a package with no version can come from anywhere. */
+const GO_MODFILE = /^--?modfile(?:=|$)/;
+/** go get's -u and -u=patch: the dependencies move to newer versions too. */
+const GO_UPDATE_FLAG = /^--?u(?:=|$)/;
+
 /** Local paths, git and URL sources, and archives: installs pkgsniff leaves to the package manager. */
 const NOT_FROM_REGISTRY = [
   /^\.{1,2}(?:[\\/]|$)/, // ./lib, ..
@@ -271,6 +284,8 @@ const NOT_FROM_REGISTRY = [
  * crate specs pkgsniff can't read, so for crates only parsing ones count.
  */
 function fromRegistry(arg: string, parse: (raw: string) => PackageRequest, ecosystem: string): boolean {
+  // Anything but a path starting with a domain is the standard library, this module or a pattern (./..., all); @none removes.
+  if (ecosystem === 'go') return (GO_REMOTE.test(arg) || GO_UNSEEN.test(arg)) && !/\.go$|@none$/i.test(arg);
   if (parses(arg, parse)) return true;
   return ecosystem !== 'crates' && !NOT_FROM_REGISTRY.some((re) => re.test(arg));
 }
@@ -302,6 +317,8 @@ const isPython = (name: string): boolean => /^(?:python\d*(?:\.\d+)?|py)$/.test(
 const rubyTool = (name: string): 'gem' | 'bundle' | undefined =>
   /^gem\d*(?:\.\d+)?$/.test(name) ? 'gem' : /^bundler?\d*(?:\.\d+)?$/.test(name) ? 'bundle' : undefined;
 const isRuby = (name: string): boolean => /^(?:j|truffle)?ruby\d*(?:\.\d+)?$/.test(name);
+/** go, and the go1.22.0 style commands golang.org/dl installs. */
+const isGo = (name: string): boolean => /^go(?:\d+(?:\.\d+)*(?:rc\d+|beta\d+)?|tip)?$/.test(name);
 const PACKAGE_MANAGERS = new Set(['npm', 'pnpm', 'yarn', 'bun', 'poetry', 'pipenv', 'uv', 'cargo']);
 /** ruby's options that take the next word as their value. */
 const RUBY_VALUE_FLAGS = new Set(['-I', '-r', '-C', '-E', '-F', '-K', '-x']);
@@ -310,7 +327,7 @@ const RUBY_VALUE_FLAGS = new Set(['-I', '-r', '-C', '-E', '-F', '-K', '-x']);
 function identify(program: string, rest: string[]): { client: Client; rest: string[] } | undefined {
   let name: string | undefined;
   for (const candidate of programNames(program)) {
-    if (PACKAGE_MANAGERS.has(candidate) || isPip(candidate) || isPython(candidate) || isRuby(candidate)) name = candidate;
+    if (PACKAGE_MANAGERS.has(candidate) || isPip(candidate) || isPython(candidate) || isRuby(candidate) || isGo(candidate)) name = candidate;
     name = rubyTool(candidate) ?? name;
   }
   if (name === undefined) return undefined;
@@ -318,6 +335,7 @@ function identify(program: string, rest: string[]): { client: Client; rest: stri
     return { client: name, rest };
   }
   if (isPip(name)) return { client: 'pip', rest };
+  if (isGo(name)) return { client: splitWords(rest, VALUE_FLAGS.go).positional[0] === 'install' ? 'go-install' : 'go', rest };
   if (name === 'gem' || name === 'bundle') {
     return gemOtherSource(splitWords(rest, VALUE_FLAGS[name]).flags) === 'yours' ? undefined : { client: name, rest };
   }
@@ -380,7 +398,7 @@ const RUNNERS: Record<string, ReadonlySet<string>> = {
   bundler: new Set(['--gemfile']),
 };
 
-const RUN_PROGRAMS = new Set(['npx', 'npm', 'bunx', 'bun', 'pnpx', 'pnpm', 'yarn', 'uvx', 'uv', 'pipx']);
+const RUN_PROGRAMS = new Set(['npx', 'npm', 'bunx', 'bun', 'pnpx', 'pnpm', 'yarn', 'uvx', 'uv', 'pipx', 'go']);
 
 /** The command a runner runs ("uv run --with rich pip install x" -> pip install x), if `words` is one. */
 function runnerCommand(words: string[]): string[] | undefined {
@@ -422,6 +440,7 @@ const RUN_HINTS: Record<RunTool, string> = {
   'uv-tool-install': 'pkgsniff uv tool install <package>',
   'pipx-run': 'pkgsniff pipx run <package> [args]',
   'pipx-install': 'pkgsniff pipx install <package>',
+  'go-run': 'pkgsniff go run <package>@<version> [args]',
 };
 
 /** Whether a one-off tool spec runs pkgsniff at a version at least as new as this build. */
@@ -435,7 +454,8 @@ function trustedPkgsniff(spec: string): boolean {
 
 /** npx, npm create, pnpm dlx, uvx, pipx...: downloads a package and runs it straight away. */
 function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | undefined {
-  const program = knownProgramName(words[0]!, (name) => RUN_PROGRAMS.has(name));
+  const name = knownProgramName(words[0]!, (n) => RUN_PROGRAMS.has(n) || isGo(n));
+  const program = isGo(name) ? 'go' : name;
   let head = [program, ...words.slice(1, 3)];
   let run = runToolAt(head);
   let args = run ? words.slice(run.length) : [];
@@ -483,7 +503,7 @@ function analyzeRun(words: string[], opts: RawInstallOptions): RawInstall | unde
   const segment = words.join(' ');
   return {
     kind: 'run',
-    client: npmFamily ? 'npm' : 'pip',
+    client: run.tool === 'go-run' ? 'go' : npmFamily ? 'npm' : 'pip',
     segment,
     packages,
     suggestion,
@@ -563,6 +583,7 @@ function analyzeUpdate(words: string[], opts: RawInstallOptions): RawInstall | u
   const rest = words.slice(1);
   let client: Client | undefined;
   let packages: string[] = [];
+  const found = program ? undefined : identify(words[0]!, rest);
   if (program === 'cargo') {
     const args = rest[0]?.startsWith('+') ? rest.slice(1) : rest;
     const { flags, positional } = splitWords(args, new Set([...VALUE_FLAGS.cargo, '--precise']));
@@ -576,8 +597,13 @@ function analyzeUpdate(words: string[], opts: RawInstallOptions): RawInstall | u
     if (named.length === 0 && !flags.some((f) => f === '-U' || f === '--upgrade')) return undefined;
     client = 'uv';
     packages = named;
+  } else if (found?.client === 'go') {
+    // go get -u [modules], go get -u=patch ./...: dependencies move to newer versions.
+    const { flags, positional } = splitWords(rest, VALUE_FLAGS.go);
+    if (positional[0] !== 'get' || !flags.some((f) => GO_UPDATE_FLAG.test(f))) return undefined;
+    client = 'go';
+    packages = positional.slice(1).filter((p) => fromRegistry(p, parseGoSpec, 'go'));
   } else {
-    const found = identify(words[0]!, rest);
     if (!found) return undefined;
     const updates = UPDATE_COMMANDS[found.client];
     const { flags, positional } = splitWords(found.rest, VALUE_FLAGS[found.client]);
@@ -703,17 +729,22 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
         ? parsePypiSpec
         : ecosystem === 'rubygems'
           ? parseGemSpec
-          : (raw: string) => parseCrateSpec(raw, client === 'cargo-install' ? 'install' : 'add');
-  const packages = positional.filter((p) => fromRegistry(p, parse, ecosystem));
+          : ecosystem === 'go'
+            ? parseGoSpec
+            : (raw: string) => parseCrateSpec(raw, client === 'cargo-install' ? 'install' : 'add');
+  const modfile = ecosystem === 'go' && flags.some((f) => GO_MODFILE.test(f));
+  const packages = positional.filter((p) => fromRegistry(p, parse, ecosystem) && (client !== 'go-install' || modfile || /@|[$%`{]|xargs-input/.test(p)));
   if (packages.length === 0) return undefined; // installing what's already listed, or local files
 
   const { display, addVerb } = CLIENTS[client];
+  // pkgsniff turns down go get -u (newer dependencies, unchecked): the suggestion leaves it out.
+  const shown = ecosystem === 'go' ? flags.filter((f) => !GO_UPDATE_FLAG.test(f)) : flags;
   return {
     kind: 'install',
     client,
     segment: words.slice(i).join(' '),
     packages,
-    suggestion: ['pkgsniff', ...display.split(' '), addVerb, ...flags, ...positional, ...build]
+    suggestion: ['pkgsniff', ...display.split(' '), addVerb, ...shown, ...positional, ...build]
       .map((w) => shellWord(w, opts.shell))
       .join(' '),
   };
@@ -795,7 +826,9 @@ const REGISTRY_ENV_NAMES =
   'npm_config_(?:registry|userconfig|globalconfig|strict_ssl)|PIP_(?:INDEX_URL|EXTRA_INDEX_URL|FIND_LINKS|CONFIG_FILE|TRUSTED_HOST|NO_BINARY)|' +
   'UV_(?:INDEX_URL|EXTRA_INDEX_URL|DEFAULT_INDEX|INDEX|FIND_LINKS|CONFIG_FILE|NO_BINARY|NO_BINARY_PACKAGE|INSECURE_HOST)|' +
   'CARGO_REGISTRIES_\\w+_INDEX|YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY|GEMRC|BUNDLE_(?:CONFIG|USER_CONFIG|USER_HOME|APP_CONFIG)|' +
-  'POETRY_(?:REPOSITORIES_\\w+_URL|CONFIG_FILE)|NODE_TLS_REJECT_UNAUTHORIZED';
+  'POETRY_(?:REPOSITORIES_\\w+_URL|CONFIG_FILE)|NODE_TLS_REJECT_UNAUTHORIZED|GO(?:PROXY|NOPROXY|PRIVATE|NOSUMDB|NOSUMCHECK|SUMDB|INSECURE|ENV)';
+/** Go's settings files: go env -w writes the user's, and GOROOT/go.env holds the defaults (GOPROXY, GOSUMDB). */
+const GO_ENV_FILE = /(?:^|\/)go\/env$|(?:^|\/)go\.env$/i;
 const REGISTRY_ENV = new RegExp(
   `\\b(?:(?:${REGISTRY_ENV_NAMES})\\b|BUNDLE_MIRROR__[^\\s='"]+)(?:\\s*=|['"]\\s*,)|\\bsetx\\s+(?:${REGISTRY_ENV_NAMES}|BUNDLE_MIRROR__)`,
   'i',
@@ -817,7 +850,7 @@ export function envNameProblem(name: string, registryOnly = false): string | und
 const BUNDLE_GEMFILE =
   /\bBUNDLE_GEMFILE['"]?\s*=\s*['"]?([^\s'";&|]+)|\bsetx\s+BUNDLE_GEMFILE\s+['"]?([^\s'";&|]+)|\bbundler?\b[^;&|]*\s--gemfile(?:=|\s+)['"]?([^\s'";&|]+)|\bbundler?\s+config\b[^;&|]*\bgemfile\s+['"]?([^\s'";&|]+)/i;
 /** Package-manager config files that can name the registry or index. */
-const REGISTRY_CONFIG_FILE = /\.npmrc|\.yarnrc|bunfig\.toml|pip\.(?:conf|ini)|uv\.toml|\.cargo[\\/]config|\.gemrc|\.bundle[\\/]config/i;
+const REGISTRY_CONFIG_FILE = /\.npmrc|\.yarnrc|bunfig\.toml|pip\.(?:conf|ini)|uv\.toml|\.cargo[\\/]config|\.gemrc|\.bundle[\\/]config|[\\/]go[\\/]env\b|go\.env\b/i;
 /** Claude Code's settings and the other agents' hook files (prefilter.ts, AGENT_SETTINGS). */
 const AGENT_SETTINGS_FILE = new RegExp(
   [
@@ -878,6 +911,9 @@ export function loosensPkgsniff(command: string): string | undefined {
     return 'it moves the folder pkgsniff reads its settings from';
   }
   if (REGISTRY_ENV.test(command) || REGISTRY_ENV.test(flat)) return 'it sets an environment variable that changes where packages are installed from';
+  // GOFLAGS=-modfile=x and GOWORK=x: requirements and replacements from a file the hook doesn't read.
+  if (/\bGOFLAGS\b[^;&|]*-modfile|\bGOWORK\s*=\s*(?!off\b)\S/i.test(flat)) return "it points Go at a list of modules pkgsniff doesn't check";
+  if (writtenFiles(command).some((f) => GO_ENV_FILE.test(filePath(f)))) return "it rewrites Go's settings, which say where modules come from";
   const gemfile = BUNDLE_GEMFILE.exec(command)?.slice(1).find(Boolean);
   if (gemfile !== undefined && !isGemfile(gemfile)) return `it points Bundler at ${gemfile}, a list of gems pkgsniff doesn't check (it checks Gemfiles when they change)`;
   if ((SETTINGS_PATH.test(paths) && WRITES_FILE.test(command)) || (SETTINGS_FOLDER.test(paths) && (WRITES_FILE.test(command) || BREAKS_FILE.test(command)))) {

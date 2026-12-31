@@ -4,12 +4,12 @@
     "name": "Djain912",
     "url": "https://github.com/Djain912"
   },
-  "description": "pkgsniff for Claude Code: sniff out hallucinated, typosquatted and malicious npm, PyPI, crates.io and Maven packages before your AI agent installs them.",
+  "description": "pkgsniff for Claude Code: sniff out hallucinated, typosquatted and malicious npm, PyPI, crates.io, Maven, RubyGems and Go packages before your AI agent installs them.",
   "plugins": [
     {
       "name": "pkgsniff",
       "source": "./plugins/pkgsniff",
-      "description": "Blocks package installs that skip the checks, checks dependencies added to manifests, gives Claude a check_packages MCP tool and a /pkgsniff:check skill. npm, PyPI, crates.io and Maven. Free and open source, no telemetry.",
+      "description": "Blocks package installs that skip the checks, checks dependencies added to manifests, gives Claude a check_packages MCP tool and a /pkgsniff:check skill. npm, PyPI, crates.io, Maven, RubyGems and Go. Free and open source, no telemetry.",
       "category": "security",
       "tags": ["security", "supply-chain", "slopsquatting", "typosquatting", "malware", "npm", "pypi", "crates", "maven", "claude-code", "mcp", "ai-agents"]
     }

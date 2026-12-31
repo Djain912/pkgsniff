@@ -183,6 +183,7 @@ const ALLOW_NAME: Record<Ecosystem | 'github', RegExp> = {
   crates: /^[\w*-]+$/,
   maven: /^[\w.*-]+:[\w.*-]+$/,
   rubygems: /^[\w.*-]+$/,
+  go: /^[\w.*~+-]+(?:\/[\w.*~+-]+)*$/,
 };
 
 export function parseAllowKey(key: string, origin: string): { ecosystem: Ecosystem | 'github'; name: string } {
@@ -191,7 +192,7 @@ export function parseAllowKey(key: string, origin: string): { ecosystem: Ecosyst
   const name = key.slice(at + 1).trim();
   if (at === -1 || !(ecosystem === 'github' || ECOSYSTEMS.includes(ecosystem)) || !ALLOW_NAME[ecosystem].test(name)) {
     throw new UsageError(
-      `"${key}" in ${origin}: name the package as <ecosystem>:<name>, like npm:left-pad, pypi:requests, crates:serde, maven:com.google.guava:guava or rubygems:rails, with no version (a repository: github:owner/repo).`,
+      `"${key}" in ${origin}: name the package as <ecosystem>:<name>, like npm:left-pad, pypi:requests, crates:serde, maven:com.google.guava:guava, rubygems:rails or go:github.com/google/uuid, with no version (a repository: github:owner/repo).`,
     );
   }
   return { ecosystem, name };

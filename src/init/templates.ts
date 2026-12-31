@@ -18,13 +18,14 @@ export function hookTools(clients: Client[], manifestEdits = true): string[] {
   return manifestEdits || clients.some((c) => CLIENTS[c].ecosystem === 'maven') ? [...tools, ...EDIT_TOOLS] : tools;
 }
 
-const LANGUAGE: Record<Ecosystem, string> = { npm: 'JavaScript', pypi: 'Python', crates: 'Rust', maven: 'Java', rubygems: 'Ruby' };
+const LANGUAGE: Record<Ecosystem, string> = { npm: 'JavaScript', pypi: 'Python', crates: 'Rust', maven: 'Java', rubygems: 'Ruby', go: 'Go' };
 const MANAGERS: Record<Ecosystem, string[]> = {
   npm: ['npm', 'pnpm', 'yarn', 'bun'],
   pypi: ['pip', 'uv', 'poetry', 'pipenv'],
   crates: ['cargo'],
   maven: [],
   rubygems: ['gem', 'bundle'],
+  go: ['go get'],
 };
 const MANIFESTS: Record<Ecosystem, string[]> = {
   npm: ['package.json'],
@@ -32,8 +33,9 @@ const MANIFESTS: Record<Ecosystem, string[]> = {
   crates: ['Cargo.toml'],
   maven: [],
   rubygems: ['the Gemfile'],
+  go: ['go.mod'],
 };
-const EXAMPLE: Record<Ecosystem, string> = { npm: 'zod', pypi: 'requests', crates: 'serde', maven: 'com.google.guava:guava', rubygems: 'rails' };
+const EXAMPLE: Record<Ecosystem, string> = { npm: 'zod', pypi: 'requests', crates: 'serde', maven: 'com.google.guava:guava', rubygems: 'rails', go: 'github.com/google/uuid' };
 const DEV_EXAMPLE: Partial<Record<Client, string>> = {
   npm: '-D vitest',
   pnpm: '-D vitest',
@@ -81,6 +83,11 @@ export function rulesBody(clients: Client[]): string {
     }
     if (ecosystems.includes('rubygems')) {
       bullets.push('Install Ruby command-line tools with `pkgsniff gem install <gem>` instead of `gem install <gem>`.');
+    }
+    if (ecosystems.includes('go')) {
+      bullets.push(
+        'Install Go tools with `pkgsniff go install <package>@<version>` and run them with `pkgsniff go run <package>@<version> [args]` instead of `go install` or `go run` with a version.',
+      );
     }
     if (ecosystems.includes('npm')) {
       bullets.push(

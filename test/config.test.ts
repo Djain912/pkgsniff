@@ -153,7 +153,7 @@ describe('allow and thresholds in config files', () => {
   it.each([
     [{ allow: ['npm:x'] }, /"allow" .* must be an object/],
     [{ allow: { 'left-pad': ['age'] } }, /<ecosystem>:<name>/],
-    [{ allow: { 'go:x': ['age'] } }, /<ecosystem>:<name>/],
+    [{ allow: { 'nuget:x': ['age'] } }, /<ecosystem>:<name>/],
     [{ allow: { 'npm:x': [] } }, /must list the checks/],
     [{ allow: { 'npm:x': ['cooldown'] } }, /"cooldown" can't be turned off for one package/],
     [{ allow: { 'npm:x': ['malware'] } }, /These can: age, popularity, install-scripts, name-similarity, deprecation/],

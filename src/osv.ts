@@ -15,7 +15,7 @@ import { USER_AGENT } from './version.js';
 import type { Ecosystem, Finding, LookupContext, PackageFacts, Policy } from './types.js';
 
 export const OSV_API = 'https://api.osv.dev/v1';
-const OSV_ECOSYSTEM: Record<Ecosystem, string> = { npm: 'npm', pypi: 'PyPI', crates: 'crates.io', maven: 'Maven', rubygems: 'RubyGems' };
+const OSV_ECOSYSTEM: Record<Ecosystem, string> = { npm: 'npm', pypi: 'PyPI', crates: 'crates.io', maven: 'Maven', rubygems: 'RubyGems', go: 'Go' };
 const HOUR = 3_600_000;
 const IDS_TTL_MS = 6 * HOUR;
 const DETAILS_TTL_MS = 24 * HOUR;

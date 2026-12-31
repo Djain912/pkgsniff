@@ -6,9 +6,10 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { goPrivateMatch, goPrivatePatterns } from '../private-names.js';
 import { parseToml, tableAt, type TomlTable, type TomlValue } from '../toml.js';
 
-export type LockEcosystem = 'npm' | 'pypi' | 'crates' | 'rubygems';
+export type LockEcosystem = 'npm' | 'pypi' | 'crates' | 'rubygems' | 'go';
 export interface LockedPackage {
   ecosystem: LockEcosystem;
   name: string;
@@ -33,6 +34,7 @@ export const LOCKFILE_NAMES: readonly string[] = [
   'Cargo.lock',
   'Gemfile.lock',
   'gems.locked',
+  'go.sum',
 ];
 
 /** requirements.txt, requirements-dev.txt, requirements_test.txt, ... */
@@ -70,6 +72,7 @@ const FORMATS: Record<string, { ecosystem: LockEcosystem; read: Reader }> = {
   'Cargo.lock': { ecosystem: 'crates', read: readCargoLock },
   'Gemfile.lock': { ecosystem: 'rubygems', read: readGemfileLock },
   'gems.locked': { ecosystem: 'rubygems', read: readGemfileLock },
+  'go.sum': { ecosystem: 'go', read: readGoSum },
 };
 
 const baseName = (fileName: string): string => fileName.split(/[\\/]/).pop() ?? fileName;
@@ -761,6 +764,22 @@ function readGemfileLock(text: string): Found {
     const version = spec[2]!.replace(/-.*$/, '');
     if (section === 'GEM' && remotes > 0 && allRubygems) out.pins.push([spec[1]!, version]);
     else out.skipped.add(`${spec[1]}\0${version}`);
+  }
+  return out;
+}
+
+/**
+ * go.sum: "<module> <version> h1:..." for each module whose code the build downloads ("<module> <version>/go.mod h1:..."
+ * lines only hash a go.mod Go read to pick versions). GOPRIVATE modules aren't on the public proxy, and their names stay here.
+ */
+function readGoSum(text: string): Found {
+  const out = emptyFound();
+  const patterns = goPrivatePatterns();
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^(\S+) (v[^\s/]+) h1:/.exec(line);
+    if (!m) continue;
+    if (goPrivateMatch(m[1]!, patterns)) out.skipped.add(`${m[1]}\0${m[2]}`);
+    else out.pins.push([m[1]!, m[2]!]);
   }
   return out;
 }

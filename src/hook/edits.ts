@@ -172,7 +172,7 @@ function manifestAdded<T>(event: EditEvent, read: (file: string) => string, adde
 export const dependenciesAdded = (event: EditEvent, read: (file: string) => string): ManifestDependency[] =>
   manifestAdded(event, read, addedDependencies);
 
-const CHECK_CLIENT: Record<ManifestDependency['ecosystem'], Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', rubygems: 'gem' };
+const CHECK_CLIENT: Record<ManifestDependency['ecosystem'], Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', rubygems: 'gem', go: 'go' };
 
 export interface ManifestHookDeps {
   read(file: string): string;
@@ -406,7 +406,7 @@ function changedLines(before: string, after: string): string[] {
 
 /** Package-manager settings that change where packages come from, or let someone in between read or change them. */
 const SENSITIVE_PM_SETTING =
-  /registry|index|replace-with|find-links|source|mirror|cafile|strict-ssl|_authToken|trusted-host|proxy|extra-index|allow-insecure|(?:^|\s)-s(?:\s|=|$)/i;
+  /registry|index|replace-with|find-links|source|mirror|cafile|strict-ssl|_authToken|trusted-host|proxy|extra-index|insecure|private|sumdb|sumcheck|(?:^|\s)-s(?:\s|=|$)/i;
 
 /** Blocks edits to pkgsniff's settings, and to the registry or index npm and pip install from. */
 function decideSettingsEdit(event: EditEvent, file: string, read: (file: string) => string): HookOutcome {

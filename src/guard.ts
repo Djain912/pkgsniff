@@ -2,7 +2,7 @@ import { combineVerdicts, evaluate, isYoung, verdictOf, wantsExtendedNames } fro
 import { versionKey } from './adapters/pep440.js';
 import { importNameHint } from './import-names.js';
 import { osvFindings, osvWanted, startOsv, type OsvResult } from './osv.js';
-import { matchesNamePattern, privateScopeOf } from './private-names.js';
+import { goPrivateMatch, matchesNamePattern, privateScopeOf } from './private-names.js';
 import {
   RegistryError,
   type AllowRule,
@@ -52,7 +52,9 @@ const comparable = (ecosystem: Ecosystem, name: string): string =>
 /** Names kept on a private registry: never sent to OSV.dev. */
 const isPrivate = (ecosystem: Ecosystem, name: string, ctx: LookupContext): boolean =>
   ctx.policy.checks.has('private-names') &&
-  ((ecosystem === 'npm' && privateScopeOf(name, ctx.privateScopes) !== undefined) || matchesNamePattern(ecosystem, name, ctx.policy.privateNames));
+  ((ecosystem === 'npm' && privateScopeOf(name, ctx.privateScopes) !== undefined) ||
+    (ecosystem === 'go' && goPrivateMatch(name, ctx.privateScopes) !== undefined) ||
+    matchesNamePattern(ecosystem, name, ctx.policy.privateNames));
 
 /** The public registry whose JSON API has dependency metadata, per ecosystem that reads it there. */
 const DEPENDENCY_API_REGISTRY: Partial<Record<Ecosystem, string>> = {
@@ -78,10 +80,12 @@ async function privateReport(
 ): Promise<PackageReport | undefined> {
   if (!ctx.policy.checks.has('private-names')) return undefined;
   const scope = adapter.ecosystem === 'npm' ? privateScopeOf(request.name, ctx.privateScopes) : undefined;
-  if (scope) {
+  const goPrivate = adapter.ecosystem === 'go' ? goPrivateMatch(request.name, ctx.privateScopes) : undefined;
+  if (scope || goPrivate) {
+    const message = scope ? `Comes from your private registry (${scope}, set in .npmrc); not checked.` : `A private module (${goPrivate}); not checked.`;
     return {
       request,
-      findings: [{ check: 'private-names', severity: 'info', message: `Comes from your private registry (${scope}, set in .npmrc); not checked.` }],
+      findings: [{ check: 'private-names', severity: 'info', message }],
       verdict: 'pass',
       installSpec: request.raw,
     };

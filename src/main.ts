@@ -33,7 +33,7 @@ function chooseClient(named: Client | undefined, cwd: string): Client {
   if (projects.length === 0) {
     throw new UsageError(
       'Could not tell which package manager this project uses (no package.json, pyproject.toml, requirements.txt, ' +
-        `Cargo.toml, Gemfile, pom.xml or build.gradle found). Name it instead: ${usage('npm')}, ${usage('pip')}, ${usage('cargo')}, ${usage('gem')} or ${usage('maven')}`,
+        `Cargo.toml, Gemfile, go.mod, pom.xml or build.gradle found). Name it instead: ${usage('npm')}, ${usage('pip')}, ${usage('cargo')}, ${usage('gem')}, ${usage('go')} or ${usage('maven')}`,
     );
   }
   if (projects.length > 1) {

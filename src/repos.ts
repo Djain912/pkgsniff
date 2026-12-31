@@ -75,6 +75,12 @@ async function lookupRepo(ref: RepoRef, ctx: LookupContext, env: NodeJS.ProcessE
   return entry;
 }
 
+/** When GitHub says the repository was created; undefined when it is missing, or GitHub can't be asked. */
+export async function repoCreatedAt(ref: RepoRef, ctx: LookupContext, env: NodeJS.ProcessEnv = process.env): Promise<Date | undefined> {
+  const entry = await lookupRepo(ref, ctx, env);
+  return typeof entry === 'object' && entry.status === 'found' ? new Date(entry.doc.createdAt) : undefined;
+}
+
 /** Whether the user's config allows a check for this repository ("github:acme/*": ["age"]). */
 function allowed(ref: RepoRef, ctx: LookupContext, check: CheckId): boolean {
   const full = `${ref.owner}/${ref.repo}`.toLowerCase();

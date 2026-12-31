@@ -167,7 +167,7 @@ describe('pkgsniff mcp tools', () => {
   });
 
   it('tells the model what is wrong with its arguments', async () => {
-    expect((await call('check_packages', { ecosystem: 'go', packages: ['golang.org/x/net'] })).result).toMatchObject({ isError: true });
+    expect((await call('check_packages', { ecosystem: 'nuget', packages: ['Newtonsoft.Json'] })).result).toMatchObject({ isError: true });
     expect((await call('check_packages', { ecosystem: 'npm', packages: [] })).result.content[0].text).toMatch(/at least one/);
     expect((await call('check_packages', { ecosystem: 'npm', packages: ['zod'], projectDir: path.join(tmpdir(), 'no-such-folder-x') })).result.content[0].text).toMatch(
       /is not a folder/,

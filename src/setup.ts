@@ -7,7 +7,7 @@ import { defaultCacheDir, FileCache } from './cache.js';
 import { DEFAULT_POLICY } from './checks.js';
 import { loadConfig, type ConfigInputs, type LoadedConfig } from './config.js';
 import { httpGet } from './http.js';
-import { privateScopesFor } from './private-names.js';
+import { goPrivatePatterns, privateScopesFor } from './private-names.js';
 import { ecosystemOf, type Client, type Ecosystem, type EcosystemAdapter, type LookupContext, type Policy } from './types.js';
 
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -18,6 +18,7 @@ export async function adapterFor(client: Client, cwd: string, passthrough: strin
   const ecosystem = ecosystemOf(client);
   if (ecosystem === 'npm') return (await import('./adapters/npm.js')).npmAdapter;
   if (ecosystem === 'maven') return (await import('./adapters/maven.js')).createMavenAdapter(cwd);
+  if (ecosystem === 'go') return (await import('./adapters/go.js')).goAdapter;
   if (ecosystem === 'rubygems') {
     const [{ createRubygemsAdapter }, { installedRuby }] = await Promise.all([import('./adapters/rubygems.js'), import('./ruby.js')]);
     let ruby: Promise<string | undefined> | undefined;
@@ -119,5 +120,6 @@ export function lookupContext(
     cache: opts.noCache ? undefined : new FileCache(defaultCacheDir()),
   };
   if (ecosystem === 'npm' && policy.checks.has('private-names')) ctx.privateScopes = privateScopesFor(opts.cwd);
+  if (ecosystem === 'go' && policy.checks.has('private-names')) ctx.privateScopes = goPrivatePatterns();
   return ctx;
 }

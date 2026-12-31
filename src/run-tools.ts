@@ -10,7 +10,7 @@ import { UsageError, type Client, type Command } from './types.js';
 
 export interface RunPlan {
   /** Adapter to check with. */
-  client: Extract<Client, 'npm' | 'pip'>;
+  client: Extract<Client, 'npm' | 'pip' | 'go'>;
   /** Package specs to check, in order. */
   specs: string[];
   /** The command to run, given the exact spec checked for each package (same order), and anything to tell the user about it. */
@@ -555,7 +555,28 @@ function planPython(tool: RunTool, args: string[]): RunPlan {
 }
 
 /** What to check and how to run it, from the arguments after the tool's name. */
+/**
+ * go run [build flags] pkg@version [args]: the program's own arguments follow the package. Without a version
+ * it runs a package of this module, or one go.mod already requires, at the version there.
+ */
+function planGoRun(args: string[]): RunPlan {
+  let i = 0;
+  for (; i < args.length && args[i]!.startsWith('-'); i++) {
+    if (!args[i]!.includes('=') && VALUE_FLAGS.go.has(args[i]!) && ++i >= args.length) throw new UsageError(`${args[i - 1]} needs a value.`);
+  }
+  const target = args[i];
+  if (target === undefined) throw new UsageError('Name the package to run, e.g. "pkgsniff go run golang.org/x/tools/cmd/stringer@latest".');
+  const flags = args.slice(0, i);
+  const rest = args.slice(i + 1);
+  const run = (spec: string): Command => ({ command: 'go', args: ['run', ...flags, spec, ...rest] });
+  // A variable, xargs' input (the hook's "xargs-input") or -modfile can hide where the package comes from.
+  const local = !target.includes('@') && !/[$%`{]|xargs-input/.test(target) && !flags.some((f) => /^--?modfile(?:=|$)/.test(f));
+  if (local) return { client: 'go', specs: [], build: () => run(target), local: { command: run(target), bin: target } };
+  return { client: 'go', specs: [target], build: ([pinned]) => run(pinned!) };
+}
+
 export function planRun(tool: RunTool, args: string[], cwd: string, deps: RunDeps = {}): RunPlan {
+  if (tool === 'go-run') return planGoRun(args);
   if (CREATE_TOOLS.has(tool)) return planCreate(tool, args, cwd, deps);
   return NPM_TOOLS.has(tool) ? planNpm(tool, args, cwd) : planPython(tool, args);
 }

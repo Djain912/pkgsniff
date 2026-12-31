@@ -77,7 +77,7 @@ export function suggestName(name: string, popular: ReadonlySet<string>, long = f
 /** How a name imitates a popular one. `strong`: a near-copy, blocked unless the package is well used. */
 export interface Lookalike {
   target: string;
-  how: 'typo' | 'same-letters' | 'look-alike' | 'reordered' | 'added-word' | 'scope';
+  how: 'typo' | 'same-letters' | 'look-alike' | 'reordered' | 'added-word' | 'scope' | 'host';
   /** For added-word: what was added ("-utils", "py-"). */
   extra?: string;
   strong: boolean;
@@ -233,4 +233,55 @@ export function suggestMavenName(coordinate: string, popular: ReadonlySet<string
   const artifact = artifactOf(coordinate);
   for (const c of popular) if (artifactOf(c) === artifact && c !== coordinate) return c;
   return suggestName(coordinate, popular);
+}
+
+/** A Go module path without its major-version suffix: github.com/jackc/pgx/v5 is github.com/jackc/pgx. */
+export const goModuleBase = (path: string): string => path.replace(/\/v\d+$/, '');
+
+/** Hosts where anyone can create an owner: their module paths are host/owner/repo, and only there can someone else copy one. */
+export const SHARED_GO_HOSTS: ReadonlySet<string> = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org', 'gitee.com']);
+
+/** Owners or repository names that read alike: the same but for capitals and separators, or a typo apart (long names only). */
+function nearPart(a: string, b: string): 'same-letters' | 'typo' | undefined {
+  if (squash(a) === squash(b)) return 'same-letters';
+  const limit = CURATED_LIMIT(Math.min(a.length, b.length));
+  return limit > 0 && editDistance(a.toLowerCase(), b.toLowerCase(), limit) <= limit ? 'typo' : undefined;
+}
+
+/**
+ * The popular Go module `path` seems to imitate. Only under another owner, since no one else can publish
+ * under the real one: the same repository under a lookalike owner (github.com/boltdb-go/bolt), a lookalike
+ * repository under one, the path in other capitals, or the same owner and repository on another shared
+ * host. Every major version of a popular module is that module.
+ */
+export function findGoLookalike(path: string, popular: ReadonlySet<string>): Lookalike | undefined {
+  const base = goModuleBase(path);
+  if (popular.has(base)) return undefined;
+  const [host = '', owner = '', repo = '', ...sub] = base.split('/');
+  if (!SHARED_GO_HOSTS.has(host) || repo === '') return undefined;
+  for (const target of popular) {
+    const [h = '', o = '', r = '', ...s] = target.split('/');
+    if (!SHARED_GO_HOSTS.has(h) || s.join('/').toLowerCase() !== sub.join('/').toLowerCase()) continue;
+    const sameOwner = o.toLowerCase() === owner.toLowerCase();
+    const sameRepo = r.toLowerCase() === repo.toLowerCase();
+    if (sameOwner && sameRepo) return { target, how: h === host ? 'same-letters' : 'host', strong: true };
+    if (h !== host || sameOwner || !(sameRepo || nearPart(repo, r))) continue;
+    const near = nearPart(owner, o);
+    if (near) return { target, how: near, strong: true };
+    const at = owner.toLowerCase().indexOf(o.toLowerCase());
+    if (o.length >= 4 && at !== -1) return { target, how: 'added-word', extra: owner.slice(0, at) + owner.slice(at + o.length), strong: true };
+  }
+  return undefined;
+}
+
+/** "Did you mean" for a Go module that doesn't exist: a lookalike, or a popular module of the same name (github.com/gin/gin: github.com/gin-gonic/gin). */
+export function suggestGoName(path: string, popular: ReadonlySet<string>): string | undefined {
+  const parts = goModuleBase(path).split('/');
+  // The path as given, then its likely module on a shared host (github.com/gin/gin/binding: github.com/gin/gin).
+  for (const guess of [parts.join('/'), parts.slice(0, 3).join('/')]) {
+    const name = guess.slice(guess.lastIndexOf('/') + 1).toLowerCase();
+    const hit = findGoLookalike(guess, popular)?.target ?? [...popular].find((p) => p !== guess && p.slice(p.lastIndexOf('/') + 1).toLowerCase() === name);
+    if (hit) return hit;
+  }
+  return suggestName(parts.join('/'), popular);
 }

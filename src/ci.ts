@@ -92,7 +92,7 @@ interface Io {
   color: boolean;
 }
 
-const CLIENT: Record<Ecosystem, Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', maven: 'maven', rubygems: 'gem' };
+const CLIENT: Record<Ecosystem, Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', maven: 'maven', rubygems: 'gem', go: 'go' };
 const lf = (s: string) => s.replace(/\r\n/g, '\n');
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -190,6 +190,7 @@ const EXACT: Record<LockedPackage['ecosystem'], (p: LockedPackage) => string> = 
   pypi: (p) => `${p.name}==${p.version.replace(/\+.*$/, '')}`,
   crates: (p) => `${p.name}@=${p.version}`,
   rubygems: (p) => `${p.name}:${p.version}`,
+  go: (p) => `${p.name}@${p.version}`,
 };
 
 /** The line of a package's entry in a lockfile, found with one scan per name rather than one per line (lineOf). */

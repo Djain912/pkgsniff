@@ -1,7 +1,7 @@
 import type { MetadataCache } from './cache.js';
 import type { HttpGet, HttpPost } from './http.js';
 
-export type Ecosystem = 'npm' | 'pypi' | 'crates' | 'maven' | 'rubygems';
+export type Ecosystem = 'npm' | 'pypi' | 'crates' | 'maven' | 'rubygems' | 'go';
 
 export interface ClientInfo {
   ecosystem: Ecosystem;
@@ -33,6 +33,10 @@ export const CLIENTS = {
   gradle: { ecosystem: 'maven', display: 'gradle', addVerb: 'add', restore: 'gradle build' },
   gem: { ecosystem: 'rubygems', display: 'gem', addVerb: 'install', restore: 'bundle install' },
   bundle: { ecosystem: 'rubygems', display: 'bundle', addVerb: 'add', restore: 'bundle install' },
+  /** go get: a dependency of the module in this folder. */
+  go: { ecosystem: 'go', display: 'go', addVerb: 'get', restore: 'go mod download' },
+  /** go install pkg@version: a command, built and installed for the user. */
+  'go-install': { ecosystem: 'go', display: 'go', addVerb: 'install', restore: 'go mod download' },
 } as const satisfies Record<string, ClientInfo>;
 
 export type Client = keyof typeof CLIENTS;
@@ -89,7 +93,7 @@ export const DEFAULT_THRESHOLDS: Readonly<Record<Threshold, number>> = {
   establishedDownloads: 10_000,
   lookalikeTrustedDownloads: 100_000,
 };
-export const ECOSYSTEMS: readonly Ecosystem[] = ['npm', 'pypi', 'crates', 'maven', 'rubygems'];
+export const ECOSYSTEMS: readonly Ecosystem[] = ['npm', 'pypi', 'crates', 'maven', 'rubygems', 'go'];
 
 /** Checks turned off for one package ("npm:left-pad": ["age"] in a config file). */
 export interface AllowRule {
@@ -116,6 +120,7 @@ export interface PackageRequest {
   /**
    * npm: exact version, semver range or dist-tag ("latest" when none was given). PyPI: specifiers ("" for any).
    * crates.io: a Cargo version requirement ("" for any). RubyGems: a requirement such as "~> 8.1" ("" for any).
+   * Go: a version query such as v1.6.0, v1, <v2 or a commit ("" for latest).
    */
   range: string;
   /** PyPI extras, e.g. ["socks"] for requests[socks]. */
@@ -252,7 +257,10 @@ export interface LookupContext {
   timeoutMs: number;
   /** POST requests (OSV.dev); defaults to httpPost. A mock in tests. */
   post?: HttpPost;
-  /** npm scopes that .npmrc sends to a private registry: those packages don't come from the public one. */
+  /**
+   * Packages that don't come from the public registry, and who says so: npm scopes that .npmrc sends to a private
+   * registry (scope -> registry host), and the Go module patterns of GOPRIVATE (pattern -> variable).
+   */
   privateScopes?: ReadonlyMap<string, string>;
   /** Set while checking a package's dependencies, so their own dependencies aren't checked in turn. */
   nested?: boolean;

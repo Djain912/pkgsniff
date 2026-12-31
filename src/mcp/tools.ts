@@ -9,14 +9,14 @@ import type { AuditJson } from '../audit/audit.js';
 import { UsageError, type Client, type Ecosystem } from '../types.js';
 import { McpServer, type Tool, type ToolResult } from './server.js';
 
-const CLIENT_FOR: Record<Ecosystem, Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', maven: 'maven', rubygems: 'gem' };
+const CLIENT_FOR: Record<Ecosystem, Client> = { npm: 'npm', pypi: 'pip', crates: 'cargo', maven: 'maven', rubygems: 'gem', go: 'go' };
 const ECOSYSTEMS = Object.keys(CLIENT_FOR) as Ecosystem[];
 const MAX_PACKAGES = 100;
 
 export const INSTRUCTIONS =
   'pkgsniff checks packages before they are installed: AI agents often ask for packages that do not exist, and ' +
   'attackers register those names. Before you add a dependency (with a package manager or by editing package.json, ' +
-  'pyproject.toml, requirements files, Cargo.toml, the Gemfile, pom.xml or build.gradle) or run a package with npx, uvx or pipx, ' +
+  'pyproject.toml, requirements files, Cargo.toml, the Gemfile, go.mod, pom.xml or build.gradle) or run a package with npx, uvx or pipx, ' +
   'call check_packages. If a package is blocked, do not install it another way: pick a well-known alternative you are ' +
   'sure exists, or ask the user. Install exactly the version pkgsniff checked.';
 
@@ -49,7 +49,7 @@ const checkPackagesTool: Tool = {
   title: 'Check packages before installing them',
   description:
     'Check packages before you install, add or run them: npm (also for pnpm, yarn and bun), PyPI (pip, uv, poetry), ' +
-    'crates.io (cargo), Maven Central (Maven, Gradle) and rubygems.org (gem, bundle). For each package pkgsniff looks up whether it exists (agents ' +
+    'crates.io (cargo), Maven Central (Maven, Gradle), rubygems.org (gem, bundle) and Go modules (go get, go install, go run). For each package pkgsniff looks up whether it exists (agents ' +
     'often make up names), how old it is, its downloads, code that runs at install time, names that imitate a popular ' +
     'package, known malware on OSV.dev and signs of a hijacked release. Returns pass or block for each package (warnings block: an agent is choosing) and ' +
     'the exact version it checked. Nothing is installed. Call it before adding any dependency.',
@@ -59,7 +59,7 @@ const checkPackagesTool: Tool = {
       ecosystem: {
         type: 'string',
         enum: ECOSYSTEMS,
-        description: 'npm (npm, pnpm, yarn, bun), pypi (pip, uv, poetry, pipenv), crates (cargo), maven (Maven, Gradle) or rubygems (gem, bundle).',
+        description: 'npm (npm, pnpm, yarn, bun), pypi (pip, uv, poetry, pipenv), crates (cargo), maven (Maven, Gradle), rubygems (gem, bundle) or go (Go modules).',
       },
       packages: {
         type: 'array',
@@ -68,7 +68,7 @@ const checkPackagesTool: Tool = {
         maxItems: MAX_PACKAGES,
         description:
           'Packages as you would install them, with an optional version: "zod", "zod@^3", "@scope/name@1.2.3", ' +
-          '"requests==2.32.3", "serde@1", "com.google.guava:guava:33.0.0-jre", "rails:8.1.4".',
+          '"requests==2.32.3", "serde@1", "com.google.guava:guava:33.0.0-jre", "rails:8.1.4", "github.com/google/uuid@v1.6.0".',
       },
       projectDir: PROJECT_DIR,
     },

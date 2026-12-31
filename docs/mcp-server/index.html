@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MCP server for package checks: check npm, PyPI, crates, Maven and RubyGems before install</title>
-  <meta name="description" content="Run pkgsniff as an MCP server so Cursor, VS Code, Windsurf, Claude Desktop and Codex can check npm, PyPI, crates.io, Maven and RubyGems packages before installing. Tools: check_packages, audit_lockfiles and list_checks.">
+  <title>MCP server for package checks: check npm, PyPI, crates, Maven, RubyGems and Go before install</title>
+  <meta name="description" content="Run pkgsniff as an MCP server so Cursor, VS Code, Windsurf, Claude Desktop and Codex can check npm, PyPI, crates.io, Maven, RubyGems and Go packages before installing. Tools: check_packages, audit_lockfiles and list_checks.">
   <meta name="keywords" content="MCP server package check, check npm package MCP, Cursor MCP server security, Claude Desktop MCP pkgsniff, slopsquatting MCP, check_packages tool, Model Context Protocol security">
   <meta name="author" content="Djain912">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
@@ -14,7 +14,7 @@
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://djain912.github.io/pkgsniff/mcp-server/">
   <meta property="og:title" content="MCP server for package checks: check packages before your agent installs">
-  <meta property="og:description" content="pkgsniff mcp gives Cursor, VS Code, Windsurf, Claude Desktop, Codex and other MCP clients a check_packages tool that checks npm, PyPI, crates.io, Maven and RubyGems packages before installing.">
+  <meta property="og:description" content="pkgsniff mcp gives Cursor, VS Code, Windsurf, Claude Desktop, Codex and other MCP clients a check_packages tool that checks npm, PyPI, crates.io, Maven, RubyGems and Go packages before installing.">
   <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -39,7 +39,7 @@
         "@type": "TechArticle",
         "@id": "https://djain912.github.io/pkgsniff/mcp-server/#article",
         "headline": "MCP server for package checks: check packages before your agent installs",
-        "description": "Run pkgsniff as an MCP server so Cursor, VS Code, Windsurf, Claude Desktop and Codex can check npm, PyPI, crates.io, Maven and RubyGems packages before installing. Tools: check_packages, audit_lockfiles and list_checks.",
+        "description": "Run pkgsniff as an MCP server so Cursor, VS Code, Windsurf, Claude Desktop and Codex can check npm, PyPI, crates.io, Maven, RubyGems and Go packages before installing. Tools: check_packages, audit_lockfiles and list_checks.",
         "url": "https://djain912.github.io/pkgsniff/mcp-server/",
         "mainEntityOfPage": "https://djain912.github.io/pkgsniff/mcp-server/",
         "datePublished": "2026-12-21",
@@ -86,7 +86,7 @@
           {
             "@type": "Question",
             "name": "Is there an MCP server that checks npm and PyPI packages before an AI agent installs them?",
-            "acceptedAnswer": { "@type": "Answer", "text": "Yes. pkgsniff mcp is a free, open-source MCP server with a check_packages tool. It checks npm, PyPI, crates.io, Maven and RubyGems packages against the registry, the OpenSSF malicious-packages list on OSV.dev and 21 rules, and returns a pass or block verdict per package without installing anything. Warnings block too, since an agent is asking." }
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. pkgsniff mcp is a free, open-source MCP server with a check_packages tool. It checks npm, PyPI, crates.io, Maven, RubyGems and Go packages against the registry, the OpenSSF malicious-packages list on OSV.dev and 21 rules, and returns a pass or block verdict per package without installing anything. Warnings block too, since an agent is asking." }
           },
           {
             "@type": "Question",
@@ -151,7 +151,7 @@
       <article>
         <p class="kicker">MCP server</p>
         <h1>Let your agent <em>check packages</em> through MCP</h1>
-        <p class="lead"><code>pkgsniff mcp</code> is a Model Context Protocol server. It gives Cursor, VS Code, Windsurf, Claude Desktop, Codex and any other MCP client a <code>check_packages</code> tool, so the agent can ask whether an npm, PyPI, crates.io, Maven or RubyGems package is safe <em>before</em> it installs it. No account, no key, no telemetry.</p>
+        <p class="lead"><code>pkgsniff mcp</code> is a Model Context Protocol server. It gives Cursor, VS Code, Windsurf, Claude Desktop, Codex and any other MCP client a <code>check_packages</code> tool, so the agent can ask whether an npm, PyPI, crates.io, Maven, RubyGems or Go package is safe <em>before</em> it installs it. No account, no key, no telemetry.</p>
 
         <div class="card answer">
           <p class="label">Setup</p>
@@ -175,7 +175,7 @@
         <table>
           <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
           <tbody>
-            <tr><td><code>check_packages</code></td><td>Checks npm, PyPI, crates.io, Maven or RubyGems packages without installing them: a verdict per package, the reasons, and the exact version checked. For a misspelled name it suggests the package you probably meant.</td></tr>
+            <tr><td><code>check_packages</code></td><td>Checks npm, PyPI, crates.io, Maven, RubyGems or Go packages without installing them: a verdict per package, the reasons, and the exact version checked. For a misspelled name it suggests the package you probably meant.</td></tr>
             <tr><td><code>audit_lockfiles</code></td><td>Looks up every public-registry package the project's lockfiles pin in OSV.dev's known-malware list. Private, git, file, URL and source-less entries are skipped and counted.</td></tr>
             <tr><td><code>list_checks</code></td><td>Shows which checks are on for the project, and where each setting comes from.</td></tr>
           </tbody>
@@ -212,7 +212,7 @@ Checked with pkgsniff 0.4.1. Nothing was installed.</pre>
 
       <h2 id="faq">Questions</h2>
       <h3>Is there an MCP server that checks npm and PyPI packages before an AI agent installs them?</h3>
-      <p>Yes. <code>pkgsniff mcp</code> is a free, open-source MCP server with a <code>check_packages</code> tool. It checks npm, PyPI, crates.io, Maven and RubyGems packages against the registry, the OpenSSF malicious-packages list on OSV.dev and 21 rules, and returns a pass or block verdict per package without installing anything. Warnings block too, since an agent is asking.</p>
+      <p>Yes. <code>pkgsniff mcp</code> is a free, open-source MCP server with a <code>check_packages</code> tool. It checks npm, PyPI, crates.io, Maven, RubyGems and Go packages against the registry, the OpenSSF malicious-packages list on OSV.dev and 21 rules, and returns a pass or block verdict per package without installing anything. Warnings block too, since an agent is asking.</p>
       <h3>Which MCP clients does pkgsniff work with?</h3>
       <p>Any MCP client that starts a stdio server: Cursor, VS Code, Windsurf, Claude Desktop, Codex and the Claude Code plugin. <code>pkgsniff mcp</code> speaks the current protocol version (2026-07-28) and older ones (2024-11-05 to 2025-11-25).</p>
       <h3>Does the MCP server force the agent to check packages?</h3>

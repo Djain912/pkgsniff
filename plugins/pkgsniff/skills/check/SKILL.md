@@ -1,6 +1,6 @@
 ---
 name: check
-description: Check npm, PyPI, crates.io, Maven or RubyGems packages with pkgsniff before installing, adding or running them, and install exactly the version checked. Use whenever you add a dependency, run a package with npx, uvx or pipx, scaffold a project with npm create, or the user asks whether a package is safe or real.
+description: Check npm, PyPI, crates.io, Maven, RubyGems or Go packages with pkgsniff before installing, adding or running them, and install exactly the version checked. Use whenever you add a dependency, run a package with npx, uvx, pipx or go run, scaffold a project with npm create, or the user asks whether a package is safe or real.
 argument-hint: "[package...]"
 ---
 
@@ -16,14 +16,16 @@ Put `pkgsniff` in front of the command you were going to run. It checks the pack
 pkgsniff npm install zod            # also pnpm add, yarn add, bun add
 pkgsniff pip install requests       # also uv add, uv pip install, poetry add, pipenv install
 pkgsniff cargo add serde
+pkgsniff gem install rails           # also bundle add
+pkgsniff go get github.com/google/uuid   # also go install <pkg>@<version>, go run <pkg>@<version>
 pkgsniff npx create-vite my-app     # one-off tools: npx, pnpm dlx, yarn dlx, bunx, uvx, pipx run
 pkgsniff npm create vite my-app     # starters: npm create, pnpm create, yarn create, bun create
 pkgsniff maven add com.google.guava:guava   # prints the <dependency> to add to pom.xml
 ```
 
-To check without installing: `pkgsniff npm check <package>` (or `pip check`, `cargo check`, `maven check`), or the `check_packages` tool from the pkgsniff MCP server.
+To check without installing: `pkgsniff npm check <package>` (or `pip check`, `cargo check`, `gem check`, `go check`, `maven check`), or the `check_packages` tool from the pkgsniff MCP server.
 
-The plugin's hook blocks installs that skip pkgsniff and checks the dependencies an edit adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, Gemfile, pom.xml or build.gradle. When it blocks a command, run the pkgsniff command it suggests instead.
+The plugin's hook blocks installs that skip pkgsniff and checks the dependencies an edit adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, Gemfile, go.mod, pom.xml or build.gradle. When it blocks a command, run the pkgsniff command it suggests instead.
 
 ## Reading the result
 
@@ -36,4 +38,4 @@ Never turn checks off (`pkgsniff checks disable`, `--disable`, `--relaxed`) to g
 
 ## When invoked with packages
 
-If the user ran this skill with package names ($ARGUMENTS), check them without installing: work out the ecosystem from the project (package.json: npm; pyproject.toml or requirements: pip; Cargo.toml: cargo; pom.xml or build.gradle: maven), run `pkgsniff <client> check $ARGUMENTS`, and report each verdict with the reasons pkgsniff gives.
+If the user ran this skill with package names ($ARGUMENTS), check them without installing: work out the ecosystem from the project (package.json: npm; pyproject.toml or requirements: pip; Cargo.toml: cargo; Gemfile: gem; go.mod: go; pom.xml or build.gradle: maven), run `pkgsniff <client> check $ARGUMENTS`, and report each verdict with the reasons pkgsniff gives.

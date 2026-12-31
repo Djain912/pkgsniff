@@ -222,6 +222,9 @@ function commandTargets(stage: string, exceptGenerated: boolean): string[] {
   const program = programName(words[k] ?? '');
   const args = words.slice(k + 1);
   const positional = args.filter((a) => !a.startsWith('-'));
+  // go mod edit -require=x@v1 or -replace=a=b@v1, go work edit -replace or -use: edits to go.mod and go.work.
+  const goEdit = /^go(?:\d[\w.]*|tip)?$/.test(program) ? args.findIndex((a, i) => a === 'edit' && (args[i - 1] === 'mod' || args[i - 1] === 'work')) : -1;
+  if (goEdit > 0 && args.slice(goEdit + 1).some((a) => /^--?(?:require|replace|use|tool)(?:=|$)/.test(a))) files.push(args[goEdit - 1] === 'work' ? 'go.work' : 'go.mod');
   switch (program) {
     case 'tee':
       files.push(...positional);

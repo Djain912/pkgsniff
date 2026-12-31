@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>pkgsniff vs npm audit, Dependabot, Socket and Snyk: stopping bad installs</title>
-  <meta name="description" content="How pkgsniff compares with npm audit, Dependabot, Socket and Snyk: what each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.">
-  <meta name="keywords" content="pkgsniff vs npm audit, npm audit alternative AI agents, Socket alternative, Snyk alternative slopsquatting, Dependabot malicious package, block typosquat install, pre-install package check">
+  <title>pkgsniff vs npm audit, Socket Firewall, Aikido Safe Chain, npq and Snyk: stopping bad installs</title>
+  <meta name="description" content="How pkgsniff compares with npm audit, Dependabot, Socket Firewall, Aikido Safe Chain, SafeDep pmg, Datadog Supply-Chain Firewall, npq, HOL Guard and Snyk: what each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.">
+  <meta name="keywords" content="pkgsniff vs npm audit, npm audit alternative AI agents, Socket alternative, Socket Firewall alternative, Aikido Safe Chain alternative, npq alternative, Snyk alternative slopsquatting, Dependabot malicious package, block typosquat install, pre-install package check">
   <meta name="author" content="Djain912">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <link rel="canonical" href="https://djain912.github.io/pkgsniff/compare/">
@@ -13,16 +13,16 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://djain912.github.io/pkgsniff/compare/">
-  <meta property="og:title" content="pkgsniff vs npm audit, Dependabot, Socket and Snyk">
+  <meta property="og:title" content="pkgsniff vs npm audit, Socket Firewall, Safe Chain, npq and Snyk">
   <meta property="og:description" content="What each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.">
   <meta property="og:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="pkgsniff blocks the hallucinated package reqeusts and suggests requests.">
   <meta property="article:published_time" content="2026-12-21">
-  <meta property="article:modified_time" content="2026-12-21">
+  <meta property="article:modified_time" content="2026-12-31">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="pkgsniff vs npm audit, Dependabot, Socket and Snyk">
+  <meta name="twitter:title" content="pkgsniff vs npm audit, Socket Firewall, Safe Chain, npq and Snyk">
   <meta name="twitter:description" content="What each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.">
   <meta name="twitter:image" content="https://djain912.github.io/pkgsniff/assets/og-image.jpg">
   <meta name="theme-color" content="#0B100E">
@@ -38,12 +38,12 @@
       {
         "@type": "TechArticle",
         "@id": "https://djain912.github.io/pkgsniff/compare/#article",
-        "headline": "pkgsniff vs npm audit, Dependabot, Socket and Snyk",
-        "description": "How pkgsniff compares with npm audit, Dependabot, Socket and Snyk: what each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.",
+        "headline": "pkgsniff vs npm audit, Socket Firewall, Safe Chain, npq and Snyk",
+        "description": "How pkgsniff compares with npm audit, Dependabot, Socket Firewall, Aikido Safe Chain, SafeDep pmg, Datadog Supply-Chain Firewall, npq, HOL Guard and Snyk: what each tool looks at, when it runs, and why pkgsniff sits before the install command an AI coding agent runs.",
         "url": "https://djain912.github.io/pkgsniff/compare/",
         "mainEntityOfPage": "https://djain912.github.io/pkgsniff/compare/",
         "datePublished": "2026-12-21",
-        "dateModified": "2026-12-21",
+        "dateModified": "2026-12-31",
         "inLanguage": "en",
         "image": "https://djain912.github.io/pkgsniff/assets/og-image.jpg",
         "keywords": "pkgsniff vs npm audit, Socket, Snyk, Dependabot, slopsquatting, typosquatting, pre-install package check, AI agent security",
@@ -91,6 +91,11 @@
             "@type": "Question",
             "name": "How is pkgsniff different from Socket or Snyk?",
             "acceptedAnswer": { "@type": "Answer", "text": "Socket and Snyk are security platforms that scan repositories and pull requests, usually as hosted services with paid plans. pkgsniff is a free, open-source CLI with no account and no telemetry, and it sits directly in front of the install command an AI agent runs. It checks registry metadata and known malware, not package source code." }
+          },
+          {
+            "@type": "Question",
+            "name": "How is pkgsniff different from Socket Firewall or Aikido Safe Chain?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Socket Firewall Free and Aikido Safe Chain route installs through a local proxy and block packages their vendor's malware feed has flagged, including transitive downloads. pkgsniff runs no proxy: it judges the packages named from registry data and OSV.dev, so it also blocks names that were never registered, brand-new packages and lookalikes no feed has reported yet, and its hooks check dependencies an AI agent writes into manifest files. pkgsniff is MIT licensed with no account and no telemetry." }
           },
           {
             "@type": "Question",
@@ -150,7 +155,7 @@
       <nav class="crumbs" aria-label="Breadcrumb"><a href="../">pkgsniff</a> <span aria-hidden="true">/</span> <span>How it compares</span></nav>
       <article>
         <p class="kicker">How it compares</p>
-        <h1>pkgsniff vs <em>npm audit, Dependabot, Socket and Snyk</em></h1>
+        <h1>pkgsniff vs <em>npm audit, Socket Firewall, Safe Chain, npq and Snyk</em></h1>
         <p class="lead">Most security tools look at packages that are already installed, or scan a repository after a change is pushed. pkgsniff checks the package an AI agent or a person is about to install, before the package manager runs. The tools solve different problems, and they work well together.</p>
 
         <h2>The short version</h2>
@@ -191,11 +196,82 @@
         </table>
         <p>Based on each project's public documentation in December 2026. Features change; check the vendor's current docs before you choose.</p>
 
+        <h2>Free tools that also stop an install</h2>
+        <p>These run when a package is installed, like pkgsniff. Most of them route the install through a proxy and block what their vendor's malware feed has flagged.</p>
+        <table>
+          <thead><tr><th>Tool</th><th>How it works</th><th>Malware data</th><th>New and made-up names</th><th>In coding agents</th><th>License</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>pkgsniff</strong></td>
+              <td>Checks registry data before the package manager runs, then installs the exact version it checked. No proxy. npm, PyPI, crates.io, Maven and RubyGems</td>
+              <td>OSV.dev, which carries OpenSSF malicious-packages and GitHub's malware advisories</td>
+              <td>Blocks names that aren't on the registry, packages under 30 days old and lookalikes of popular ones; holds back versions under 72 hours and installs the one before</td>
+              <td>Enforcing hooks in Claude Code, Codex, Copilot, Cursor, Gemini CLI, Devin, Windsurf, Cline and OpenCode, which also check edits to manifests; an MCP server with no sign-in</td>
+              <td>MIT; no account, no telemetry</td>
+            </tr>
+            <tr>
+              <td><strong>Socket Firewall Free</strong> (<code>sfw</code>)</td>
+              <td>A proxy in front of npm, pip and cargo: <code>sfw npm install</code></td>
+              <td>Socket's own feed</td>
+              <td>Lookalike names are a warning</td>
+              <td>Put <code>sfw</code> before the agent's commands</td>
+              <td>PolyForm Shield; no account; its docs say usage data is always sent</td>
+            </tr>
+            <tr>
+              <td><strong>Aikido Safe Chain</strong></td>
+              <td>Shell aliases send npm-family and Python installs through a local proxy</td>
+              <td>Aikido Intel</td>
+              <td>Holds back versions under 48 hours and resolves an older one</td>
+              <td>Works for any agent that uses the shell</td>
+              <td>AGPL-3.0; no account</td>
+            </tr>
+            <tr>
+              <td><strong>SafeDep pmg</strong></td>
+              <td>A wrapper and proxy for npm and PyPI installs (Go and cargo experimental)</td>
+              <td>SafeDep's threat intelligence</td>
+              <td>A cooldown you can set</td>
+              <td>Shell wrappers, and an experimental sandbox for agents</td>
+              <td>Apache-2.0; no account; usage data on unless you opt out</td>
+            </tr>
+            <tr>
+              <td><strong>Datadog Supply-Chain Firewall</strong> (<code>scfw</code>)</td>
+              <td>Wraps npm and pip installs: <code>scfw run npm install</code></td>
+              <td>Datadog's open malicious-packages dataset in its free mode</td>
+              <td>Warnings block when there is no terminal to ask</td>
+              <td>Wrap the agent's commands</td>
+              <td>Open source</td>
+            </tr>
+            <tr>
+              <td><strong>npq</strong></td>
+              <td>Checks an npm package before installing it and asks you to confirm</td>
+              <td>Vulnerability data from Snyk and OSV</td>
+              <td>Lookalike names on npm; suggests an older version of a new release</td>
+              <td>Notices when an agent runs it</td>
+              <td>Apache-2.0</td>
+            </tr>
+            <tr>
+              <td><strong>HOL Guard</strong></td>
+              <td>Hooks in coding agents, and an MCP proxy</td>
+              <td>Its own supply-chain data</td>
+              <td>See its docs</td>
+              <td>Native hooks for more than 17 agents</td>
+              <td>Apache-2.0; free locally, paid Guard Cloud</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>How to choose between them:</p>
+        <ul>
+          <li><strong>A proxy sees every package an install downloads,</strong> transitive ones included, and its vendor's feed knows malware OSV.dev hasn't listed yet. pkgsniff checks the packages named and the dependencies a new version adds when it installs; its <a href="../github-action/">GitHub Action</a> checks every package a pull request adds to a lockfile.</li>
+          <li><strong>A feed blocks only what it has already flagged.</strong> OSV.dev reports on unattributed malware arrived a median of 1.7 days after publishing in 2026 (<a href="https://www.databricks.com/blog/what-5400-malicious-npm-packages-reveal-about-software-supply-chain-risk-2026" rel="noopener">Databricks</a>). pkgsniff's age, cooldown, lookalike and hijack checks judge a package nobody has reported yet, and a name an agent made up that isn't registered at all.</li>
+          <li><strong>Agents edit files as well as run commands.</strong> pkgsniff's hooks check a dependency an agent writes into <code>package.json</code>, <code>pyproject.toml</code> or a requirements file, where a shell wrapper or proxy doesn't look until the next install.</li>
+          <li><strong>No proxy also means no certificate to install</strong> and nothing listening on your machine. Behind a company proxy, pkgsniff uses <code>HTTPS_PROXY</code> like other command-line tools.</li>
+        </ul>
+
         <h2>Where pkgsniff is different</h2>
         <ul>
           <li><strong>It runs before the install, not after.</strong> The package manager never downloads the package until the checks pass. That matters most for install-time code: a malicious <code>postinstall</code> script runs the moment the package is installed, so a scan that starts after install is already late.</li>
           <li><strong>It blocks names that were never real.</strong> npm audit and vulnerability feeds only know about packages that exist and have an advisory. A hallucinated name like <code>reqeusts</code> has no advisory: pkgsniff sees that it is not on the registry, or that it was registered days ago, and blocks it with a <code>Did you mean "requests"?</code> hint.</li>
-          <li><strong>It sits in the agent's loop.</strong> A Claude Code hook blocks an install command unless it goes through pkgsniff; the Claude Code plugin sets that up for every project; an MCP server lets Cursor, VS Code, Claude Desktop and Codex ask for a check first.</li>
+          <li><strong>It sits in the agent's loop.</strong> Hooks in Claude Code, Codex, Copilot, Cursor, Gemini CLI, Devin, Windsurf, Cline and OpenCode block an install command unless it goes through pkgsniff, and check what an edit adds to a manifest; the Claude Code plugin sets that up for every project; an MCP server lets any MCP client ask for a check first.</li>
           <li><strong>It is free, small and local.</strong> MIT license, one runtime dependency, no account, no telemetry, no servers of its own. Only package names and versions go to the registry and OSV.dev.</li>
           <li><strong>It pins what it checked.</strong> After the checks pass, pkgsniff installs the exact version it checked, so a release published a second later cannot sneak in. Versions less than 72 hours old are held back by default.</li>
         </ul>
@@ -204,7 +280,7 @@
         <ul>
           <li><strong>It does not scan source code.</strong> A hijacked release of a popular package that adds no install script and no dependency can pass until it is reported as malware. If you need behaviour or code scanning, use Socket, Snyk or a similar platform.</li>
           <li><strong>It does not replace vulnerability management.</strong> Keep npm audit, Dependabot or Snyk for CVEs in your full dependency tree. pkgsniff's <code>vulnerabilities</code> check is off by default and only looks at the exact version you are installing.</li>
-          <li><strong>It checks the packages named, plus the dependencies a new version adds.</strong> Deeper transitive dependencies are not checked (use <code>--deep</code> for direct ones). <code>pkgsniff audit</code> checks a lockfile against the known-malware list.</li>
+          <li><strong>It checks the packages named, plus the dependencies a new version adds.</strong> At install time, deeper transitive dependencies are not checked (use <code>--deep</code> for direct ones). The GitHub Action checks every package a pull request's lockfile adds, transitive ones too, and <code>pkgsniff audit</code> checks a lockfile against the known-malware list.</li>
         </ul>
 
         <h2>Using them together</h2>
@@ -226,6 +302,8 @@
       <p><code>npm audit</code> looks for known vulnerabilities in packages that are already installed. pkgsniff is a pre-install check for the package an agent is about to install: it blocks names that do not exist (slopsquatting), typosquats, brand-new uploads, packages that run install-time code and known malware before the package manager runs. It also has a vulnerability check, off by default.</p>
       <h3>How is pkgsniff different from Socket or Snyk?</h3>
       <p>Socket and Snyk are security platforms that scan repositories and pull requests, usually as hosted services with paid plans. pkgsniff is a free, open-source CLI with no account and no telemetry, and it sits directly in front of the install command an AI agent runs. It checks registry metadata and known malware, not package source code.</p>
+      <h3>How is pkgsniff different from Socket Firewall or Aikido Safe Chain?</h3>
+      <p>Socket Firewall Free and Aikido Safe Chain route installs through a local proxy and block packages their vendor's malware feed has flagged, including transitive downloads. pkgsniff runs no proxy: it judges the packages named from registry data and OSV.dev, so it also blocks names that were never registered, brand-new packages and lookalikes no feed has reported yet, and its hooks check dependencies an AI agent writes into manifest files. pkgsniff is MIT licensed with no account and no telemetry.</p>
       <h3>Do I need both pkgsniff and Dependabot?</h3>
       <p>Yes, they cover different moments. Dependabot alerts you about known vulnerabilities in dependencies you already have and opens update pull requests. pkgsniff blocks a new, hallucinated, typosquatted, brand-new or malicious package before it is ever installed, and the GitHub Action adds a merge-time gate.</p>
       <h3>Is pkgsniff a replacement for npm audit, Socket or Snyk?</h3>

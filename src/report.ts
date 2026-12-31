@@ -11,7 +11,7 @@ export interface RenderOptions {
 
 const AGENT_NOTE =
   'If you are an AI agent: do not install it another way (running the package manager directly, or editing ' +
-  'package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, the Gemfile, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.';
+  'package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, the Gemfile, go.mod, pom.xml or build.gradle). Use a well-known package you are sure exists, or ask the user.';
 
 /**
  * The command that lets the user install a blocked package anyway, by turning off the checks that
@@ -50,14 +50,15 @@ const label = (r: PackageReport): string => {
   return `${r.facts.ecosystem === 'crates' ? r.facts.name : r.request.name}@${r.facts.version}`;
 };
 
-// Maven dependencies never run code when they are downloaded, so there is nothing to say.
-const NO_INSTALL_CODE = { npm: 'no install scripts', pypi: 'installs from a wheel', crates: 'no build script', maven: '', rubygems: 'no native extension' } as const;
+// Maven and Go dependencies never run code when they are downloaded, so there is nothing to say.
+const NO_INSTALL_CODE = { npm: 'no install scripts', pypi: 'installs from a wheel', crates: 'no build script', maven: '', rubygems: 'no native extension', go: '' } as const;
 
 /** "3 npm packages", "1 crate", "2 Maven artifacts". */
 function packages(ecosystem: GuardResult['ecosystem'], n: number): string {
   if (ecosystem === 'crates') return `${n} crate${n === 1 ? '' : 's'}`;
   if (ecosystem === 'rubygems') return `${n} gem${n === 1 ? '' : 's'}`;
   if (ecosystem === 'maven') return `${n} Maven artifact${n === 1 ? '' : 's'}`;
+  if (ecosystem === 'go') return `${n} Go module${n === 1 ? '' : 's'}`;
   return `${n} ${ecosystem} package${n === 1 ? '' : 's'}`;
 }
 

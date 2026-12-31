@@ -28,6 +28,19 @@ export type HttpGet = (url: string, init: HttpInit) => Promise<HttpResponse>;
 /** A POST with a JSON body (OSV.dev's query API). */
 export type HttpPost = (url: string, body: string, init: HttpInit) => Promise<HttpResponse>;
 
+/**
+ * Behind a company proxy, requests go through HTTPS_PROXY or HTTP_PROXY, minding NO_PROXY: Node
+ * 22.21+ and 24.5+ read them for an agent given proxyEnv (older ones ignore it and connect
+ * directly). With none set, the global agent is used, as before. The options are the global agent's.
+ */
+let proxyAgents: Record<string, http.Agent> | undefined;
+function agentFor(protocol: string): http.Agent | undefined {
+  if (!['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].some((name) => process.env[name])) return undefined;
+  const options = { keepAlive: true, scheduling: 'lifo', timeout: 5000, proxyEnv: process.env } as const;
+  proxyAgents ??= { 'http:': new http.Agent(options), 'https:': new https.Agent(options) };
+  return proxyAgents[protocol];
+}
+
 const MAX_REDIRECTS = 10;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 /** Credentials never follow a redirect to another origin (scheme, host or port). */
@@ -70,7 +83,7 @@ function get(url: URL, init: HttpInit, redirects: number, body?: string): Promis
       headers['content-length'] = String(Buffer.byteLength(body));
     }
     const method = body === undefined ? 'GET' : 'POST';
-    const req = client.request(url, { method, headers, signal }, (res) => {
+    const req = client.request(url, { method, headers, signal, agent: agentFor(url.protocol) }, (res) => {
       const status = res.statusCode ?? 0;
       const location = res.headers.location;
       if (body === undefined && REDIRECTS.has(status) && location) {
