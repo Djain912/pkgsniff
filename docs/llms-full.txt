@@ -13,7 +13,7 @@ This file is the complete reference. A shorter version is at https://djain912.gi
 - Runtime dependencies: one (semver).
 - Registries: npm (registry.npmjs.org), PyPI (pypi.org), crates.io, Maven Central, rubygems.org.
 - Package managers: npm, pnpm, yarn, bun; pip, uv, poetry, pipenv; cargo; Maven, Gradle; gem, bundle.
-- Checks: 21, each switchable; 18 on by default; existence is always on.
+- Checks: 21, each switchable; 19 on by default; existence is always on.
 - Version: 0.4.1 (latest as of 2026-12-30; the live number is at https://registry.npmjs.org/pkgsniff/latest).
 - Install: `npm install -g pkgsniff`
 - npm: https://www.npmjs.com/package/pkgsniff
@@ -85,6 +85,7 @@ pkgsniff install <pkg...>               # package manager detected from the proj
 pkgsniff check <pkg...>
 pkgsniff npx <pkg> [args...]            # check, then run at the checked version
 pkgsniff audit [--strict] [--json]      # lockfile known-malware audit
+pkgsniff mcp check                      # check the MCP servers and hook commands agents on this machine start (project and home configs)
 pkgsniff ci --base origin/main          # CI: check dependencies added since a commit and audit lockfiles
 pkgsniff checks [enable|disable|reset|trust|allow]  # list or change checks
 pkgsniff init [--local-hook]            # write CLAUDE.md, AGENTS.md, Cursor rules and the Claude Code hook
@@ -108,7 +109,7 @@ PASS   six==1.17.0
 Blocked: nothing was installed.
 ```
 
-## The 22 checks
+## The 23 checks
 
 | Check | Default | What it does |
 |---|---|---|
@@ -133,6 +134,7 @@ Blocked: nothing was installed.
 | hook-run-tools | on | The hook sends npx, npm create, pnpm dlx, yarn dlx, bunx, uvx and pipx through pkgsniff. |
 | hook-manifest-edits | on | The hook checks dependencies an edit adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, Gemfile, pom.xml or Gradle files. |
 | hook-extensions | on | The hook checks the package an MCP server, hook command or OpenCode plugin the agent adds would start (it must name an exact version), and blocks GitHub repositories created less than 30 days ago that the agent clones or installs skills, plugins or extensions from. |
+| hook-hidden-text | on | The hook and pkgsniff ci block hidden characters (zero-width, Unicode tags, bidirectional controls) added to CLAUDE.md, AGENTS.md, GEMINI.md, Cursor and Windsurf rules, Copilot instructions and SKILL.md. |
 | hook-updates | off | The hook sends npm update, poetry update, cargo update and similar through pkgsniff. |
 
 Change checks for a project, for every project, or for one command:
@@ -272,7 +274,7 @@ jobs:
       - uses: Djain912/pkgsniff@v0.4.1
 ```
 
-It reads what the pull request adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, Gemfile, pom.xml, Gradle build files and version catalogs, and checks those packages with the project's checks. A blocked package fails the job and is marked on the line that added it; the job summary lists every package and why. People's changes are checked too, not only an agent's.
+It reads what the pull request adds to package.json, pyproject.toml, requirements files, Pipfile, Cargo.toml, Gemfile, pom.xml, Gradle build files and version catalogs, and checks those packages with the project's checks. The package an MCP server, hook command or OpenCode plugin added to an agent's config starts is checked too, and must name an exact version. A blocked package fails the job and is marked on the line that added it; the job summary lists every package and why. People's changes are checked too, not only an agent's.
 
 Inputs: `base` (default: pull request base or commit before a push), `working-directory` (default `.`), `strict` (default false), `audit` (default true), `version` (default the action's version).
 
@@ -358,7 +360,7 @@ Registry answers are cached for 24 hours and revalidated with ETags. Repeat chec
 - MCP server: https://djain912.github.io/pkgsniff/mcp-server/
 - GitHub Action: https://djain912.github.io/pkgsniff/github-action/
 - Check a package before install: https://djain912.github.io/pkgsniff/check-package-before-install/
-- All 22 checks: https://djain912.github.io/pkgsniff/checks/
+- All 23 checks: https://djain912.github.io/pkgsniff/checks/
 - Comparison: https://djain912.github.io/pkgsniff/compare/
 - Short AI summary: https://djain912.github.io/pkgsniff/llms.txt
 - AI agents guide: https://github.com/Djain912/pkgsniff/blob/main/docs/agents.md

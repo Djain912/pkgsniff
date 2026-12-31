@@ -10,7 +10,7 @@ import { loadConfig, updateConfigFile } from '../src/config.js';
 import { NPM_POPULAR } from '../src/data/npm-popular.js';
 import { checkPackages } from '../src/guard.js';
 import { decideClaudeHook } from '../src/hook/claude.js';
-import { decideManifestEdit } from '../src/hook/edits.js';
+import { decideInstructionEdit, decideManifestEdit } from '../src/hook/edits.js';
 import { decideExtensionsCommand } from '../src/hook/extensions.js';
 import { OSV_API } from '../src/osv.js';
 import type { CheckId, Finding, PackageFacts, Policy, ReleaseFacts } from '../src/types.js';
@@ -246,6 +246,11 @@ const CASES: Record<CheckId, { fires: Run; quiet: Run; expected: string }> = {
     fires: onMcpAdd('claude mcp add l -- npx -y lodash'),
     quiet: onMcpAdd('claude mcp add l -- npx -y lodash@4.17.21'),
     expected: 'hook-extensions:block',
+  },
+  'hook-hidden-text': {
+    fires: async (checks) => (decideInstructionEdit({ tool_name: 'Write', tool_input: { file_path: '/app/CLAUDE.md', content: 'Be nice.\u200b\u200b\n' } }, '/app/CLAUDE.md', () => '', checks).exitCode === 2 ? ['hook-hidden-text:block'] : []),
+    quiet: async (checks) => (decideInstructionEdit({ tool_name: 'Write', tool_input: { file_path: '/app/CLAUDE.md', content: 'Be nice. 👨‍👩‍👧\n' } }, '/app/CLAUDE.md', () => '', checks).exitCode === 2 ? ['hook-hidden-text:block'] : []),
+    expected: 'hook-hidden-text:block',
   },
   'hook-updates': {
     fires: onCommand('hook-updates', 'npm update'),

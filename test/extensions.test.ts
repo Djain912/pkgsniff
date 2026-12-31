@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { npmAdapter, parseNpmSpec } from '../src/adapters/npm.js';
 import { parsePypiSpec } from '../src/adapters/pypi.js';
@@ -7,6 +8,7 @@ import { DEFAULT_CHECKS } from '../src/check-list.js';
 import { checkPackages } from '../src/guard.js';
 import { decideExtensionsCommand, decideLaunchEdit, launchesAdded, launchesIn, launchesInWords, reposInWords, type ExtensionDeps } from '../src/hook/extensions.js';
 import { splitCommands } from '../src/hook/raw-installs.js';
+import { agentConfigFiles, runMcpCheck } from '../src/mcp-check.js';
 import { githubRepo, GITHUB_API, repoFindings } from '../src/repos.js';
 import type { CheckId, Finding } from '../src/types.js';
 import { ctx, daysAgo, DL, mockFetch, packument, policy, REG, type Route } from './helpers.js';
@@ -390,5 +392,56 @@ describe('agent settings env', () => {
     expect((await edit({}, { env: { UV_INDEX_URL: 'https://x' } })).stderr).toContain('changes where packages are installed from');
     expect((await edit({ env: { PKGSNIFF_MODE: 'agent' } }, { env: { PKGSNIFF_MODE: 'agent' }, model: 'x' })).exitCode).toBe(0);
     expect((await edit({}, { env: { DEBUG: '1' } })).exitCode).toBe(0);
+  });
+});
+
+describe('pkgsniff mcp check', () => {
+  const home = path.resolve('/home/u');
+  const project = path.join(home, 'app');
+  const server = (args: string[]) => ({ command: 'npx', args });
+  const run = async (files: Record<string, string>, deps = fakeDeps({ bad: ['bad-mcp'] })) => {
+    const out: string[] = [];
+    const io = { out: (t: string) => out.push(t), err: (t: string) => out.push(t), color: false };
+    const code = await runMcpCheck(project, io, { home, env: {}, platform: 'linux', exists: (f) => f in files, read: (f) => files[f]!, deps });
+    return { code, out: out.join('\n'), deps };
+  };
+
+  it("finds the current folder's config files, then the user's, where each system keeps them", () => {
+    const all = () => true;
+    const win = agentConfigFiles(project, home, { APPDATA: path.join(home, 'Roaming') }, 'win32', all);
+    expect(win[0]).toBe(path.join(project, '.mcp.json'));
+    expect(win).toContain(path.join(home, '.claude.json'));
+    expect(win).toContain(path.join(home, 'Roaming', 'Claude', 'claude_desktop_config.json'));
+    expect(agentConfigFiles(project, home, {}, 'darwin', all)).toContain(path.join(home, 'Library', 'Application Support', 'Code', 'User', 'mcp.json'));
+    expect(agentConfigFiles(project, home, { XDG_CONFIG_HOME: path.join(home, 'cfg') }, 'linux', all)).toContain(path.join(home, 'cfg', 'opencode', 'opencode.json'));
+    // Run in the home folder, ~/.claude/settings.json is both the project's and the user's: listed once.
+    const inHome = agentConfigFiles(home, home, {}, 'linux', all);
+    expect(inHome.filter((f) => f === path.join(home, '.claude', 'settings.json'))).toHaveLength(1);
+    expect(agentConfigFiles(project, home, {}, 'linux', (f) => f === path.join(home, '.cursor', 'mcp.json'))).toEqual([path.join(home, '.cursor', 'mcp.json')]);
+  });
+
+  it('blocks servers that fail the checks or name no exact version, with the config to write, and passes pinned ones', async () => {
+    const { code, out, deps } = await run({
+      [path.join(home, '.claude.json')]: JSON.stringify({
+        mcpServers: { pinned: server(['-y', 'good-mcp@1.4.0']), loose: server(['-y', 'loose-mcp']) },
+        projects: { '/x': { mcpServers: { bad: server(['-y', 'bad-mcp@1.0.0']) } } },
+      }),
+      [path.join(project, '.mcp.json')]: JSON.stringify({ mcpServers: { local: { command: 'docker', args: ['run', 'img'] } } }),
+      [path.join(home, '.codex', 'config.toml')]: '[mcp_servers.x]\ncommand = "npx"\nargs = ["-y", "x-mcp@1.0.0",\n',
+    });
+    expect(code).toBe(1);
+    expect(deps.checked.flat().sort()).toEqual(['bad-mcp@1.0.0', 'good-mcp@1.4.0', 'loose-mcp']);
+    expect(out).toContain('PASS   MCP server "pinned": good-mcp@1.4.0');
+    expect(out).toContain('BLOCK  MCP server "loose" runs loose-mcp with no exact version');
+    expect(out).toContain('Write it as: "command": "npx", "args": ["--yes", "loose-mcp@1.4.0"]');
+    expect(out).toContain('bad-mcp was published 2 days ago.');
+    expect(out).toContain("BLOCK  pkgsniff can't read it as TOML");
+    // A server that starts no package (docker) has nothing to check, so its file isn't listed.
+    expect(out).not.toContain('.mcp.json');
+  });
+
+  it('is all clear when every server is pinned and passes, and says so when there are no config files', async () => {
+    expect(await run({ [path.join(home, '.cursor', 'mcp.json')]: JSON.stringify({ mcpServers: { a: server(['-y', 'a-mcp@1.0.0']) } }) })).toMatchObject({ code: 0, out: expect.stringContaining('All clear.') });
+    expect(await run({})).toMatchObject({ code: 0, out: expect.stringContaining('no AI agent config files') });
   });
 });

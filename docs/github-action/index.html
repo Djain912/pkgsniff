@@ -128,7 +128,7 @@
         <a href="../claude-code/">Claude Code hook</a>
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/" aria-current="page">GitHub Action</a>
-        <a href="../checks/">All 22 checks</a>
+        <a href="../checks/">All 23 checks</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
@@ -171,7 +171,9 @@ jobs:
           <li><code>pyproject.toml</code>, requirements files, <code>Pipfile</code></li>
           <li><code>Cargo.toml</code></li>
           <li><code>pom.xml</code>, Gradle build files and version catalogs</li>
+          <li>AI agents' configs (<code>.mcp.json</code>, <code>.cursor/mcp.json</code>, <code>.vscode/mcp.json</code>, <code>.claude/settings.json</code> and others): the package each new MCP server, hook command or OpenCode plugin starts, which must also name an exact version</li>
         </ul>
+        <p>It also blocks characters people can't see (zero-width, Unicode tag and bidirectional-control characters) added to the files agents take instructions from: <code>CLAUDE.md</code>, <code>AGENTS.md</code>, Cursor rules, <code>SKILL.md</code>.</p>
         <p>Each added package is checked with the project's own <a href="../checks/">checks</a>: does it exist, is it brand new, is it a lookalike, does it run install code, is it known malware, does the release look hijacked. Every package a lockfile pins that it didn't pin at the base (new packages, the transitive ones too, and new versions) gets the same checks at its exact version, and only those that warn or block are listed. With <code>audit</code> on (the default), every package the lockfiles pin is also looked up in OSV.dev's known-malware list.</p>
         <p>The check is based on the diff, so it does not matter who or what wrote the pull request: Claude Code, Cursor, Codex, Copilot, a person or a script are treated the same.</p>
 
@@ -244,7 +246,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
           <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>The hook <code>pkgsniff init</code> adds, and how to set it up for a team.</p></a>
           <a class="card" href="../mcp-server/"><h3>MCP server</h3><p>Let Cursor, VS Code and Claude Desktop check packages through <code>check_packages</code>.</p></a>
           <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
-          <a class="card" href="../checks/"><h3>All 22 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+          <a class="card" href="../checks/"><h3>All 23 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
           <a class="card" href="../compare/"><h3>How it compares</h3><p>pkgsniff vs npm audit, Dependabot, Socket and Snyk.</p></a>
         </div>
       </nav>
@@ -262,7 +264,7 @@ Blocked. Replace or remove the blocked packages: they fail the checks.</pre>
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
-        <a href="../checks/">All 22 checks</a>
+        <a href="../checks/">All 23 checks</a>
         <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
         <a href="../llms.txt">llms.txt</a>

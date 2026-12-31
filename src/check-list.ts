@@ -46,7 +46,8 @@ export const CHECKS: readonly CheckInfo[] = [
   // What the agent hooks stop.
   { id: 'hook-run-tools', group: 'hook', defaultOn: true, summary: 'Hook: npx, npm create, pnpm dlx, yarn dlx, bunx, uvx and pipx must go through pkgsniff' },
   { id: 'hook-manifest-edits', group: 'hook', defaultOn: true, summary: 'Hook: check dependencies an edit adds to package.json, pyproject.toml, requirements, Pipfile, Cargo.toml or a Gemfile', cost: '~90 ms per manifest edit' },
-  { id: 'hook-extensions', group: 'hook', defaultOn: true, summary: 'Hook: check the package an MCP server, hook command or OpenCode plugin an agent adds would run (it must name an exact version), and GitHub repositories it clones or installs skills and plugins from', cost: 'one lookup per package or repository' },
+  { id: 'hook-hidden-text', group: 'hook', defaultOn: true, summary: "Hook and ci: block text people can't see (zero-width, Unicode tag and bidirectional-control characters) added to an agent's instruction files: CLAUDE.md, AGENTS.md, Cursor rules, SKILL.md" },
+  { id: 'hook-extensions', group: 'hook', defaultOn: true, summary: 'Hook and ci: check the package an MCP server, hook command or OpenCode plugin an agent adds would run (it must name an exact version), and GitHub repositories it clones or installs skills and plugins from', cost: 'one lookup per package or repository' },
   { id: 'hook-updates', group: 'hook', defaultOn: false, summary: 'Hook: npm update, poetry update, cargo update and similar must go through pkgsniff' },
 ];
 

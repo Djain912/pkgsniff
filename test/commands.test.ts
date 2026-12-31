@@ -288,7 +288,7 @@ describe('choosing checks for a run', () => {
 describe('pkgsniff checks', () => {
   it('lists every check with what is on', async () => {
     expect(await run('checks')).toBe(0);
-    expect(out).toContain('pkgsniff checks: 18 of 22 on');
+    expect(out).toContain('pkgsniff checks: 19 of 23 on');
     expect(out).toMatch(/on +existence +The package exists.*\(always on\)/);
     expect(out).toMatch(/off +vulnerabilities/);
     expect(out).toMatch(/on +malware .*one request alongside the registry's/);
@@ -303,7 +303,7 @@ describe('pkgsniff checks', () => {
     await run('checks', 'enable', 'vulnerabilities');
     out = '';
     await run('checks');
-    expect(out).toContain('pkgsniff checks: 17 of 22 on');
+    expect(out).toContain('pkgsniff checks: 18 of 23 on');
     expect(out).toMatch(/off +popularity .*set by \.pkgsniff\.json/);
     expect(out).toMatch(/on +vulnerabilities .*set by \.pkgsniff\.json/);
 
@@ -349,7 +349,7 @@ describe('pkgsniff checks', () => {
   it('--json lists the checks for scripts', async () => {
     await run('checks', '--json', '--enable', 'vulnerabilities');
     const list = json().checks as Array<{ id: string; on: boolean; default: boolean; setBy: string }>;
-    expect(list).toHaveLength(22);
+    expect(list).toHaveLength(23);
     expect(list.find((c) => c.id === 'vulnerabilities')).toMatchObject({ on: true, default: false, setBy: '--enable' });
     expect(list.find((c) => c.id === 'malware')).toMatchObject({ on: true, default: true, setBy: 'default' });
   });

@@ -384,70 +384,80 @@ const defaultDeps: ExtensionDeps = {
 };
 
 /** An exact version: npm's 1.2.3, PyPI's ==1.2.3. */
-const exact = (client: string, range: string): boolean =>
+export const exactVersion = (client: string, range: string): boolean =>
   client === 'npm' ? /^v?\d+\.\d+\.\d+(?:[-+][\w.+-]*)?$/.test(range) : /^===?\s*[\w.!+-]+$/.test(range);
 
 const quote = (w: string): string => (/^[\w@./:^~=,+-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
+const asLine = (words: string[]): string => words.map(quote).join(' ');
+
+/** What a launch starts: registry packages (and the launch written with exact versions), or why pkgsniff can't check it. */
+export type LaunchTarget =
+  | { label: string; problem: string }
+  | { label: string; client: Extract<Client, 'npm' | 'pip'>; specs: string[]; build?: (pinned: string[]) => string };
+
+/**
+ * What a launch starts, one target per command a shell script runs (bash -c "npx -y a@1.0.0 && npx -y b"); [] when
+ * it starts no package. Not checkable: a source pkgsniff can't check, options it can't read, a command that installs
+ * packages every time it starts.
+ */
+export function launchTargets(launch: Launch, cwd: string, writeAs: (words: string[]) => string = asLine): LaunchTarget[] {
+  const { label } = launch;
+  if (launch.problem !== undefined) return [{ label, problem: `${label}: ${launch.problem}.` }];
+  const script = launch.words && launch.words.length > 1 ? shellScriptFrom(launch.words[0]!, launch.words.slice(1)) : undefined;
+  const parts = script === undefined ? [] : splitCommands(script);
+  if (parts.length > 1) return parts.flatMap((words) => launchTargets({ label, words, form: 'line' }, cwd));
+  if (launch.npm !== undefined) {
+    if (/^(?:\.{1,2}[\\/]|[\\/~]|[A-Za-z]:[\\/]|file:)/i.test(launch.npm)) return []; // a plugin file of the project's own
+    return [{ label, client: 'npm', specs: [launch.npm], build: writeAs }];
+  }
+  const found = rawInstallIn(launch.words!, { cwd, runTools: true });
+  if (!found) return [];
+  const shown = asLine(launch.words!);
+  if (found.kind === 'source') return [{ label, problem: `${label} runs ${shown}: ${found.why}, so pkgsniff can't check it.` }];
+  // uv run --with mcp[cli]==1.9.4 ... (what the MCP SDK's "mcp install" writes): fine once every --with is pinned and passes.
+  const pinnedWith = found.kind === 'install' && found.client === 'uv' && found.packages.length > 0 && !launch.words!.some((w) => w.startsWith('--with-requirements'));
+  if (found.kind !== 'run' && !pinnedWith) return [{ label, problem: `${label} runs ${shown}, which installs packages every time it starts, at versions nobody checked.` }];
+  if (found.packages.length === 0 || (!found.plan && !pinnedWith)) return [{ label, problem: `${label} runs ${shown}, with options pkgsniff can't check.` }];
+  // The words before the tool (cmd /c npx ...) stay as they are, and the tool's own words are read unsplit,
+  // so an argument with spaces stays one argument.
+  const tool = programNames(splitCommands(found.segment)[0]?.[0] ?? '');
+  const at = launch.words!.findIndex((w) => programNames(w).some((n) => tool.includes(n)));
+  const prefix = at > 0 ? launch.words!.slice(0, at) : [];
+  const plan = (at > 0 ? rawInstallIn(launch.words!.slice(at), { cwd, runTools: true })?.plan : undefined) ?? found.plan;
+  const build = plan
+    ? (pinned: string[]) => {
+        const c = plan.build(pinned);
+        return writeAs([...prefix, c.command, ...c.args]);
+      }
+    : undefined;
+  return [{ label, client: found.client === 'npm' ? 'npm' : 'pip', specs: found.packages, ...(build ? { build } : {}) }];
+}
 
 /**
  * What's wrong with what a launch would start, as message lines, or [] when nothing is: a package
- * that fails the checks, one with no exact version (with the command to write instead), a source
- * pkgsniff can't check, or a command that installs packages each time it starts.
+ * that fails the checks, one with no exact version (with the command to write instead), or a launch
+ * pkgsniff can't check (launchTargets).
  */
-async function launchProblems(launch: Launch, cwd: string, deps: ExtensionDeps, writeAs: (words: string[]) => string): Promise<string[]> {
-  if (launch.problem !== undefined) return [`${launch.label}: ${launch.problem}.`];
-  // bash -c "npx -y a@1.0.0 && npx -y b": every command the script runs.
-  const script = launch.words && launch.words.length > 1 ? shellScriptFrom(launch.words[0]!, launch.words.slice(1)) : undefined;
-  const parts = script === undefined ? [] : splitCommands(script);
-  if (parts.length > 1) {
-    return (await Promise.all(parts.map((words) => launchProblems({ label: launch.label, words, form: 'line' }, cwd, deps, (w) => w.map(quote).join(' '))))).flat();
-  }
-  let client: Extract<Client, 'npm' | 'pip'> = 'npm';
-  let specs: string[];
-  let build: ((pinned: string[]) => string) | undefined;
-  if (launch.npm !== undefined) {
-    if (/^(?:\.{1,2}[\\/]|[\\/~]|[A-Za-z]:[\\/]|file:)/i.test(launch.npm)) return []; // a plugin file of the project's own
-    specs = [launch.npm];
-    build = writeAs;
-  } else {
-    const found = rawInstallIn(launch.words!, { cwd, runTools: true });
-    if (!found) return [];
-    const shown = launch.words!.map(quote).join(' ');
-    if (found.kind === 'source') return [`${launch.label} runs ${shown}: ${found.why}, so pkgsniff can't check it.`];
-    // uv run --with mcp[cli]==1.9.4 ... (what the MCP SDK's "mcp install" writes): fine once every --with is pinned and passes.
-    const pinnedWith = found.kind === 'install' && found.client === 'uv' && found.packages.length > 0 && !launch.words!.some((w) => w.startsWith('--with-requirements'));
-    if (found.kind !== 'run' && !pinnedWith) return [`${launch.label} runs ${shown}, which installs packages every time it starts, at versions nobody checked.`];
-    if (found.packages.length === 0 || (!found.plan && !pinnedWith)) return [`${launch.label} runs ${shown}, with options pkgsniff can't check.`];
-    client = found.client === 'npm' ? 'npm' : 'pip';
-    specs = found.packages;
-    // The words before the tool (cmd /c npx ...) stay as they are, and the tool's own words are read unsplit,
-    // so an argument with spaces stays one argument.
-    const tool = programNames(splitCommands(found.segment)[0]?.[0] ?? '');
-    const at = launch.words!.findIndex((w) => programNames(w).some((n) => tool.includes(n)));
-    const prefix = at > 0 ? launch.words!.slice(0, at) : [];
-    const plan = (at > 0 ? rawInstallIn(launch.words!.slice(at), { cwd, runTools: true })?.plan : undefined) ?? found.plan;
-    if (plan) {
-      build = (pinned) => {
-        const c = plan.build(pinned);
-        return writeAs([...prefix, c.command, ...c.args]);
-      };
+async function launchProblems(targets: LaunchTarget[], cwd: string, deps: ExtensionDeps): Promise<string[]> {
+  const problems = targets.map(async (t): Promise<string[]> => {
+    if ('problem' in t) return [t.problem];
+    const { result, unreadable } = await deps.check(t.client, t.specs, cwd);
+    if (unreadable.length > 0) return [`${t.label} runs ${unreadable.join(', ')}, which pkgsniff can't check (not a registry package).`];
+    const lines: string[] = [];
+    for (const r of result.reports.filter((x) => x.verdict === 'block')) {
+      lines.push(`${t.label} runs ${r.request.raw}:`);
+      for (const f of r.findings.filter((x) => x.severity !== 'info')) lines.push(`  ${f.severity === 'block' ? 'x' : '!'} ${f.message}`);
     }
-  }
-  const { result, unreadable } = await deps.check(client, specs, cwd);
-  if (unreadable.length > 0) return [`${launch.label} runs ${unreadable.join(', ')}, which pkgsniff can't check (not a registry package).`];
-  const lines: string[] = [];
-  for (const r of result.reports.filter((x) => x.verdict === 'block')) {
-    lines.push(`${launch.label} runs ${r.request.raw}:`);
-    for (const f of r.findings.filter((x) => x.severity !== 'info')) lines.push(`  ${f.severity === 'block' ? 'x' : '!'} ${f.message}`);
-  }
-  const hint = allowHint(result);
-  if (lines.length > 0) return hint ? [...lines, hint] : lines;
-  if (result.reports.every((r) => exact(client, r.request.range))) return [];
-  const pinned = result.reports.map((r) => r.installSpec ?? r.request.raw);
-  return [
-    `${launch.label} runs ${specs.join(', ')} with no exact version, so each start fetches whatever is newest, a release nobody checked.`,
-    build ? `pkgsniff checked ${pinned.join(', ')}. Write it as: ${build(pinned)}` : `pkgsniff checked ${pinned.join(', ')}. Write each --with as name==version.`,
-  ];
+    const hint = allowHint(result);
+    if (lines.length > 0) return hint ? [...lines, hint] : lines;
+    if (result.reports.every((r) => exactVersion(t.client, r.request.range))) return [];
+    const pinned = result.reports.map((r) => r.installSpec ?? r.request.raw);
+    return [
+      `${t.label} runs ${t.specs.join(', ')} with no exact version, so each start fetches whatever is newest, a release nobody checked.`,
+      t.build ? `pkgsniff checked ${pinned.join(', ')}. Write it as: ${t.build(pinned)}` : `pkgsniff checked ${pinned.join(', ')}. Write each --with as name==version.`,
+    ];
+  });
+  return (await Promise.all(problems)).flat();
 }
 
 const LAUNCH_ADVICE =
@@ -456,20 +466,41 @@ const LAUNCH_ADVICE =
 const REPO_ADVICE =
   "Check that this is the repository you meant (the project's own docs give its address), or ask the user; don't fetch it another way.";
 
-/** Blocks an edit to an agent's config that adds an MCP server, hook command or plugin that fails (launchProblems). */
-export async function decideLaunchEdit(file: string, before: string, after: string, cwd: string, deps: ExtensionDeps = defaultDeps): Promise<HookOutcome> {
-  if (!deps.checks(cwd).has('hook-extensions')) return { exitCode: 0, stderr: '' };
+/** A launch in a config file that starts packages: the packages, and what's wrong with it ([] when nothing is). */
+export interface CheckedLaunch {
+  label: string;
+  specs: string[];
+  problems: string[];
+}
+
+/** The launches `after` adds over `before` that start packages, checked (launchProblems); a string when the file can't be read. */
+export async function checkLaunches(file: string, before: string, after: string, cwd: string, deps: ExtensionDeps = defaultDeps): Promise<CheckedLaunch[] | string> {
   const added = launchesAdded(before, after, file);
-  const head = `pkgsniff blocked this edit to ${path.basename(file)}`;
-  if (typeof added === 'string') return { exitCode: 2, stderr: `${head}: ${added}. Write valid ${file.endsWith('.toml') ? 'TOML' : 'JSON'}.` };
+  if (typeof added === 'string') return added;
   const toml = file.endsWith('.toml');
   const writeAs = (form: Launch['form']) => (words: string[]): string => {
     const [command, ...args] = words.map((w) => JSON.stringify(w));
     if (form === 'array') return `${toml ? 'command =' : '"command":'} [${[command, ...args].join(', ')}]`;
     if (form === 'args') return toml ? `command = ${command}, args = [${args.join(', ')}]` : `"command": ${command}, "args": [${args.join(', ')}]`;
-    return words.map(quote).join(' ');
+    return asLine(words);
   };
-  const problems = (await Promise.all(added.map((l) => launchProblems(l, cwd, deps, writeAs(l.form))))).flat();
+  const checked = await Promise.all(
+    added.map(async (l) => {
+      const targets = launchTargets(l, cwd, writeAs(l.form));
+      if (targets.length === 0) return [];
+      return [{ label: l.label, specs: targets.flatMap((t) => ('specs' in t ? t.specs : [])), problems: await launchProblems(targets, cwd, deps) }];
+    }),
+  );
+  return checked.flat();
+}
+
+/** Blocks an edit to an agent's config that adds an MCP server, hook command or plugin that fails (checkLaunches). */
+export async function decideLaunchEdit(file: string, before: string, after: string, cwd: string, deps: ExtensionDeps = defaultDeps): Promise<HookOutcome> {
+  if (!deps.checks(cwd).has('hook-extensions')) return { exitCode: 0, stderr: '' };
+  const checked = await checkLaunches(file, before, after, cwd, deps);
+  const head = `pkgsniff blocked this edit to ${path.basename(file)}`;
+  if (typeof checked === 'string') return { exitCode: 2, stderr: `${head}: ${checked}. Write valid ${file.endsWith('.toml') ? 'TOML' : 'JSON'}.` };
+  const problems = checked.flatMap((c) => c.problems);
   if (problems.length === 0) return { exitCode: 0, stderr: '' };
   return { exitCode: 2, stderr: [`${head}: it sets up something that runs later and fails the checks.`, '', ...problems, '', LAUNCH_ADVICE].join('\n') };
 }
@@ -484,8 +515,12 @@ export async function decideExtensionsCommand(command: string, cwd: string, deps
   const problems = (
     await Promise.all(
       launches.map(({ l, words }) =>
-        launchProblems(l, cwd, deps, (pinned) =>
-          (l.at === undefined ? pinned : [...words.slice(0, l.at), ...pinned, ...words.slice(l.at + (l.words?.length ?? 1))]).map(quote).join(' '),
+        launchProblems(
+          launchTargets(l, cwd, (pinned) =>
+            asLine(l.at === undefined ? pinned : [...words.slice(0, l.at), ...pinned, ...words.slice(l.at + (l.words?.length ?? 1))]),
+          ),
+          cwd,
+          deps,
         ),
       ),
     )

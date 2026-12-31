@@ -48,7 +48,7 @@ describe('loadConfig', () => {
 
   it('turns on the dependency check for --deep, and "all" turns everything on', () => {
     expect(load({ deep: true }).checks.has('dependencies')).toBe(true);
-    expect(load({ enable: ['all'] }).checks.size).toBe(22);
+    expect(load({ enable: ['all'] }).checks.size).toBe(23);
     // "all" off leaves the one check that can't be turned off.
     expect([...load({ disable: ['all'] }).checks]).toEqual(['existence']);
   });

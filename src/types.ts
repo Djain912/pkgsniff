@@ -65,6 +65,7 @@ export type CheckId =
   | 'hook-run-tools'
   | 'hook-manifest-edits'
   | 'hook-extensions'
+  | 'hook-hidden-text'
   | 'hook-updates';
 
 /** What a finding is about: a check, the registry being unreachable, several takeover signs together, or checks allowed for the package. */

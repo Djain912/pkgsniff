@@ -18,7 +18,7 @@
 
 **[Website](https://djain912.github.io/pkgsniff/)** · [npm](https://www.npmjs.com/package/pkgsniff) · [GitHub Marketplace](https://github.com/marketplace/actions/pkgsniff) · [AI agents guide](docs/agents.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [llms.txt](https://djain912.github.io/pkgsniff/llms.txt)
 
-Guides: [What is slopsquatting?](https://djain912.github.io/pkgsniff/slopsquatting/) · [Typosquatting on npm and PyPI](https://djain912.github.io/pkgsniff/typosquatting/) · [pip install cv2, sklearn, PIL?](https://djain912.github.io/pkgsniff/pip-install-import-names/) · [Stop Claude Code installing bad packages](https://djain912.github.io/pkgsniff/claude-code/) · [MCP server](https://djain912.github.io/pkgsniff/mcp-server/) · [GitHub Action](https://djain912.github.io/pkgsniff/github-action/) · [Check a package before installing](https://djain912.github.io/pkgsniff/check-package-before-install/) · [All 22 checks](https://djain912.github.io/pkgsniff/checks/) · [How it compares](https://djain912.github.io/pkgsniff/compare/)
+Guides: [What is slopsquatting?](https://djain912.github.io/pkgsniff/slopsquatting/) · [Typosquatting on npm and PyPI](https://djain912.github.io/pkgsniff/typosquatting/) · [pip install cv2, sklearn, PIL?](https://djain912.github.io/pkgsniff/pip-install-import-names/) · [Stop Claude Code installing bad packages](https://djain912.github.io/pkgsniff/claude-code/) · [MCP server](https://djain912.github.io/pkgsniff/mcp-server/) · [GitHub Action](https://djain912.github.io/pkgsniff/github-action/) · [Check a package before installing](https://djain912.github.io/pkgsniff/check-package-before-install/) · [All 23 checks](https://djain912.github.io/pkgsniff/checks/) · [How it compares](https://djain912.github.io/pkgsniff/compare/)
 
 </div>
 
@@ -48,7 +48,7 @@ Blocked: nothing was installed.
 ```
 
 - **Five registries, thirteen package managers:** npm, pnpm, yarn and bun; pip, uv, poetry and pipenv; cargo; Maven and Gradle; gem and bundle.
-- **22 checks, each one switchable:** the name exists, the package isn't brand-new, people use it, it doesn't run unknown code at install time, it isn't a lookalike of a popular name, it isn't known malware, the release shows no signs of a hijacked account, and the dependencies it adds pass too. `pkgsniff checks` shows which are on.
+- **23 checks, each one switchable:** the name exists, the package isn't brand-new, people use it, it doesn't run unknown code at install time, it isn't a lookalike of a popular name, it isn't known malware, the release shows no signs of a hijacked account, and the dependencies it adds pass too. `pkgsniff checks` shows which are on.
 - **Exact versions:** installs `six==1.17.0`, not "whatever is newest a second later".
 - **Version cooldown:** holds back releases less than 72 hours old, which is when hijacked versions do their damage.
 - **Fails closed:** if the registry can't answer, the package is blocked.
@@ -112,6 +112,10 @@ pkgsniff uvx ruff check .
 # Look up every public-registry package in a lockfile in the known-malware list
 pkgsniff audit
 
+# Check the MCP servers and hook commands your AI agents already start (Claude Code, Claude Desktop, Cursor,
+# VS Code, Windsurf, Codex, Gemini CLI, Copilot CLI, Cline, OpenCode, Zed), here and in your home folder
+pkgsniff mcp check
+
 # Make the AI agents in a project install through pkgsniff
 cd my-project
 pkgsniff init
@@ -136,6 +140,7 @@ pkgsniff npx <pkg> [args...]            # check, then run it at the checked vers
 pkgsniff npm create <name> [args...]    # check create-<name>, then run it (also npm init, pnpm/yarn/bun create)
 pkgsniff uvx <pkg> [args...]            # also: pnpm dlx, yarn dlx, bunx, npm exec, uv tool install, pipx run/install
 pkgsniff audit [lockfile...]            # look up public-registry packages in OSV.dev (all lockfiles here if none named)
+pkgsniff mcp check                      # check the packages your agents' MCP servers and hook commands start: each must pass and name an exact version
 pkgsniff checks                         # list the checks: on or off, and set by what
 pkgsniff checks enable|disable <id...>  # for this project; --global for every project
 pkgsniff checks allow npm:<pkg> <id...> # turn checks off for one package (also pypi:, crates:, maven:, rubygems:)
@@ -215,7 +220,7 @@ pkgsniff asks [OSV.dev](https://osv.dev), which publishes the malware reports of
 
 - **`malware`** (on): a version named in a malware report is blocked. When only other versions of the package are named, pkgsniff says so and lets this one through.
 - **`vulnerabilities`** (off): lists known vulnerabilities in the exact version, with the version that fixes each. Critical ones block. When an AI agent installs and you haven't set this check, it is on and flags only holes a newer release fixes: models suggest the versions they were trained on.
-- If OSV.dev doesn't answer within 6 seconds, pkgsniff says it couldn't ask and the other checks decide. It usually answers in about 0.5 s; packages with hundreds of advisories, such as Django, can take it 3 s. Blocking every install while OSV.dev is down would only push people to turn the check off.
+- If OSV.dev doesn't answer within 6 seconds, pkgsniff says it couldn't ask and the other checks decide; with `--strict` the package is blocked instead. It usually answers in about 0.5 s; packages with hundreds of advisories, such as Django, can take it 3 s. Blocking every install while OSV.dev is down would only push people to turn the check off.
 - Private package names are never sent to OSV.dev.
 
 ```
@@ -296,7 +301,8 @@ pkgsniff npm install zod --enable size-jump       # for one command
 | `private-names` | on | Your private names must not exist publicly | |
 | `hook-run-tools` | on | The hook sends `npx`, `npm create`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx` and `pipx` through pkgsniff | |
 | `hook-manifest-edits` | on | The hook checks dependencies an edit adds to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml` or a `Gemfile` | ~0.1 s per manifest edit |
-| `hook-extensions` | on | The hook checks the package an MCP server, hook command or OpenCode plugin the agent adds would start (it must name an exact version), and GitHub repositories it clones or installs skills and plugins from | one lookup per package or repository |
+| `hook-extensions` | on | The hook (and `pkgsniff ci`) checks the package an MCP server, hook command or OpenCode plugin the agent adds would start (it must name an exact version), and GitHub repositories it clones or installs skills and plugins from | one lookup per package or repository |
+| `hook-hidden-text` | on | Blocks text people can't see (zero-width, Unicode tag and bidirectional-control characters) that an edit or a pull request adds to an agent's instruction files: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor and Windsurf rules, Copilot instructions, `SKILL.md`. Emoji, right-to-left text and the scripts that need joiners pass | |
 | `hook-updates` | off | The hook sends `npm update`, `poetry update`, `cargo update` and similar through pkgsniff | |
 
 The settings are read in this order, each overriding the ones before:
@@ -406,8 +412,9 @@ It catches installs inside longer commands (`cd api && uv add httpx`), through r
 
 It also:
 - blocks tools that download and run a package (`npx`, `pnpm dlx`, `yarn dlx`, `bunx`, `uvx`, `pipx`, and `npm create` / `npm init <name>`, `pnpm create`, `yarn create`, `bun create`, which run a `create-*` package) unless they go through pkgsniff. A project's own binaries (`npx tsc` with TypeScript installed), `npx --no` and a plain `npm init` pass.
-- checks edits to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml`, the `Gemfile` (and `gems.rb`, `*.gemfile`, `Gemfile.*`, gemspecs), `pom.xml`, Gradle build files and version catalogs, and blocks an edit that adds a dependency which fails the checks or gets a warning (agent mode, below), or a git, URL or index source it can't check.
-- blocks the agent from turning pkgsniff off: editing `.pkgsniff.json`, your pkgsniff config, the pkgsniff hook in any agent's hook file, or the registry in `.npmrc`, `.yarnrc.yml`, `bunfig.toml`, `pip.conf`, `uv.toml`, `.cargo/config.toml`, `.gemrc` or `.bundle/config`; setting `NPM_CONFIG_REGISTRY`, `PIP_INDEX_URL`, `UV_INDEX_URL` or `BUNDLE_MIRROR__*`; running `gem sources --add` or `bundle plugin install`; adding to an agent's settings an `env` entry that does any of this; writing an MCP config with a shell command instead of the Edit or Write tool; in a command that runs pkgsniff, changing `CLAUDECODE`, `AI_AGENT` or `PKGSNIFF_AGENT` in any way, clearing the environment, or pointing `APPDATA`, `XDG_CONFIG_HOME` or `HOME` at another user config; and running `pkgsniff checks disable`, `reset`, `trust` or `allow`, wherever its flags go, also inside `bash -c` or `eval` and as `node .../pkgsniff/dist/cli.js`.
+- checks edits to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml`, the `Gemfile` (and `gems.rb`, `*.gemfile`, `Gemfile.*`, gemspecs), `pom.xml`, Gradle build files and version catalogs, and blocks an edit that adds a dependency which fails the checks or gets a warning (agent mode, below), or a git, URL or index source it can't check. A shell command that writes one of these files (`echo x >> requirements.txt`, `sed -i ... package.json`, `cat > Cargo.toml`, a `node -e` or `python -c` script, `npm pkg set dependencies.x=1`) is blocked, and the agent is told to make the change with the Edit or Write tool. Commands that only read one (`jq . package.json > out.json`, `cp package.json dist/`) and `pip freeze > requirements.txt` pass.
+- blocks the agent from turning pkgsniff off: editing `.pkgsniff.json`, your pkgsniff config, the pkgsniff hook in any agent's hook file, or the registry in `.npmrc`, `.yarnrc.yml`, `bunfig.toml`, `pip.conf`, `uv.toml`, `.cargo/config.toml`, `.gemrc` or `.bundle/config`; setting `NPM_CONFIG_REGISTRY`, `PIP_INDEX_URL`, `UV_INDEX_URL` or `BUNDLE_MIRROR__*`; running `gem sources --add` or `bundle plugin install`; adding to an agent's settings an `env` entry that does any of this; writing an MCP config with a shell command instead of the Edit or Write tool; uninstalling pkgsniff with npm, pnpm, yarn or bun; in a command that runs pkgsniff, changing `CLAUDECODE`, `AI_AGENT` or `PKGSNIFF_AGENT` in any way, clearing the environment, or pointing `APPDATA`, `XDG_CONFIG_HOME` or `HOME` at another user config; and running `pkgsniff checks disable`, `reset`, `trust` or `allow`, wherever its flags go, also inside `bash -c` or `eval` and as `node .../pkgsniff/dist/cli.js`.
+- blocks an edit that hides text in an agent's instructions (`CLAUDE.md`, `AGENTS.md`, Cursor rules, `SKILL.md`): zero-width characters, Unicode tag characters and bidirectional controls, which the agent reads and people don't (`hook-hidden-text`);
 - with `hook-updates` on, blocks `npm update`, `poetry update`, `cargo update`, `gem update` and similar, which pick new versions unchecked. (`bundle update` isn't caught: re-adding a gem with `bundle add` fails, so change its requirement in the `Gemfile`, which is checked.)
 
 It adds about 0.1 s to a shell command or edit. Which of these it does follows the project's [checks](#choosing-checks).
@@ -505,7 +512,7 @@ jobs:
       - uses: Djain912/pkgsniff@v0.4.1
 ```
 
-It reads what the pull request adds to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml`, `Gemfile`, `pom.xml`, Gradle build files and version catalogs, and checks those packages with the project's [checks](#choosing-checks). Every package a lockfile newly pins (transitive ones too, and new versions) gets the same checks at its exact version. A blocked package fails the job and is marked on the line that added it; the job summary lists every package and why. People's changes are checked too, not just an agent's.
+It reads what the pull request adds to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml`, `Gemfile`, `pom.xml`, Gradle build files and version catalogs, and checks those packages with the project's [checks](#choosing-checks). Every package a lockfile newly pins (transitive ones too, and new versions) gets the same checks at its exact version. An MCP server, hook command or OpenCode plugin the change adds to an agent's config (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.claude/settings.json` and the others the hook reads) has the package it starts checked the same way, and must name an exact version; one that starts a git or URL source is blocked. A blocked package fails the job and is marked on the line that added it; the job summary lists every package and why. People's changes are checked too, not just an agent's.
 
 | Input | Default | |
 |---|---|---|

@@ -59,6 +59,7 @@ export type ParsedArgs =
     }
   | { command: 'audit'; paths: string[]; options: Options }
   | { command: 'mcp' }
+  | { command: 'mcp-check'; options: Options }
   | { command: 'ci'; base?: string; all: boolean; audit: boolean; options: Options }
   | { command: 'run'; tool: RunTool; args: string[]; options: Options };
 
@@ -90,6 +91,7 @@ Usage
   pkgsniff checks trust                   Let this project's .pkgsniff.json turn checks off (after you read it)
   pkgsniff init                           Set up AI agents in this project to install through pkgsniff
   pkgsniff mcp                            Run as an MCP server (stdin/stdout) for Cursor, VS Code, Claude and other agents
+  pkgsniff mcp check                      Check the MCP servers and hook commands your agents start, here and in your home folder
   pkgsniff ci --base <commit>             For CI: check the dependencies added since <commit>, and audit the lockfiles
                                           (--all: every dependency declared; --no-audit: skip the lockfiles)
   pkgsniff cache clear | dir              Empty the registry cache, or show where it is
@@ -631,7 +633,8 @@ export function parseArgs(argv: string[]): ParsedArgs {
   }
   if (first === 'ci') return parseCi(rest.slice(1), options);
   if (first === 'mcp') {
-    if (rest.length > 1) throw new UsageError('Usage: pkgsniff mcp (an MCP server on stdin and stdout; it takes no arguments).');
+    if (rest[1] === 'check' && rest.length === 2) return { command: 'mcp-check', options };
+    if (rest.length > 1) throw new UsageError('Usage: pkgsniff mcp (an MCP server on stdin and stdout), or pkgsniff mcp check.');
     return { command: 'mcp' };
   }
   // Run by the entry point (cli.ts), which checks the agent's name.

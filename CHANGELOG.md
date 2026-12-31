@@ -4,6 +4,23 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- A new check, `hook-hidden-text` (on): the agent hooks block an edit that adds characters people can't see (zero-width characters, Unicode tag characters, bidirectional controls, variation selectors that hide bytes) to an agent's instruction files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, Cursor and Windsurf rules, Copilot instructions, `SKILL.md`), and `pkgsniff ci` blocks a change that adds them. AI agents read that text and people don't: the TrapDoor packages (May 2026) planted instruction files hidden this way. Emoji, flags, right-to-left text and the scripts that need joiners pass.
+- `pkgsniff mcp check` checks the MCP servers, hook commands and OpenCode plugins the AI agents on this machine start: the current folder's configs and the user's (Claude Code, Claude Desktop, Cursor, VS Code, Windsurf, Codex, Gemini CLI, Copilot CLI, Cline, OpenCode, Zed). Each package gets the checks the hook gives one an agent adds, and must name an exact version; the report shows the config to write. The hook only sees servers added from now on, so ones set up before it, or by hand, were never checked, and one with no exact version runs whatever release is newest at every start.
+- `pkgsniff ci` (and the GitHub Action) checks the MCP servers, hook commands and OpenCode plugins a change adds to an agent's config (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `claude_desktop_config.json`, `.claude/settings.json` and the other files the hook reads), as the hook checks an agent's edit: the package each starts gets the project's checks at its exact version, a launch with no exact version or one that starts a git or URL source is blocked, and the line is marked. A cloned repository's or a pull request's MCP servers were checked only when an agent edited them. It follows `hook-extensions`.
+
+### Security
+
+- The agent hooks block a shell command that writes a package manifest or build file (`echo x >> requirements.txt`, `sed -i ... package.json`, `cat > Cargo.toml`, `cp`, `mv`, `tee`, `curl -o`, `Set-Content`, a `node -e`, `python -c`, `ruby -e` or heredoc script that writes it, `bash -c`, `npm pkg set dependencies.x=1`), whose added dependencies went unchecked and were then installed by a restore such as `pip install -r requirements.txt`. The agent is told to use the Edit or Write tool, which pkgsniff checks. The hook works out which file each command writes, so commands that only read a manifest (`jq . package.json > out.json`, `cp package.json dist/`) pass, and so do `pip freeze > requirements.txt` and `uv export`. It follows `hook-manifest-edits`.
+- They block uninstalling pkgsniff with npm, pnpm, yarn or bun, after which the hook `pkgsniff init` sets up fails and the agent's commands run unchecked.
+- `--strict` blocks a package when OSV.dev can't be asked about known malware, instead of letting the other checks decide.
+- The agent hooks block an install fed by `xargs` (`cat list | xargs pip install`, `xargs -I {} npx {}`): the packages came from its input, which pkgsniff never saw. Before, `xargs` was dropped and the bare `pip install` passed as a restore.
+
+### Fixed
+
+- A shell write to an MCP config is judged per command, so `cp .env.example .env && cat .mcp.json` is no longer blocked.
+
 ## [0.4.1] - 2026-12-30
 
 ### Security

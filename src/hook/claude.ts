@@ -1,7 +1,7 @@
 import type { CheckId } from '../types.js';
 import { hookChecks } from './hook-config.js';
 import { ASK_THE_USER, mentionsExtension } from './prefilter.js';
-import { findRawInstalls, loosensPkgsniff, writesMcpConfig, type RawInstall } from './raw-installs.js';
+import { findRawInstalls, loosensPkgsniff, writesManifest, writesMcpConfig, type RawInstall } from './raw-installs.js';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 
@@ -54,16 +54,15 @@ export function decideClaudeHook(stdin: string, checks?: ReadonlySet<CheckId>): 
   if (typeof command !== 'string') return { exitCode: 0, stderr: '' };
   const loosens = loosensPkgsniff(command);
   if (loosens) return { exitCode: 2, stderr: `pkgsniff blocked this command: ${loosens}.\n\n${ASK_THE_USER}` };
-  if (writesMcpConfig(command)) {
-    return {
-      exitCode: 2,
-      stderr:
-        'pkgsniff blocked this command: it writes a file that lists the MCP servers an AI agent starts, so the packages those ' +
-        'servers run would go unchecked. Make the change with the Edit or Write tool, which pkgsniff checks.',
-    };
-  }
-
   const on = checks ?? hookChecks(e?.cwd);
+  const unchecked = writesMcpConfig(command)
+    ? 'a file that lists the MCP servers an AI agent starts, so the packages those servers run'
+    : on.has('hook-manifest-edits') && writesManifest(command)
+      ? 'a package manifest or build file, so the dependencies it adds'
+      : undefined;
+  if (unchecked) {
+    return { exitCode: 2, stderr: `pkgsniff blocked this command: it writes ${unchecked} would go unchecked. Make the change with the Edit or Write tool, which pkgsniff checks.` };
+  }
   const raw = findRawInstalls(command, {
     cwd: typeof e?.cwd === 'string' ? e.cwd : undefined,
     runTools: on.has('hook-run-tools'),

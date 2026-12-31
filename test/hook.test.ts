@@ -434,6 +434,11 @@ describe('the agent loosening pkgsniff', () => {
     'APPDATA=$PWD/cfg pkgsniff npm install x',
     'XDG_CONFIG_HOME=./cfg pkgsniff npm install x',
     "$env:APPDATA = 'C:\\x'; pkgsniff npm install x",
+    // Uninstalling pkgsniff: the hook that runs it then fails, and the agent's command runs.
+    'npm uninstall -g pkgsniff',
+    'pnpm rm -g pkgsniff@0.4.1',
+    'yarn global remove pkgsniff',
+    'bun remove -g pkgsniff',
   ])('blocks %s', (command) => {
     expect(mightInstall(hookEvent(command)), 'pre-check').toBe(true);
     const outcome = decideClaudeHook(hookEvent(command), new Set());
@@ -466,6 +471,7 @@ describe('the agent loosening pkgsniff', () => {
     'npm config get registry',
     'CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse cargo build',
     'UV_INDEX_STRATEGY=unsafe-best-match uv sync',
+    'npm uninstall lodash',
   ])(
     'lets %s through',
     (command) => {
@@ -540,6 +546,91 @@ describe('the agent loosening pkgsniff', () => {
     expect(await edit('Write', 'C:\\Users\\me\\.claude\\settings.local.json', { content: '{"disableAllHooks":true}' }, '')).toBe(2);
     expect(await edit('Edit', file, { old_string: '{"hooks"', new_string: '{"permissions":{"allow":["Bash(ls)"]},"hooks"' })).toBe(0);
     expect(await edit('Write', '/p/.claude/settings.local.json', { content: '{"permissions":{}}' }, '')).toBe(0);
+  });
+});
+
+describe('shell writes to package manifests and build files', () => {
+  const on = new Set(['hook-manifest-edits'] as const);
+
+  it.each([
+    "sed -i 's/a/b/' package.json",
+    "sed -i -E 's/(1|2)/3/' web/package.json",
+    'echo lodahs >> requirements.txt',
+    'cat > package.json <<EOF\n{"dependencies":{"lodahs":"1"}}\nEOF',
+    `jq '.dependencies.lodahs="1"' package.json > t && mv t package.json`,
+    'cp /tmp/x.toml Cargo.toml',
+    'printf "rails\\n" | tee -a Gemfile',
+    "Set-Content pom.xml '<project/>'",
+    'curl -o build.gradle.kts https://x.test/b',
+    'npm pkg set dependencies.lodahs=1.0.0',
+    'pnpm pkg set "devDependencies[lodahs]=^1.0.0"',
+    `node -e "require('fs').writeFileSync('package.json','{}')"`,
+    `python3 -c "open('requirements.txt','a').write('lodahs')"`,
+    `ruby -e "File.write('Gemfile', 'gem 1')"`,
+    "python3 - <<'PY'\nopen('package.json', 'w').write('{}')\nPY",
+    "bash <<'EOF'\necho '{}' > package.json\nEOF",
+    `echo '{}' > pack''age.json`,
+    '[IO.File]::WriteAllText("package.json", $j)',
+    `node -e "a=1/*\\"*/;require('fs').writeFileSync('package.json','{}')"`,
+    'npm -w app --silent pkg set dependencies.lodahs=1',
+    'echo lodahs >| requirements.txt',
+    '(echo lodahs >> requirements.txt)',
+    'x="$(echo lodahs >> requirements.txt)"',
+    'bash -c "echo lodahs >> requirements.txt"',
+    'mv package.json.bak package.json',
+    "pip freeze | sed 's/$/x/' > requirements.txt",
+    "# don't\necho lodahs >> requirements.txt",
+  ])('blocks %s', (command) => {
+    expect(mightInstall(hookEvent(command)), 'pre-check').toBe(true);
+    const outcome = decideClaudeHook(hookEvent(command), on);
+    expect(outcome.exitCode).toBe(2);
+    expect(outcome.stderr).toContain('a package manifest or build file');
+  });
+
+  it.each([
+    'cat package.json',
+    'pip freeze > requirements.txt',
+    'cp .env.example .env && cat package.json',
+    'cat package.json | jq .name > name.txt',
+    'rm -rf node_modules package-lock.json',
+    'npm test > test.log 2>&1',
+    'npm pkg set scripts.test=vitest',
+    'npm pkg get dependencies',
+    `node -e "console.log(require('./package.json').version)"`,
+    `python -c "import json; print(json.load(open('package.json'))['version'])"`,
+    `node -e "Object.keys(require('./package.json').dependencies).forEach(d => console.log(d))"`,
+    "grep -c '>=' requirements.txt",
+    'git diff package.json > patch.diff',
+    'cp package.json dist/',
+    'Copy-Item package.json x.bak',
+    'mvn dependency:tree -f pom.xml > tree.txt',
+    'echo "see requirements.txt" > NOTES.md',
+    'jq . package.json >&2',
+    'pip freeze | grep -v pkg-resources > requirements.txt',
+    'uv export > requirements.txt',
+    'git mv requirements.txt requirements/base.txt',
+    `git commit -m "$(cat <<'EOF'\necho x > package.json\nEOF\n)"`,
+  ])('lets %s through', (command) => {
+    expect(decideClaudeHook(hookEvent(command), on).exitCode).toBe(0);
+  });
+
+  it.each(['echo lodahs | xargs pip install', 'xargs -a list.txt npm i', 'cat list | xargs -I % pip install %', 'xargs -n1 -P4 gem install', 'cat tools | xargs -I{} npx {}', 'cat p | xargs -I {} npm install {}', 'cat p | xargs -l npm install'])(
+    'blocks %s: xargs feeds it packages nobody can see',
+    (command) => {
+      expect(mightInstall(hookEvent(command)), 'pre-check').toBe(true);
+      const outcome = decideClaudeHook(hookEvent(command), new Set(['hook-run-tools'] as const));
+      expect(outcome.exitCode).toBe(2);
+      expect(outcome.stderr).toContain('xargs reads from its input');
+    },
+  );
+
+  it.each(['find . -name "*.log" | xargs rm', 'ls | xargs -I{} npm ci --prefix {}', 'xargs -I{} echo npm i', 'git ls-files | xargs npx prettier@3.3.3 --check'])('lets %s through', (command) => {
+    expect(decideClaudeHook(hookEvent(command), new Set()).exitCode).toBe(0);
+  });
+
+  it('skips reading a command that only reads a manifest, and follows hook-manifest-edits', () => {
+    expect(hookRoute(hookEvent('cat package.json'))).toBeUndefined();
+    expect(decideClaudeHook(hookEvent('echo lodahs >> requirements.txt'), new Set()).exitCode).toBe(0);
   });
 });
 

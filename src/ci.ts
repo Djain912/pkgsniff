@@ -1,7 +1,8 @@
 // "pkgsniff ci": for pull requests and CI. The dependencies a change adds to package.json,
 // pyproject.toml, requirements files, Pipfile, Cargo.toml, a Gemfile or gemspec, pom.xml,
 // build.gradle(.kts) or a Gradle version catalog are checked, and so is every package a lockfile now pins that it did
-// not pin before (new, or at a new version: the transitive ones too). Every public-registry
+// not pin before (new, or at a new version: the transitive ones too), and every package an MCP server, hook command
+// or OpenCode plugin added to an agent's config starts. Every public-registry
 // package the lockfiles pin is looked up in OSV.dev's database of known malware. In GitHub
 // Actions, problems are also marked on the lines that added them and written to the job summary.
 
@@ -15,7 +16,10 @@ import { lockfileDefaultsFor, lockfileEcosystem, scanLockfile, type LockedPackag
 import { findProjectConfig, PROJECT_CONFIG, type ConfigInputs, type LoadedConfig } from './config.js';
 import { addedArtifacts, buildFileKind } from './hook/build-files.js';
 import { privateGroups } from './hook/edits.js';
+import { exactVersion, launchesAdded, launchTargets } from './hook/extensions.js';
 import { addedDependencies, manifestKind } from './hook/manifests.js';
+import { AGENT_SETTINGS, INSTRUCTION_FILE, MCP_CONFIG } from './hook/prefilter.js';
+import { HIDDEN_TEXT, hiddenLinesAdded } from './hidden-text.js';
 import { UsageError, type AllowRule, type CheckId, type Client, type Ecosystem, type Finding, type PackageReport, type PackageRequest, type Policy, type Verdict } from './types.js';
 
 /** A dependency the change adds, and where. */
@@ -31,6 +35,10 @@ export interface AddedDependency {
   range?: string;
   /** Pinned in a lockfile (`raw` names the exact version), not declared in a manifest. */
   locked?: true;
+  /** Started by what an agent's config adds ('MCP server "github"'), at every session: it must name an exact version. */
+  launch?: string;
+  /** Why pkgsniff can't check what the launch starts (a git or URL source, options it can't read): blocked unlooked-up. */
+  problem?: string;
 }
 
 /** One dependency's result: a report, or why it wasn't checked. */
@@ -74,6 +82,8 @@ export interface CiResult {
   acceptedRisks: AcceptedRisk[];
   /** Allow entries that don't apply (expired, or missing what acceptedRisks asks for), and a .pkgsniff.json the change breaks. */
   policyNotes: string[];
+  /** Lines added to agents' instruction files with characters people can't see (hidden-text.ts). */
+  hiddenText: Array<{ file: string; line: number; codes: string[] }>;
 }
 
 interface Io {
@@ -231,6 +241,27 @@ function changedFiles(base: string | undefined, cwd: string, git: CiDeps['git'])
   return [...new Set([...listed.out.split('\0'), ...(untracked.ok ? untracked.out.split('\0') : [])].filter(Boolean))].sort();
 }
 
+/** A file as the base commit had it; '' without a base, or when it is new. */
+function atBase(base: string | undefined, file: string, cwd: string, git: CiDeps['git']): string {
+  const old = base ? git(['show', `${base}:./${file}`], cwd) : undefined;
+  return old?.ok ? lf(old.out) : '';
+}
+
+/** The lines the files add to agents' instruction files (CLAUDE.md, AGENTS.md, Cursor rules) with hidden characters. */
+export function hiddenTextSince(base: string | undefined, cwd: string, git: CiDeps['git'], read: (file: string) => string): CiResult['hiddenText'] {
+  return changedFiles(base, cwd, git)
+    .filter((file) => INSTRUCTION_FILE.test(file))
+    .flatMap((file) => {
+      let after: string;
+      try {
+        after = lf(read(path.join(cwd, file)));
+      } catch {
+        return [];
+      }
+      return hiddenLinesAdded(atBase(base, file, cwd, git), after).map((h) => ({ file, ...h }));
+    });
+}
+
 /**
  * The dependencies the files add: since `base`, or every one they declare. With a base, also
  * every package a lockfile pins that it did not pin at the base.
@@ -241,20 +272,20 @@ export function addedSince(base: string | undefined, cwd: string, git: CiDeps['g
   for (const file of changedFiles(base, cwd, git)) {
     const manifest = manifestKind(file);
     const build = buildFileKind(file);
-    const lock = base && !manifest && !build ? lockfileEcosystem(file) : undefined;
-    if (!manifest && !build && !lock) continue;
+    // The files the hook checks launches in (edits.ts): MCP configs, and agents' JSON and TOML settings.
+    const config = !manifest && !build && (MCP_CONFIG.test(file) || (AGENT_SETTINGS.test(file) && /\.(?:jsonc?|toml)$/i.test(file)));
+    const lock = base && !manifest && !build && !config ? lockfileEcosystem(file) : undefined;
+    if (!manifest && !build && !lock && !config) continue;
     let after: string;
     try {
       after = lf(read(path.join(cwd, file)));
     } catch {
       continue;
     }
-    let before = '';
-    if (base) {
-      const old = git(['show', `${base}:./${file}`], cwd);
-      if (old.ok) before = lf(old.out);
-    }
-    if (lock) {
+    const before = atBase(base, file, cwd, git);
+    if (config) {
+      added.push(...launchedBy(file, before, after, cwd));
+    } else if (lock) {
       let pins: LockedPackage[];
       try {
         pins = newPins(file, before, after, cwd);
@@ -275,6 +306,30 @@ export function addedSince(base: string | undefined, cwd: string, git: CiDeps['g
     }
   }
   return added;
+}
+
+/** The packages the MCP servers, hook commands and plugins a config adds would start, and the launches pkgsniff can't check. */
+function launchedBy(file: string, before: string, after: string, cwd: string): AddedDependency[] {
+  const launches = launchesAdded(before, after, file);
+  const blocked = (label: string, problem: string, line: number): AddedDependency => ({ file, line, ecosystem: 'npm', name: label, raw: label, launch: label, problem });
+  if (typeof launches === 'string') return [blocked(path.basename(file), `${launches}.`, 1)];
+  return launches.flatMap((l) => launchTargets(l, cwd)).flatMap((t) => {
+    const server = /"(.+)"/.exec(t.label)?.[1];
+    if ('problem' in t) return [blocked(t.label, t.problem, server ? lineOf(after, server) : 1)];
+    const ecosystem: Ecosystem = t.client === 'npm' ? 'npm' : 'pypi';
+    return t.specs.map((raw) => ({ file, line: lineOf(after, raw), ecosystem, name: raw, raw, launch: t.label }));
+  });
+}
+
+/** Why a launch is blocked whatever its checks say: pkgsniff can't check it, or it names no exact version (extensions.ts). */
+function launchFindings(d: AddedDependency, report: PackageReport | undefined): Finding[] {
+  const block = (message: string): Finding[] => [{ check: 'hook-extensions', severity: 'block', message }];
+  if (d.problem !== undefined) return block(d.problem);
+  if (d.launch === undefined) return [];
+  // Only a spec the registry's parser refuses comes back unchecked.
+  if (!report) return block(`${d.launch} runs ${d.raw}, which pkgsniff can't check (not a registry package).`);
+  if (exactVersion(d.ecosystem === 'npm' ? 'npm' : 'pip', report.request.range)) return [];
+  return block(`${d.launch} runs ${d.raw} with no exact version, so each start fetches whatever is newest, a release nobody checked. Pin ${report.installSpec ?? report.request.raw}.`);
 }
 
 const defaultDeps: CiDeps = {
@@ -357,11 +412,15 @@ export async function runCi(
 
 async function sniff(parsed: Extract<ParsedArgs, { command: 'ci' }>, cwd: string, top: string, deps: CiDeps): Promise<CiResult> {
   const { options } = parsed;
-  const added = parsed.base || parsed.all ? addedSince(parsed.base, cwd, deps.git, (f) => readFileSync(f, 'utf8')) : [];
+  const read = (f: string) => readFileSync(f, 'utf8');
+  const found = parsed.base || parsed.all ? addedSince(parsed.base, cwd, deps.git, read) : [];
   const { configFor, policyFor } = await import('./setup.js');
   const project = parsed.base ? baseProjectConfig(parsed.base, cwd, deps.git) : undefined;
   const config = configFor(cwd, options, project);
   const base = policyFor(options, config);
+  const hiddenText = (parsed.base || parsed.all) && base.checks.has('hook-hidden-text') ? hiddenTextSince(parsed.base, cwd, deps.git, read) : [];
+  // What agents' configs start follows the hook's check of it.
+  const added = base.checks.has('hook-extensions') ? found : found.filter((d) => d.launch === undefined);
   // The .pkgsniff.json files the change edits, each as it will be once merged: the one that applies here, and any in subfolders.
   const reviews = parsed.base
     ? [...new Set([cwd, ...changedFiles(parsed.base, cwd, deps.git).filter((f) => path.basename(f) === PROJECT_CONFIG).map((f) => path.join(cwd, path.dirname(f)))])].map(
@@ -374,12 +433,13 @@ async function sniff(parsed: Extract<ParsedArgs, { command: 'ci' }>, cwd: string
   const without = (...ids: CheckId[]): Policy => ({ ...base, checks: new Set([...base.checks].filter((id) => !ids.includes(id))) });
   // A manifest names a range: the package manager installs the newest matching version, however new. Check that one.
   const declared = without('cooldown');
-  // A lockfile names the exact version (so a brand-new one warns), and lists its dependencies itself.
+  // A lockfile names the exact version (so a brand-new one warns), and lists its dependencies itself. So must a launch.
   const locked = without('dependencies');
 
   const groups = new Map<string, number[]>();
   added.forEach((d, i) => {
-    const key = `${d.ecosystem}${d.locked ? ' locked' : ''}`;
+    if (d.problem !== undefined) return;
+    const key = `${d.ecosystem}${d.locked ? ' locked' : d.launch !== undefined ? ' launch' : ''}`;
     groups.set(key, [...(groups.get(key) ?? []), i]);
   });
   const answers: Checked[] = added.map(() => ({}));
@@ -387,25 +447,27 @@ async function sniff(parsed: Extract<ParsedArgs, { command: 'ci' }>, cwd: string
   await Promise.all(
     [...groups.values()].map(async (slots) => {
       const first = added[slots[0]!]!;
-      const got = await deps.check(first.ecosystem, slots.map((i) => added[i]!), cwd, first.locked ? locked : declared, options.noCache);
+      const got = await deps.check(first.ecosystem, slots.map((i) => added[i]!), cwd, first.locked || first.launch !== undefined ? locked : declared, options.noCache);
       slots.forEach((i, k) => (answers[i] = got[k] ?? { skipped: 'not checked' }));
     }),
   );
   const dependencies = added.map((d, i) => {
     const { report, skipped } = answers[i]!;
+    const launch = launchFindings(d, report);
     return {
       ...d,
-      verdict: report?.verdict ?? ('skipped' as const),
+      verdict: launch.length > 0 ? ('block' as const) : (report?.verdict ?? ('skipped' as const)),
       version: report?.facts?.version ?? null,
-      findings: report?.findings ?? [],
-      ...(report ? {} : { skipped: skipped ?? 'not checked' }),
+      findings: [...(report?.findings ?? []), ...launch],
+      ...(report || launch.length > 0 ? {} : { skipped: skipped ?? 'not checked' }),
     };
   });
   const audited = await audit;
   const verdicts: Verdict[] = dependencies.map((d) => d.verdict).filter((v): v is Verdict => v !== 'skipped');
   if (audited.data) verdicts.push(audited.data.verdict);
+  if (hiddenText.length > 0) verdicts.push('block');
   const verdict: Verdict = verdicts.includes('block') ? 'block' : verdicts.includes('warn') || broken.length > 0 ? 'warn' : 'pass';
-  return { verdict, base: parsed.base ?? null, dependencies, audit: audited, acceptedRisks: risks, policyNotes };
+  return { verdict, base: parsed.base ?? null, dependencies, audit: audited, acceptedRisks: risks, policyNotes, hiddenText };
 }
 
 const where = (d: AddedDependency) => `${d.file}:${d.line}`;
@@ -443,6 +505,8 @@ function render(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci' }>, col
     }
   }
   if (listed.length > 0) lines.push('');
+  for (const h of r.hiddenText) lines.push(`${badge.block}  ${h.file}:${h.line}  ${HIDDEN_TEXT}: ${h.codes.join(', ')}`);
+  if (r.hiddenText.length > 0) lines.push('');
 
   const a = r.audit;
   if (a.data) {
@@ -466,7 +530,7 @@ function render(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci' }>, col
   for (const note of r.policyNotes) lines.push(yellow(note));
   if (r.policyNotes.length > 0) lines.push('');
   if (r.verdict === 'block') {
-    lines.push(red('Blocked. Replace or remove the blocked packages: they fail the checks.'));
+    lines.push(red('Blocked. Replace or remove what is marked BLOCK: it fails the checks.'));
   } else if (r.verdict === 'warn') {
     lines.push(yellow('Allowed, with warnings.'));
   } else {
@@ -499,6 +563,10 @@ export function annotations(r: CiResult, prefix: string): string[] {
     const message = `${f.name}@${f.version} is reported as malware (${f.malware.join(', ')}). Remove it, then check the machines that installed it: malware runs when it is installed.`;
     lines.push(`::error file=${escapeProperty(rel(f.file))},title=${escapeProperty(`pkgsniff: ${f.name} is known malware`)}::${escapeData(message)}`);
   }
+  for (const h of r.hiddenText) {
+    const message = `This line has ${HIDDEN_TEXT} (${h.codes.join(', ')}). AI agents follow this file, so hidden text gives them orders nobody reviewing it sees.`;
+    lines.push(`::error file=${escapeProperty(rel(h.file))},line=${h.line},title=${escapeProperty(`pkgsniff: hidden text in ${path.basename(h.file)}`)}::${escapeData(message)}`);
+  }
   if (r.audit.error) lines.push(`::warning title=pkgsniff::${escapeData(`Lockfiles not audited: could not ask OSV.dev (${r.audit.error}).`)}`);
   for (const k of r.acceptedRisks) {
     lines.push(`::notice file=${escapeProperty(rel(k.file))},line=${k.line},title=${escapeProperty(`pkgsniff: accepted risk for ${k.package}`)}::${escapeData(`${riskText(k)}. It applies once this change is merged.`)}`);
@@ -529,6 +597,9 @@ export function summary(r: CiResult, parsed: Extract<ParsedArgs, { command: 'ci'
     lines.push('');
   } else if ((parsed.base || parsed.all) && locked === 0) {
     lines.push('No dependencies added.', '');
+  }
+  if (r.hiddenText.length > 0) {
+    lines.push(`Hidden text in agents' instruction files (${HIDDEN_TEXT}):`, '', ...r.hiddenText.map((h) => `- **BLOCK** \`${cell(h.file)}:${h.line}\`: ${cell(h.codes.join(', '))}`), '');
   }
   if (locked > 0) lines.push(`Lockfiles: ${locked} package${locked === 1 ? '' : 's'} new or at a new version, checked like added dependencies${listed.some((d) => d.locked) ? '' : ': all passed'}.`, '');
   const a = r.audit;

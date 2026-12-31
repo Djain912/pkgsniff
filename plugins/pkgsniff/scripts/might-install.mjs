@@ -28,8 +28,15 @@ const AGENT_SETTINGS =
 /** Commands that might loosen pkgsniff (hook/raw-installs.ts, loosensPkgsniff). Quotes and backslashes are gone by now. */
 const MENTIONS_SETTINGS =
   /pkgsniff|npmrc|yarnrc|bunfig|pip\.(?:conf|ini)|uv\.toml|\.cargo|config\s+set|source\s+add|npm_config_|(?:pip|uv)_(?:index|extra|default|find|config|trusted|no_binary|insecure)|poetry_|node_tls|cargo_registr|yarn_npm|bun_config|gemrc|\.bundle|gem\s+so|bundler?\s+config|bundle_(?:mirror|gemfile|config|user_config|user_home|app_config)|mcp[._-](?:json|config|settings)|claude_desktop_config|\.claude|claude\s+plugin|\.codex|\.gemini|\.github|\.cursor|\.devin|\.windsurf|\.clinerules|cline.?hooks|opencode|setx|SetEnvironmentVariable|HKCU|HKEY_CURRENT_USER|pkgsni~/i;
+/** Shell ways of writing, replacing or deleting a file (not 2>/dev/null, sed -n or Get-Content, which only read). */
+const WRITES_FILE =
+  /(?<![\d&])>(?!&|\s*(?:\/dev\/null|\$null|nul)\b)|\btee\b|\bsed\b[^|;&]*\s-(?:[a-z]*i|-in-place)|\b(?:cp|mv|copy|move|ren|ln|rsync|rm|del|erase|unlink)\b|\btruncate\b|\bpatch\b|\bperl\b[^|;&]*\s-(?:[a-z]*i|pe)|\b(?:curl|wget)\b[^|;&]*\s-(?:[a-z]*[oO]|output)\b|(?:Set|Add|Clear)-Content|(?:New|Remove|Move|Copy|Rename)-Item|Out-File/i;
+const SCRIPT_WRITES =
+  /writeFile|writeTextFile|appendFile|createWriteStream|outputFile|outputJson|writeJson|copyFile|cpSync|\brename|write_text|write_bytes|\.write\(|\bopen\s*\(|shutil\.(?:copy|move)|os\.replace|FileUtils\.|Bun\.write|\b(?:File|IO)\.(?:bin)?write|file_put_contents|WriteAll|AppendAll|\[(?:System\.)?IO\.File\]/i;
 const MENTIONS_BUILD_FILE = /pom\.xml|\.gradle|\.versions\.toml|package\.json|pyproject\.toml|requirements|pipfile|cargo\.toml|gemfile|gems\.rb|gemspec/i;
 const MCP_CONFIG = /(?:^|[\\/])(?:(?:\.|managed-)?mcp\.json|mcp_config(?:\.local)?\.json|mcp-config\.json|(?:cline_)?mcp_settings\.json|claude_desktop_config\.json|\.claude\.json|\.grok[\\/]config\.toml|\.continue[\\/]mcpServers[\\/][^\\/]+\.json|zed[\\/]settings\.json)$/i;
+const INSTRUCTION_FILE =
+  /(?:^|[\\/])(?:(?:CLAUDE|AGENTS|GEMINI)(?:\.local|\.override)?\.md|SKILL\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md|[^\\/]+\.(?:instructions|prompt)\.md|\.(?:cursor|windsurf)[\\/]rules[\\/][^\\/]+|\.clinerules(?:[\\/][^\\/]+)?|\.claude[\\/](?:commands|agents|skills)[\\/].+\.md)$/i;
 const MENTIONS_EXTENSION = /\bmcp\s+(?:add|install)|--add-mcp|\b(?:add|install)-mcp\b|\bskills\s+a\b|\bclone\b|\bdegit\b|\btiged\b|\bskills?\s+(?:add|install)\b|\bmarketplace\s+add\b|\bplugin\s+(?:add|install)\b|\bextensions\s+install\b|\bsubmodule\s+add\b|install-skill-from-github/i;
 
 const unquote = (input) => input.replace(/['"`\\^]/g, '');
@@ -47,7 +54,7 @@ export function mightInstall(input) {
   const toolInput = event?.tool_input;
   if (typeof event?.tool_name === 'string' && EDIT_TOOLS.has(event.tool_name)) {
     const file = toolInput?.file_path;
-    return typeof file === 'string' && [BUILD_FILE, MANIFEST_FILE, SETTINGS_FILE, AGENT_SETTINGS, MCP_CONFIG].some((re) => re.test(filePath(file)));
+    return typeof file === 'string' && [BUILD_FILE, MANIFEST_FILE, SETTINGS_FILE, AGENT_SETTINGS, MCP_CONFIG, INSTRUCTION_FILE].some((re) => re.test(filePath(file)));
   }
   const command = toolInput?.command;
   if (typeof command !== 'string') return false;
@@ -55,6 +62,8 @@ export function mightInstall(input) {
   return (
     (PACKAGE_MANAGER.test(text) && (INSTALL_VERB.test(text) || RUN_OR_UPDATE_WORD.test(text) || UV_WITH_FLAG.test(text))) ||
     MENTIONS_SETTINGS.test(text) ||
-    MENTIONS_EXTENSION.test(text)
+    MENTIONS_EXTENSION.test(text) ||
+    (MENTIONS_BUILD_FILE.test(text) && (WRITES_FILE.test(text) || SCRIPT_WRITES.test(text))) ||
+    /\bpkg\s+set\b/i.test(text)
   );
 }

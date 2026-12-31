@@ -133,7 +133,7 @@
         <a href="../claude-code/">Claude Code hook</a>
         <a href="../mcp-server/" aria-current="page">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
-        <a href="../checks/">All 22 checks</a>
+        <a href="../checks/">All 23 checks</a>
       </nav>
       <div class="nav-actions">
         <a class="btn btn-ghost btn-sm" href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">
@@ -195,7 +195,7 @@
 Checked with pkgsniff 0.4.1. Nothing was installed.</pre>
 
         <h2>Use the same rules everywhere</h2>
-        <p>The tools read the settings of the project they check: its <code>.pkgsniff.json</code> and your user config, the same <a href="../checks/">22 checks</a> the command line and the Claude Code hook use. They have no option to turn checks off, so the agent can't relax them.</p>
+        <p>The tools read the settings of the project they check: its <code>.pkgsniff.json</code> and your user config, the same <a href="../checks/">23 checks</a> the command line and the Claude Code hook use. They have no option to turn checks off, so the agent can't relax them.</p>
         <pre class="code"><span class="p">$</span> pkgsniff checks
 <span class="p">$</span> pkgsniff checks enable vulnerabilities</pre>
 
@@ -204,6 +204,7 @@ Checked with pkgsniff 0.4.1. Nothing was installed.</pre>
         <ul>
           <li><code>pkgsniff init</code> in the project adds the hook that blocks installs which skip pkgsniff.</li>
           <li>The GitHub Action checks what every pull request adds, whichever agent or person wrote it.</li>
+          <li><code>pkgsniff mcp check</code> checks the MCP servers your agents already start, in the project and in your home folder: each package must pass and name an exact version, since <code>npx -y some-server</code> runs whatever release is newest.</li>
         </ul>
 
         <h2>Speed</h2>
@@ -241,7 +242,7 @@ Checked with pkgsniff 0.4.1. Nothing was installed.</pre>
           <a class="card" href="../claude-code/"><h3>Claude Code hook</h3><p>The hook <code>pkgsniff init</code> adds, and how to set it up for a team.</p></a>
           <a class="card" href="../github-action/"><h3>GitHub Action</h3><p>Block hallucinated, typosquatted and malicious packages in pull requests.</p></a>
           <a class="card" href="../check-package-before-install/"><h3>Check a package</h3><p>Six questions to answer before you install an npm, PyPI or Rust package.</p></a>
-          <a class="card" href="../checks/"><h3>All 22 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
+          <a class="card" href="../checks/"><h3>All 23 checks</h3><p>Every check pkgsniff runs, what it blocks, and how to turn it off.</p></a>
           <a class="card" href="../compare/"><h3>How it compares</h3><p>pkgsniff vs npm audit, Dependabot, Socket and Snyk.</p></a>
         </div>
       </nav>
@@ -259,7 +260,7 @@ Checked with pkgsniff 0.4.1. Nothing was installed.</pre>
         <a href="../mcp-server/">MCP server</a>
         <a href="../github-action/">GitHub Action</a>
         <a href="../compare/">Compare</a>
-        <a href="../checks/">All 22 checks</a>
+        <a href="../checks/">All 23 checks</a>
         <a href="https://github.com/Djain912/pkgsniff" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.npmjs.com/package/pkgsniff" target="_blank" rel="noopener">npm</a>
         <a href="../llms.txt">llms.txt</a>

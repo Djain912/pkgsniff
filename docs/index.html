@@ -138,7 +138,7 @@
         "@type": "VideoObject",
         "@id": "https://djain912.github.io/pkgsniff/#video",
         "name": "pkgsniff in 32 seconds",
-        "description": "pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, cv2 (a Python import name; the package is opencv-python), a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 22 checks, the Claude Code hook, and the four ways to use it: the CLI, a Claude Code plugin, an MCP server for Cursor, VS Code and Claude Desktop, and a GitHub Action.",
+        "description": "pkgsniff as a sniffer dog at a package checkpoint: it blocks a hallucinated name, cv2 (a Python import name; the package is opencv-python), a typosquat of express, known malware and a brand-new upload, lets react through, then shows its 23 checks, the Claude Code hook, and the four ways to use it: the CLI, a Claude Code plugin, an MCP server for Cursor, VS Code and Claude Desktop, and a GitHub Action.",
         "thumbnailUrl": [
           "https://djain912.github.io/pkgsniff/assets/poster.jpg",
           "https://djain912.github.io/pkgsniff/assets/og-image.jpg"
@@ -379,7 +379,7 @@
       <div class="wrap strip-inner">
         <div class="stat"><b>5</b><span>registries</span></div>
         <div class="stat"><b>13</b><span>package managers</span></div>
-        <div class="stat"><b>22</b><span>checks, 18 on by default</span></div>
+        <div class="stat"><b>23</b><span>checks, 19 on by default</span></div>
         <div class="stat"><b>0.2<small>s</small></b><span>per check, from cache</span></div>
         <div class="stat"><b>0</b><span>telemetry</span></div>
       </div>
@@ -497,7 +497,7 @@
       <div class="wrap">
         <div class="section-head reveal">
           <p class="kicker">The checks</p>
-          <h2 id="checks-title">22 checks. <em>You choose</em> which run.</h2>
+          <h2 id="checks-title">23 checks. <em>You choose</em> which run.</h2>
           <p>17 are on by default. Each one is cheap, since most read data the registry lookup already returned. Turn any of them on or off for a project, for all your projects, or for one run.</p>
         </div>
 
@@ -568,7 +568,7 @@
             <h3>From the command line</h3>
             <p>Writes <code>.pkgsniff.json</code> in your project. Add <code>--global</code> for every project.</p>
 <pre class="code"><span class="p">$</span> pkgsniff checks
-<span class="c">pkgsniff checks: 18 of 22 on</span>
+<span class="c">pkgsniff checks: 19 of 23 on</span>
 <span class="p">$</span> pkgsniff checks enable vulnerabilities
 <span class="p">$</span> pkgsniff checks disable popularity
 <span class="p">$</span> pkgsniff checks allow npm:left-pad age <span class="c"># one package</span>
@@ -737,7 +737,7 @@ lodahs@^4.17.21
             <a href="media/pkgsniff-demo.mp4">Watch the video (MP4)</a>
           </video>
         </div>
-        <div class="video-notes"><span>sound on</span><span>the dog sniffs each package</span><span>bad ones get blocked</span><span>22 checks, your choice</span><span>CLI, MCP, plugin, Action</span></div>
+        <div class="video-notes"><span>sound on</span><span>the dog sniffs each package</span><span>bad ones get blocked</span><span>23 checks, your choice</span><span>CLI, MCP, plugin, Action</span></div>
       </div>
     </section>
 
@@ -762,7 +762,7 @@ lodahs@^4.17.21
           <article class="card feat reveal">
             <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg></span>
             <h3>Audit what's already there</h3>
-            <p><code>pkgsniff audit</code> looks up every public-registry package in your lockfile in the known-malware list: npm, pnpm, yarn, bun, uv, poetry, Pipfile.lock, requirements.txt and Cargo.lock. Private, git, file, URL and source-less entries are skipped and counted.</p>
+            <p><code>pkgsniff audit</code> looks up every public-registry package in your lockfile in the known-malware list: npm, pnpm, yarn, bun, uv, poetry, Pipfile.lock, requirements.txt and Cargo.lock. Private, git, file, URL and source-less entries are skipped and counted. <code>pkgsniff mcp check</code> does the same for the MCP servers and hook commands your AI agents already start.</p>
           </article>
           <article class="card feat reveal">
             <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
@@ -818,7 +818,7 @@ lodahs@^4.17.21
             <span class="go">Read the guide →</span>
           </a>
           <a class="card reveal" href="checks/">
-            <h3>All 22 checks</h3>
+            <h3>All 23 checks</h3>
             <p>Every check pkgsniff runs, what it blocks, and how to turn it on or off.</p>
             <span class="go">See the checks →</span>
           </a>

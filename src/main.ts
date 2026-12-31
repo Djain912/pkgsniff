@@ -112,6 +112,8 @@ export async function main(argv: string[]): Promise<number> {
       return runTool(parsed);
     case 'ci':
       return (await import('./ci.js')).runCi(parsed, process.cwd(), { out, err, color: useColor() });
+    case 'mcp-check':
+      return (await import('./mcp-check.js')).runMcpCheck(process.cwd(), { out, err, color: useColor() });
     case 'mcp': {
       const [{ createServer }, { serveStdio }] = await Promise.all([import('./mcp/tools.js'), import('./mcp/server.js')]);
       if (process.stdin.isTTY) {

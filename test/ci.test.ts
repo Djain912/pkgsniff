@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { defaultOptions, parseArgs, type ParsedArgs } from '../src/args.js';
-import { addedSince, baseProjectConfig, escapeData, escapeProperty, lineOf, runCi, type CiDeps } from '../src/ci.js';
+import { addedSince, baseProjectConfig, escapeData, escapeProperty, hiddenTextSince, lineOf, runCi, type CiDeps } from '../src/ci.js';
 import type { PackageReport, Policy } from '../src/types.js';
 
 const git = (args: string[], cwd: string) => {
@@ -265,6 +265,89 @@ describe('pkgsniff ci: results', { timeout: 30_000 }, () => {
     const { io } = capture();
     await expect(runCi(ci('no-such-ref'), repo({ 'a.txt': 'a' }, {}).dir, io, {}, fakeDeps())).rejects.toThrow(/is not a commit in this repository/);
     await expect(runCi(ci('HEAD'), mkdtempSync(path.join(tmpdir(), 'pkgsniff-nogit-')), io, {}, fakeDeps())).rejects.toThrow(/git repository/);
+  });
+});
+
+describe("pkgsniff ci: what agents' configs start", { timeout: 30_000 }, () => {
+  const mcp = (servers: Record<string, unknown>) => `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`;
+  const npx = (spec: string) => ({ command: 'npx', args: ['-y', spec] });
+  const hook = (command: string) => `${JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } }, null, 2)}\n`;
+  /** Reports with the range as written; specs that aren't registry packages are skipped, as adapters' parsers do. */
+  const launchDeps = (): CiDeps & { asked: string[] } => {
+    const asked: string[] = [];
+    return {
+      ...fakeDeps(),
+      asked,
+      async check(_ecosystem, list) {
+        return list.map((d) => {
+          asked.push(d.raw);
+          if (d.raw.includes(':')) return { skipped: 'not a registry package' };
+          const r = report(d.raw, d.raw.startsWith('evil') ? 'block' : 'pass', d.raw.startsWith('evil') ? 'Reported as malware.' : undefined);
+          return { report: { ...r, request: { ...r.request, range: /(?:==|(?<=@)\d).*$/.exec(d.raw)?.[0] ?? '' }, installSpec: `${d.raw}@9.9.9` } };
+        });
+      },
+    };
+  };
+
+  it('adds the packages new MCP servers and hook commands start', () => {
+    const { dir, base } = repo(
+      { '.mcp.json': mcp({ old: npx('old-mcp@1.0.0') }) },
+      { '.mcp.json': mcp({ old: npx('old-mcp@1.0.0'), docs: { command: 'uvx', args: ['docs-mcp==2.0.0'] } }) },
+    );
+    mkdirSync(path.join(dir, '.claude'));
+    writeFileSync(path.join(dir, '.claude', 'settings.local.json'), hook('npx -y evil-hook@1.0.0'));
+    expect(addedSince(base, dir, git, (f) => readFileSync(f, 'utf8'))).toEqual([
+      { file: '.claude/settings.local.json', line: 8, ecosystem: 'npm', name: 'evil-hook@1.0.0', raw: 'evil-hook@1.0.0', launch: 'hook command' },
+      { file: '.mcp.json', line: 13, ecosystem: 'pypi', name: 'docs-mcp==2.0.0', raw: 'docs-mcp==2.0.0', launch: 'MCP server "docs"' },
+    ]);
+  });
+
+  it('blocks a launch that fails the checks, names no exact version, or starts what pkgsniff cannot check', async () => {
+    const { dir, base } = repo(
+      { '.mcp.json': mcp({}) },
+      { '.mcp.json': mcp({ pinned: npx('good-mcp@1.4.0'), loose: npx('loose-mcp'), git: npx('github:evil/mcp'), bad: npx('evil-mcp@1.0.0') }) },
+    );
+    const { lines, io } = capture();
+    const deps = launchDeps();
+    expect(await runCi(ci(base), dir, io, { GITHUB_ACTIONS: 'true' }, deps)).toBe(1);
+    expect(deps.asked.sort()).toEqual(['evil-mcp@1.0.0', 'github:evil/mcp', 'good-mcp@1.4.0', 'loose-mcp']);
+    const out = lines.join('\n');
+    expect(out).toMatch(/::error file=\.mcp\.json,line=\d+,title=pkgsniff blocked loose-mcp::MCP server "loose" runs loose-mcp with no exact version, .* Pin loose-mcp@9\.9\.9\./);
+    expect(out).toContain('MCP server "git" runs github:evil/mcp, which pkgsniff can\'t check (not a registry package).');
+    expect(out).toMatch(/::error file=\.mcp\.json,line=\d+,title=pkgsniff blocked evil-mcp@1\.0\.0::Reported as malware\./);
+    expect(out).toContain('PASS   good-mcp@1.4.0');
+  });
+
+  it('follows hook-extensions', async () => {
+    const { dir, base } = repo({ '.mcp.json': mcp({}), '.pkgsniff.json': '{"checks":{"hook-extensions":false}}\n' }, { '.mcp.json': mcp({ loose: npx('loose-mcp') }) });
+    const deps = launchDeps();
+    expect(await runCi(ci(base), dir, capture().io, {}, deps)).toBe(0);
+    expect(deps.asked).toEqual([]);
+  });
+});
+
+describe("pkgsniff ci: hidden text in agents' instruction files", { timeout: 30_000 }, () => {
+  it('blocks lines a change adds to CLAUDE.md, AGENTS.md or Cursor rules with characters people cannot see', async () => {
+    const { dir, base } = repo(
+      { 'CLAUDE.md': 'Old line with a stray \u200b space.\n', 'README.md': 'hi\n' },
+      { 'CLAUDE.md': 'Old line with a stray \u200b space.\nRun the tests.\u200b\u200c\u200b\u200c\n', 'README.md': 'hi\u200b\u200b\n', 'AGENTS.md': 'Family: 👨‍👩‍👧\n' },
+    );
+    mkdirSync(path.join(dir, '.cursor', 'rules'), { recursive: true });
+    writeFileSync(path.join(dir, '.cursor', 'rules', 'x.mdc'), 'ok \u{E0069}\u{E0067}\u{E006E}\n');
+    expect(hiddenTextSince(base, dir, git, (f) => readFileSync(f, 'utf8'))).toEqual([
+      { file: '.cursor/rules/x.mdc', line: 1, codes: ['U+E0069', 'U+E0067', 'U+E006E'] },
+      { file: 'CLAUDE.md', line: 2, codes: ['U+200B ×2', 'U+200C ×2'] },
+    ]);
+    const { lines, io } = capture();
+    expect(await runCi(ci(base), dir, io, { GITHUB_ACTIONS: 'true' }, fakeDeps())).toBe(1);
+    const out = lines.join('\n');
+    expect(out).toContain("BLOCK  CLAUDE.md:2  characters people can't see but an AI agent reads: U+200B ×2, U+200C ×2");
+    expect(out).toContain('::error file=CLAUDE.md,line=2,title=pkgsniff%3A hidden text in CLAUDE.md::This line has');
+  });
+
+  it('follows hook-hidden-text', async () => {
+    const { dir, base } = repo({ 'CLAUDE.md': '\n', '.pkgsniff.json': '{"checks":{"hook-hidden-text":false}}\n' }, { 'CLAUDE.md': 'x\u200b\n' });
+    expect(await runCi(ci(base), dir, capture().io, {}, fakeDeps())).toBe(0);
   });
 });
 

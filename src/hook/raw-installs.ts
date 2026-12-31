@@ -4,6 +4,8 @@ import { parseNpmSpec } from '../adapters/npm.js';
 import { parsePypiSpec } from '../adapters/pypi.js';
 import { parseGemSpec, RUBYGEMS_URL } from '../adapters/rubygems.js';
 import { isGemfile, isLooseningPackageManagerFlag, REMOTE_SOURCE, runToolAt, sourceFlagProblem, VALUE_FLAGS, type RunTool } from '../args.js';
+import { BUILD_FILE, filePath, MANIFEST_FILE, MCP_CONFIG, WRITES_FILE } from './prefilter.js';
+import { writtenFiles } from './shell-writes.js';
 import { planRun, readCreate, runsNpmPackage, splitPythonSpecs, type RunPlan } from '../run-tools.js';
 import { CLIENTS, ecosystemOf, isClient, type Client, type PackageRequest } from '../types.js';
 import { VERSION } from '../version.js';
@@ -205,7 +207,7 @@ export function splitCommands(input: string): string[][] {
       i += next === '\r' ? 2 : 1;
     } else if (ch === '\n' || ch === ';' || ch === '&' || ch === '|' || ch === '(' || ch === ')' || ch === '`') {
       endCommand();
-    } else if ((ch === '{' || ch === '}') && !inWord) {
+    } else if ((ch === '{' || ch === '}') && !inWord && !(ch === '{' && next === '}')) {
       // A group or block: { npm i x; }, PowerShell's if (...) { npm i x }. Inside a word (${VAR}) it's left alone.
       endCommand();
     } else if (/\s/.test(ch)) {
@@ -631,6 +633,7 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
   const program = words[i];
   if (program === undefined) return undefined;
   const wrapper = programNames(program).find((name) => WRAPPERS.has(name));
+  if (wrapper === 'xargs') return analyzeXargs(words.slice(i), opts);
   if (wrapper) {
     // rvm 3.3,jruby do gem install x / mise x node@20 -- npm i x: the command comes after "do" or "--".
     const start = wrapper === 'rvm' ? words.indexOf('do', i) : wrapper === 'mise' ? words.indexOf('--', i) : -1;
@@ -716,6 +719,40 @@ function analyze(words: string[], opts: RawInstallOptions = {}): RawInstall | un
   };
 }
 
+/** xargs options that take the next word as their value. */
+const XARGS_VALUE_FLAGS = new Set(['-a', '-d', '-E', '-L', '-n', '-P', '-s', '--arg-file', '--delimiter', '--eof', '--max-lines', '--max-args', '--max-procs', '--max-chars']);
+
+/**
+ * xargs runs a command with the words it reads added at the end, or in place of -I's placeholder. An install or
+ * tool run whose package comes from there installs one nobody can see; any other command is read as it is.
+ */
+function analyzeXargs(words: string[], opts: RawInstallOptions): RawInstall | undefined {
+  let placeholder: string | undefined;
+  for (let k = 1; k < words.length; k++) {
+    const w = words[k]!;
+    const replace = /^-I(.*)$/.exec(w) ?? /^(?:-i|--replace=?)(.*)$/.exec(w);
+    if (replace) {
+      placeholder = replace[1] || (w === '-I' ? words[++k] : '{}');
+      continue;
+    }
+    if (w.startsWith('-')) {
+      if (XARGS_VALUE_FLAGS.has(w)) k++;
+      continue;
+    }
+    const command = words.slice(k);
+    // splitCommands drops {}, so a -I{} placeholder reads as if the input came last.
+    const at = placeholder !== undefined && command.some((x) => x.includes(placeholder!));
+    const fed = analyze(at ? command.map((x) => x.split(placeholder!).join('xargs-input')) : [...command, 'xargs-input'], opts);
+    if (!fed?.packages.some((p) => p.includes('xargs-input'))) return analyze(command, opts);
+    // xargs npm i x: the packages it names, as without xargs.
+    const own = at ? undefined : analyze(command, opts);
+    if (own?.packages.length) return own;
+    const why = "it installs the packages xargs reads from its input, which pkgsniff can't see. Name them on the command line instead, where pkgsniff checks them";
+    return { kind: 'source', client: fed.client, segment: words.join(' '), packages: [], suggestion: '', why };
+  }
+  return undefined;
+}
+
 /** The install or tool run in one command given as words (an MCP server's command and args), if it has one. */
 export const rawInstallIn = (words: string[], opts: RawInstallOptions = {}): RawInstall | undefined => analyze(words, opts);
 
@@ -796,15 +833,12 @@ const AGENT_SETTINGS_FILE = new RegExp(
 const LOOSENING_FLAG = /^(?:--disable|--relaxed|--registry|--index|--index-url|--default-index|--extra-index-url|--pypi-mirror|-i)(?:=|$)/;
 /** A word that runs pkgsniff: the command, or its script run by node ("node node_modules/pkgsniff/dist/cli.js", or .../dist/cli). */
 const isPkgsniff = (word: string): boolean => programNames(word).includes('pkgsniff') || /pkgsniff\S*(?:\.[cm]?js|[\\/]cli)$/i.test(word);
-/** Files that list the MCP servers an agent starts (prefilter.ts, MCP_CONFIG), as a command names them. */
-const MCP_CONFIG_WORD =
-  /(?:^|[\s'"=\/\\])(?:\.?mcp\.json|mcp_config(?:\.local)?\.json|mcp-config\.json|(?:cline_)?mcp_settings\.json|claude_desktop_config\.json|\.claude\.json)(?![\w.-])/i;
-/** Shell ways of writing, replacing or deleting a file (not 2>/dev/null, sed -n or Get-Content, which only read). */
-const WRITES_FILE =
-  /(?<![\d&])>(?!&|\s*(?:\/dev\/null|\$null|nul)\b)|\btee\b|\bsed\b[^|;&]*\s-(?:[a-z]*i|-in-place)|\b(?:cp|mv|copy|move|rm|del|erase|unlink)\b|\btruncate\b|\bpatch\b|\bperl\b[^|;&]*\s-(?:[a-z]*i|pe)|\b(?:curl|wget)\b[^|;&]*\s-(?:[a-z]*[oO]|output)\b|(?:Set|Add|Clear)-Content|(?:New|Remove|Move|Copy|Rename)-Item|Out-File/i;
-
 /** Whether a command writes a file of MCP servers, where the servers it adds go unchecked; the Edit and Write tools are checked. */
-export const writesMcpConfig = (command: string): boolean => MCP_CONFIG_WORD.test(command) && WRITES_FILE.test(command);
+export const writesMcpConfig = (command: string): boolean => writtenFiles(command).some((file) => MCP_CONFIG.test(filePath(file)));
+
+/** Whether a command writes a package manifest or build file (npm pkg set dependencies.x too), so what it adds goes unchecked, as above. */
+export const writesManifest = (command: string): boolean =>
+  writtenFiles(command, true).some((file) => MANIFEST_FILE.test(filePath(file)) || BUILD_FILE.test(filePath(file)));
 
 /**
  * Why a command loosens pkgsniff, if it does: it turns checks off, points pkgsniff or the
@@ -851,6 +885,8 @@ export function loosensPkgsniff(command: string): string | undefined {
   }
   if (AGENT_SETTINGS_FILE.test(command) && WRITES_FILE.test(command)) return "it changes an AI agent's settings, which run the pkgsniff hook";
   if (/\bclaude\s+plugins?\s+(?:disable|uninstall|remove|rm)\b.*pkgsniff/i.test(command)) return 'it turns the pkgsniff plugin off';
+  // The hook "pkgsniff init" sets up runs the pkgsniff command: once it is gone, the hook fails and the agent runs the tool call anyway.
+  if (/\b(?:npm|pnpm|yarn|bun)\b[^;&|]*\s(?:uninstall|un|unlink|remove|rm|r)\s(?:[^;&|]*\s)?pkgsniff(?![\w.-])/i.test(flat)) return 'it uninstalls pkgsniff, which runs the hook';
   if (
     (/registry|index|replace-with|find-links|source|mirror/i.test(command) &&
       (/\bconfig\s+set\b/i.test(command) || (REGISTRY_CONFIG_FILE.test(command) && WRITES_FILE.test(command)))) ||

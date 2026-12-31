@@ -371,6 +371,7 @@ describe('gem and bundle on the command line', () => {
     expect(writesMcpConfig("cat > .mcp.json <<'EOF'")).toBe(true);
     expect(writesMcpConfig('jq . ~/.claude.json > /tmp/c.json && mv /tmp/c.json ~/.claude.json')).toBe(true);
     expect(writesMcpConfig('cat .mcp.json')).toBe(false);
+    expect(writesMcpConfig('cp .env.example .env && cat .mcp.json')).toBe(false);
   });
 });
 

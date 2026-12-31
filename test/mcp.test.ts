@@ -191,6 +191,7 @@ describe('pkgsniff mcp tools', () => {
 
   it('is started by "pkgsniff mcp", which takes no arguments', () => {
     expect(parseArgs(['mcp'])).toEqual({ command: 'mcp' });
-    expect(() => parseArgs(['mcp', '--port', '3000'])).toThrow(/takes no arguments/);
+    expect(() => parseArgs(['mcp', '--port', '3000'])).toThrow(/an MCP server on stdin and stdout/);
+    expect(parseArgs(['mcp', 'check'])).toMatchObject({ command: 'mcp-check' });
   });
 });

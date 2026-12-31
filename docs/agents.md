@@ -180,6 +180,7 @@ The hook reads the checks of the project it runs in: the nearest `.pkgsniff.json
 | `hook-run-tools` | on | Blocks `npx`, `uvx` and the other one-off tools |
 | `hook-manifest-edits` | on | Checks the dependencies an edit adds |
 | `hook-extensions` | on | Checks the package an MCP server, hook command or OpenCode plugin would start (it must name an exact version), and GitHub repositories it clones or installs skills and plugins from |
+| `hook-hidden-text` | on | Blocks hidden characters (zero-width, Unicode tags, bidirectional controls) an edit adds to `CLAUDE.md`, `AGENTS.md`, Cursor rules or `SKILL.md` |
 | `hook-updates` | off | Blocks `npm update`, `cargo update` and the like |
 
 If the config can't be read, the hook uses the defaults rather than failing.

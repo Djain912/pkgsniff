@@ -314,7 +314,8 @@ export async function osvFindings(ctx: LookupContext, facts: PackageFacts, step1
   if (!osvWanted(policy) || facts.version === undefined) return [];
   if (step1.error !== undefined) {
     const what = policy.checks.has('malware') ? (policy.checks.has('vulnerabilities') ? 'known malware and vulnerabilities' : 'known malware') : 'known vulnerabilities';
-    return [{ check: policy.checks.has('malware') ? 'malware' : 'vulnerabilities', severity: 'info', message: `Could not ask OSV.dev about ${what} (${step1.error}).` }];
+    // --strict fails closed, as it does on warnings; elsewhere the other checks decide.
+    return [{ check: policy.checks.has('malware') ? 'malware' : 'vulnerabilities', severity: policy.strict ? 'warn' : 'info', message: `Could not ask OSV.dev about ${what} (${step1.error}).` }];
   }
   const ids = step1.ids ?? [];
   const malwareIds = ids.filter(isMalwareId);

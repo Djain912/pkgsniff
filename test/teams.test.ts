@@ -224,7 +224,7 @@ describe('pkgsniff checks allow, for accepted risks', () => {
 });
 
 describe('ci and accepted risks', () => {
-  const result = (more: Partial<CiResult>): CiResult => ({ verdict: 'pass', base: 'abc', dependencies: [], audit: {}, acceptedRisks: [], policyNotes: [], ...more });
+  const result = (more: Partial<CiResult>): CiResult => ({ verdict: 'pass', base: 'abc', dependencies: [], audit: {}, acceptedRisks: [], policyNotes: [], hiddenText: [], ...more });
 
   const proj = () => join(dir, 'proj');
   const review = (head: unknown, base: unknown, top = dir) => {

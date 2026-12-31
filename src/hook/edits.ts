@@ -13,7 +13,8 @@ import type { HookOutcome } from './claude.js';
 import { hookChecks, readableConfig } from './hook-config.js';
 import { addedDependencies, manifestKind, sourcesAdded, type ManifestDependency, type ManifestKind } from './manifests.js';
 import { RUNS_HOOK } from './agents.js';
-import { AGENT_SETTINGS, ASK_THE_USER, filePath, MCP_CONFIG, SETTINGS_FILE } from './prefilter.js';
+import { HIDDEN_TEXT, hiddenLinesAdded } from '../hidden-text.js';
+import { AGENT_SETTINGS, ASK_THE_USER, filePath, INSTRUCTION_FILE, MCP_CONFIG, SETTINGS_FILE } from './prefilter.js';
 import { envNameProblem } from './raw-installs.js';
 
 interface TextEdit {
@@ -32,7 +33,9 @@ const lf = (s: string) => s.replace(/\r\n/g, '\n');
 
 /** Applies one Edit the way Claude Code does; undefined when old_string isn't in the text. */
 function apply(text: string, edit: TextEdit): string | undefined {
-  if (typeof edit.old_string !== 'string' || typeof edit.new_string !== 'string' || edit.old_string === '') return undefined;
+  if (typeof edit.old_string !== 'string' || typeof edit.new_string !== 'string') return undefined;
+  // An empty old_string makes a new file.
+  if (edit.old_string === '') return text === '' ? lf(edit.new_string) : undefined;
   const oldText = lf(edit.old_string);
   const newText = lf(edit.new_string);
   const at = text.indexOf(oldText);
@@ -369,6 +372,23 @@ async function decideConfigEdit(event: EditEvent, file: string, read: (file: str
   return decideLaunchEdit(file, before, after, typeof event.cwd === 'string' ? event.cwd : path.dirname(file));
 }
 
+/** Blocks an edit that adds hidden characters to an AI agent's instructions (hidden-text.ts). */
+export function decideInstructionEdit(event: EditEvent, file: string, read: (file: string) => string, checks?: ReadonlySet<CheckId>): HookOutcome {
+  const { before, after } = replay(event, read);
+  const added = after === undefined ? [] : hiddenLinesAdded(before, after);
+  if (added.length === 0 || !(checks ?? hookChecks(typeof event.cwd === 'string' ? event.cwd : path.dirname(file))).has('hook-hidden-text')) return { exitCode: 0, stderr: '' };
+  return {
+    exitCode: 2,
+    stderr: [
+      `pkgsniff blocked this edit to ${path.basename(file)}: it adds ${HIDDEN_TEXT}.`,
+      '',
+      ...added.map((h) => `  line ${h.line}: ${h.codes.join(', ')}`),
+      '',
+      'AI agents follow this file, so hidden text in it gives orders nobody reading the file sees: it is how prompt injections stay in a project. Write the text so it can be read, or leave it out. If the user wants these characters, they can turn this check off: pkgsniff checks disable hook-hidden-text',
+    ].join('\n'),
+  };
+}
+
 /** Lines that appear in one text and not the other (multiset difference, both ways). */
 function changedLines(before: string, after: string): string[] {
   const count = (text: string) => {
@@ -412,6 +432,7 @@ export async function decideEdit(event: EditEvent, deps: EditHookDeps = defaultD
     return outcome.exitCode === 2 || !/\.(?:jsonc?|toml)$/i.test(target) ? outcome : decideConfigEdit(event, target, deps.read);
   }
   if (typeof target === 'string' && MCP_CONFIG.test(target)) return decideConfigEdit(event, target, deps.read);
+  if (typeof target === 'string' && INSTRUCTION_FILE.test(target)) return decideInstructionEdit(event, target, deps.read);
   if (typeof target === 'string' && !buildFileKind(target) && manifestKind(target)) return decideManifestEdit(event);
   const added = artifactsAdded(event, deps.read, deps.privateGroups);
   if (added.length === 0) return { exitCode: 0, stderr: '' };
