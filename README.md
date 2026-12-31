@@ -514,7 +514,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: Djain912/pkgsniff@v0.4.1
+      - uses: Djain912/pkgsniff@v0.5.0
 ```
 
 It reads what the pull request adds to `package.json`, `pyproject.toml`, requirements files, `Pipfile`, `Cargo.toml`, `Gemfile`, `go.mod`, `pom.xml`, Gradle build files and version catalogs, and checks those packages with the project's [checks](#choosing-checks). Every package a lockfile newly pins (transitive ones too, and new versions) gets the same checks at its exact version. An MCP server, hook command or OpenCode plugin the change adds to an agent's config (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.claude/settings.json` and the others the hook reads) has the package it starts checked the same way, and must name an exact version; one that starts a git or URL source is blocked. A blocked package fails the job and is marked on the line that added it; the job summary lists every package and why. People's changes are checked too, not just an agent's.

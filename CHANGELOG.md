@@ -4,6 +4,8 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
 ### Added
 
 - Go modules: `pkgsniff go get <module>` and `pkgsniff go install <pkg>@<version>` check the modules on proxy.golang.org, then run go with the exact versions checked; `pkgsniff go run <pkg>@<version>` checks, then runs it; `pkgsniff go check` checks only. The checks: existence (a module the proxy refuses to serve, as it does for removed malware, is blocked), age from the GitHub repository's creation date, lookalikes of about 520 popular modules (another owner or host with the same repository name), retracted versions, `// Deprecated:` comments, the cooldown, and OSV.dev. The agent hooks catch `go get`, `go install`, `go run` and edits to `go.mod` and `go.work` (also through `go mod edit`), and stop the agent from setting `GOPROXY`, `GOPRIVATE`, `GONOSUMDB` or `GOSUMDB` (also with `go env -w`) or rewriting Go's settings files. `pkgsniff audit` reads `go.sum`; `pkgsniff ci` and the GitHub Action check what a change adds to `go.mod` and `go.sum`. Modules matching `GOPRIVATE` or `GONOSUMDB` are left alone and never sent to OSV.dev.
@@ -292,7 +294,10 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Djain912/pkgsniff/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/Djain912/pkgsniff/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/Djain912/pkgsniff/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/Djain912/pkgsniff/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Djain912/pkgsniff/compare/v0.2.8...v0.3.0
 [0.2.8]: https://github.com/Djain912/pkgsniff/compare/v0.2.7...v0.2.8
