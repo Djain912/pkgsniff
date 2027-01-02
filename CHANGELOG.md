@@ -4,6 +4,8 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-02
+
 ### Security
 
 - When an AI agent is installing, a package is now blocked if OSV.dev can't be asked about known malware (down, rate-limited or unreachable), as it already was with `--strict`. Before, the malware check only noted that it couldn't ask and the install went ahead. A person's install still goes ahead, with the note.
@@ -303,7 +305,8 @@ First release.
 - `--strict`, `--relaxed`, `--json`, `--dry-run` and `--no-cache`.
 - A registry cache, revalidated with ETags after 24 hours. `pkgsniff cache dir` and `pkgsniff cache clear` manage it.
 
-[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Djain912/pkgsniff/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/Djain912/pkgsniff/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Djain912/pkgsniff/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Djain912/pkgsniff/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Djain912/pkgsniff/compare/v0.3.1...v0.4.0
