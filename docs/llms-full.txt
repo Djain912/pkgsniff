@@ -317,7 +317,7 @@ Environment variables:
 
 Flags that would make the package manager install from somewhere other than what pkgsniff checked are refused, however they are spelled: --extra-index-url, --find-links, poetry --source, pipenv --index/--extra-pip-args, npm --userconfig and scoped registries, cargo --git/--path/--config, pip -r with a file other than requirements*.txt, -e from a URL or git, and similar.
 
-Registry answers are cached for 24 hours and revalidated with ETags. Repeat checks take about 0.2 s; first checks are usually under a second. OSV.dev answers are cached 6 hours. If OSV.dev does not answer within 6 seconds, pkgsniff says it could not ask and the other checks decide. If the registry cannot answer, the package is blocked.
+Registry answers are cached for 24 hours and revalidated with ETags. Repeat checks take about 0.2 s; first checks are usually under a second. OSV.dev answers are cached 6 hours. If OSV.dev does not answer within 6 seconds, pkgsniff says it could not ask and the other checks decide; when an AI agent is installing, or with --strict, the package is blocked. If the registry cannot answer, the package is blocked.
 
 ## How pkgsniff compares
 

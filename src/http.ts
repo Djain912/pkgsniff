@@ -35,10 +35,21 @@ export type HttpPost = (url: string, body: string, init: HttpInit) => Promise<Ht
  */
 let proxyAgents: Record<string, http.Agent> | undefined;
 function agentFor(protocol: string): http.Agent | undefined {
-  if (!['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].some((name) => process.env[name])) return undefined;
+  const proxyVar = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].find((name) => process.env[name]);
+  if (proxyVar === undefined) return undefined;
+  if (!proxyAgents && !honoursProxyEnv()) {
+    // Otherwise every lookup fails behind the proxy and the packages are blocked with no hint why.
+    process.stderr.write(`pkgsniff: ${proxyVar} is set, but Node.js ${process.versions.node} ignores it, so pkgsniff connects directly. Behind a proxy, use Node.js 22.21+ or 24.5+.\n`);
+  }
   const options = { keepAlive: true, scheduling: 'lifo', timeout: 5000, proxyEnv: process.env } as const;
   proxyAgents ??= { 'http:': new http.Agent(options), 'https:': new https.Agent(options) };
   return proxyAgents[protocol];
+}
+
+/** Whether this Node.js reads the proxy variables for an agent given proxyEnv: 22.21+ and 24.5+. */
+export function honoursProxyEnv(version = process.versions.node): boolean {
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  return major > 24 || (major === 24 && minor >= 5) || (major === 22 && minor >= 21);
 }
 
 const MAX_REDIRECTS = 10;

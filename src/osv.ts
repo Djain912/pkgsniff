@@ -3,7 +3,7 @@
 // sent alongside the registry's:
 //   1. querybatch by name: the advisory ids for any version (ids only; cached 6 hours)
 //   2. only when step 1 found something that matters: the advisories for the exact version (cached 24 hours)
-// OSV.dev being slow or down never blocks an install: the check says it couldn't ask.
+// OSV.dev being slow or down blocks an AI agent's install (and any with --strict); a person's install goes ahead, with a note.
 
 import semver from 'semver';
 import { httpPost } from './http.js';
@@ -314,8 +314,8 @@ export async function osvFindings(ctx: LookupContext, facts: PackageFacts, step1
   if (!osvWanted(policy) || facts.version === undefined) return [];
   if (step1.error !== undefined) {
     const what = policy.checks.has('malware') ? (policy.checks.has('vulnerabilities') ? 'known malware and vulnerabilities' : 'known malware') : 'known vulnerabilities';
-    // --strict fails closed, as it does on warnings; elsewhere the other checks decide.
-    return [{ check: policy.checks.has('malware') ? 'malware' : 'vulnerabilities', severity: policy.strict ? 'warn' : 'info', message: `Could not ask OSV.dev about ${what} (${step1.error}).` }];
+    // An agent and --strict fail closed, as they do on warnings; for a person the other checks decide.
+    return [{ check: policy.checks.has('malware') ? 'malware' : 'vulnerabilities', severity: policy.strict || policy.agent !== undefined ? 'warn' : 'info', message: `Could not ask OSV.dev about ${what} (${step1.error}).` }];
   }
   const ids = step1.ids ?? [];
   const malwareIds = ids.filter(isMalwareId);

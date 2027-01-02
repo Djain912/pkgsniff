@@ -1,4 +1,5 @@
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +47,20 @@ describe('FileCache', () => {
     expect(() => cache.set('k', 1, NOW)).not.toThrow();
     expect(cache.get('k')).toBeUndefined();
     expect(cache.clear()).toBe(0);
+  });
+
+  it('deletes entries not written for 30 days, at most once a day', () => {
+    const cache = fresh();
+    cache.set('old', 1, NOW); // the first write prunes (nothing yet) and marks the folder
+    cache.set('new', 2, NOW);
+    const day = 24 * HOUR;
+    const oldFile = path.join(cache.dir, `${createHash('sha256').update('old').digest('hex').slice(0, 40)}.json`);
+    const then = (Date.now() - 31 * day) / 1000;
+    utimesSync(oldFile, then, then);
+    expect(cache.prune()).toBe(0); // pruned less than a day ago
+    expect(cache.prune(Date.now() + 2 * day)).toBe(1);
+    expect(cache.get('old')).toBeUndefined();
+    expect(cache.get('new')?.value).toBe(2);
   });
 
   it('picks the platform cache folder, or PKGSNIFF_CACHE_DIR', () => {

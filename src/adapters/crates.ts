@@ -525,7 +525,7 @@ export function createCratesAdapter(env: CratesEnv): EcosystemAdapter {
   const apiSlot = limiter(4);
 
   async function buildInfo(ctx: LookupContext, index: CrateIndex, version: string): Promise<{ info: BuildInfo; cached: boolean }> {
-    // Published crates never change, so this is kept for good.
+    // Published crates never change, so this is never stale (the cache deletes it after 30 days unused).
     const key = `crates:build:${crateKey(index.name)}@${version}`;
     const hit = ctx.cache?.get<BuildInfo>(key);
     if (hit) return { info: hit.value, cached: true };

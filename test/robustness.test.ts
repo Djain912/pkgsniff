@@ -124,14 +124,16 @@ describe('when OSV.dev does not answer', () => {
     expect(await run(['vulnerabilities'], ['malware'])).toEqual(['vulnerabilities:info Could not ask OSV.dev about known vulnerabilities (ECONNRESET).']);
   });
 
-  it('blocks with --strict, which fails closed', async () => {
+  it('blocks for an AI agent and with --strict, which fail closed', async () => {
     const { mockOsv, policy } = await import('./helpers.js');
-    const result = await checkPackages(
-      npmAdapter,
-      [parseNpmSpec('left-pad')],
-      ctx(mockFetch(npmPkg('left-pad', { status: 200, body: { downloads: 5_000_000 } })), { post: mockOsv({}, new Error('ECONNRESET')), policy: policy({ strict: true }) }),
-    );
-    expect(result.reports[0]!.findings.map((f) => `${f.check}:${f.severity}`)).toEqual(['malware:warn']);
-    expect(result.reports[0]!.verdict).toBe('block');
+    for (const mode of [{ strict: true }, { agent: 'Claude Code' }]) {
+      const result = await checkPackages(
+        npmAdapter,
+        [parseNpmSpec('left-pad')],
+        ctx(mockFetch(npmPkg('left-pad', { status: 200, body: { downloads: 5_000_000 } })), { post: mockOsv({}, new Error('ECONNRESET')), policy: policy(mode) }),
+      );
+      expect(result.reports[0]!.findings.map((f) => `${f.check}:${f.severity}`)).toEqual(['malware:warn']);
+      expect(result.reports[0]!.verdict).toBe('block');
+    }
   });
 });

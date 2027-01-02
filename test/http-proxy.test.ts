@@ -2,7 +2,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { httpGet } from '../src/http.js';
+import { honoursProxyEnv, httpGet } from '../src/http.js';
 
 const NAMES = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy'];
 const saved = Object.fromEntries(NAMES.map((name) => [name, process.env[name]]));
@@ -38,6 +38,11 @@ afterAll(async () => {
 });
 
 describe('a company proxy', () => {
+  it('knows which Node.js versions read the proxy variables', () => {
+    for (const v of ['20.19.0', '22.20.0', '23.11.0', '24.4.1']) expect(honoursProxyEnv(v), v).toBe(false);
+    for (const v of ['22.21.0', '24.5.0', '25.0.0', '26.1.2']) expect(honoursProxyEnv(v), v).toBe(true);
+  });
+
   it('sends requests through HTTP_PROXY', async () => {
     const res = await httpGet('http://registry.invalid/left-pad');
     expect(await res.json()).toEqual({ via: 'proxy' });

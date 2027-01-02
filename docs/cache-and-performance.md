@@ -35,7 +35,7 @@ pkgsniff cache dir      # where it is
 pkgsniff cache clear    # delete the saved entries
 ```
 
-`--no-cache` skips the saved answers for one run.
+`--no-cache` skips the saved answers for one run. Entries not written for 30 days are deleted (checked at most once a day), so the folder doesn't keep growing.
 
 ## Speed
 

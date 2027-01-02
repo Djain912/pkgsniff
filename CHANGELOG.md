@@ -4,6 +4,15 @@ All notable changes to pkgsniff are listed here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Security
+
+- When an AI agent is installing, a package is now blocked if OSV.dev can't be asked about known malware (down, rate-limited or unreachable), as it already was with `--strict`. Before, the malware check only noted that it couldn't ask and the install went ahead. A person's install still goes ahead, with the note.
+
+### Fixed
+
+- The cache deletes entries that haven't been written for 30 days, checking at most once a day. Before, it grew until `pkgsniff cache clear`.
+- On Node.js versions that ignore `HTTPS_PROXY` and `HTTP_PROXY` (before 22.21, and 23.x to 24.4), pkgsniff now says so once, instead of every package being blocked as unreachable behind a proxy with no hint why.
+
 ## [0.5.0] - 2027-01-01
 
 ### Added
